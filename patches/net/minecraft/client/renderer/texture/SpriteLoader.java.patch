@@ -1,31 +1,22 @@
 --- a/net/minecraft/client/renderer/texture/SpriteLoader.java
 +++ b/net/minecraft/client/renderer/texture/SpriteLoader.java
-@@ -2,6 +2,7 @@
- 
- import com.mojang.logging.LogUtils;
- import java.util.HashMap;
-+import java.util.LinkedHashSet;
- import java.util.List;
- import java.util.Locale;
- import java.util.Map;
-@@ -17,7 +18,7 @@
+@@ -17,7 +17,6 @@
  import net.minecraft.client.Options;
  import net.minecraft.client.TextureFilteringMethod;
  import net.minecraft.client.renderer.texture.atlas.SpriteResourceLoader;
 -import net.minecraft.client.renderer.texture.atlas.SpriteSource;
-+import net.minecraft.client.renderer.texture.atlas.SpriteSource.Loader;
  import net.minecraft.client.renderer.texture.atlas.SpriteSourceList;
  import net.minecraft.resources.Identifier;
  import net.minecraft.server.packs.metadata.MetadataSectionType;
-@@ -28,48 +29,76 @@
- import net.minecraft.util.profiling.Zone;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -30,46 +29,76 @@
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
++import java.util.LinkedHashSet;
++import net.minecraft.client.renderer.texture.atlas.SpriteSource.Loader;
 +import net.optifine.Config;
 +import net.optifine.reflect.Reflector;
 +import net.optifine.util.TextureUtils;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
  
  @OnlyIn(Dist.CLIENT)
  public class SpriteLoader {
@@ -36,24 +27,21 @@
 +
      private final int maxSupportedTextureSize;
  
--    public SpriteLoader(final Identifier location, final int maxSupportedTextureSize) {
 +    private TextureAtlas atlas;
 +
-+    public SpriteLoader(Identifier location, int maxSupportedTextureSize) {
+     public SpriteLoader(Identifier location, int maxSupportedTextureSize) {
          this.location = location;
          this.maxSupportedTextureSize = maxSupportedTextureSize;
      }
  
--    public static SpriteLoader create(final TextureAtlas atlas) {
+     public static SpriteLoader create(TextureAtlas atlas) {
 -        return new SpriteLoader(atlas.location(), atlas.maxSupportedTextureSize());
-+    public static SpriteLoader create(TextureAtlas atlas) {
 +        SpriteLoader loader = new SpriteLoader(atlas.location(), atlas.maxSupportedTextureSize());
 +        loader.atlas = atlas;
 +        return loader;
      }
  
--    private SpriteLoader.Preparations stitch(final List<SpriteContents> sprites, final int maxMipmapLevels, final Executor executor) {
-+    private SpriteLoader.Preparations stitch(List<SpriteContents> sprites, int maxMipmapLevels, Executor executor) {
+     private SpriteLoader.Preparations stitch(List<SpriteContents> sprites, int maxMipmapLevels, Executor executor) {
 +        int mipmapLevels = this.atlas.mipmapLevel;
 +        int minSpriteSize = this.atlas.getIconGridSize();
          try (Zone ignored = Profiler.get().zone(() -> "stitch " + this.location)) {
@@ -108,7 +96,7 @@
              int mipLevel;
              if (minPowerOfTwo < maxMipmapLevels) {
                  LOGGER.warn("{}: dropping miplevel from {} to {}, because of minimum power of two: {}", this.location, maxMipmapLevels, minPowerOfTwo, minSize);
-@@ -77,78 +106,83 @@
+@@ -77,73 +106,83 @@
              } else {
                  mipLevel = maxMipmapLevels;
              }
@@ -154,7 +142,7 @@
      }
  
 -    private static CompletableFuture<List<SpriteContents>> runSpriteSuppliers(
--        final SpriteResourceLoader resourceLoader, final List<SpriteSource.Loader> sprites, final Executor executor
+-        SpriteResourceLoader resourceLoader, List<SpriteSource.Loader> sprites, Executor executor
 -    ) {
 -        List<CompletableFuture<SpriteContents>> spriteFutures = sprites.stream()
 -            .map(supplier -> CompletableFuture.supplyAsync(() -> supplier.get(resourceLoader), executor))
@@ -165,11 +153,7 @@
      }
  
 -    public CompletableFuture<SpriteLoader.Preparations> loadAndStitch(
--        final ResourceManager manager,
--        final Identifier atlasInfoLocation,
--        final int maxMipmapLevels,
--        final Executor taskExecutor,
--        final Set<MetadataSectionType<?>> additionalMetadata
+-        ResourceManager manager, Identifier atlasInfoLocation, int maxMipmapLevels, Executor taskExecutor, Set<MetadataSectionType<?>> additionalMetadata
 -    ) {
 +    public CompletableFuture<SpriteLoader.Preparations> loadAndStitch(ResourceManager manager, Identifier atlasInfoLocation, int maxMipmapLevels, Executor taskExecutor, Set<MetadataSectionType<?>> additionalMetadata) {
 +        if (Reflector.ForgeHooksClient_getAtlastMetadataSections.exists()) {
@@ -191,8 +175,7 @@
 +        }, taskExecutor).thenCompose(sprites -> runSpriteSuppliers(spriteResourceLoader, (List<Loader>) sprites, taskExecutor)).thenApply(resources -> this.stitch((List<SpriteContents>) resources, maxMipmapLevels, taskExecutor));
      }
  
--    private Map<Identifier, TextureAtlasSprite> getStitchedSprites(final Stitcher<SpriteContents> stitcher, final int atlasWidth, final int atlasHeight) {
-+    private Map<Identifier, TextureAtlasSprite> getStitchedSprites(Stitcher<SpriteContents> stitcher, int atlasWidth, int atlasHeight) {
+     private Map<Identifier, TextureAtlasSprite> getStitchedSprites(Stitcher<SpriteContents> stitcher, int atlasWidth, int atlasHeight) {
          Map<Identifier, TextureAtlasSprite> result = new HashMap<>();
 -        stitcher.gatherSprites(
 -            (contents, x, y, padding) -> result.put(contents.name(), new TextureAtlasSprite(this.location, contents, atlasWidth, atlasHeight, x, y, padding))
@@ -217,11 +200,10 @@
          return result;
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    public record Preparations(
 -        int width, int height, int mipLevel, TextureAtlasSprite missing, Map<Identifier, TextureAtlasSprite> regions, CompletableFuture<Void> readyForUpload
 -    ) {
--        public @Nullable TextureAtlasSprite getSprite(final Identifier id) {
+-        public @Nullable TextureAtlasSprite getSprite(Identifier id) {
 +    public record Preparations(int width, int height, int mipLevel, TextureAtlasSprite missing, Map<Identifier, TextureAtlasSprite> regions, CompletableFuture<Void> readyForUpload) {
 +
 +        @Nullable
@@ -229,6 +211,5 @@
              return this.regions.get(id);
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

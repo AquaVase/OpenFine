@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
@@ -95,7 +95,7 @@ public class CapeUtils {
         Identifier capeLocation = new Identifier("capeof/" + username);
         TextureManager textureManager = Config.getTextureManager();
         if (textureManager.hasTexture(capeLocation)) {
-            AbstractTexture capeTexture = textureManager.getTexture(capeLocation);
+            TextureHandle capeTexture = textureManager.getTexture(capeLocation);
             capeTexture.close();
             textureManager.release(capeLocation);
         }

@@ -114,7 +114,7 @@ public abstract class SlotGui extends AbstractContainerEventHandler implements N
     }
 
     protected void capYPosition() {
-        this.yScroll = Mth.clamp(this.yScroll, 0.0, this.getMaxScroll());
+        this.yScroll = Math.clamp(this.yScroll, 0.0, this.getMaxScroll());
     }
 
     public int getMaxScroll() {
@@ -164,7 +164,7 @@ public abstract class SlotGui extends AbstractContainerEventHandler implements N
             int j1 = this.getMaxScroll();
             if (j1 > 0) {
                 int k1 = (int)((float)((this.y1 - this.y0) * (this.y1 - this.y0)) / this.getMaxPosition());
-                k1 = Mth.clamp(k1, 32, this.y1 - this.y0 - 8);
+                k1 = Math.clamp(k1, 32, this.y1 - this.y0 - 8);
                 int l1 = (int)this.yScroll * (this.y1 - this.y0 - k1) / j1 + this.y0;
                 if (l1 < this.y0) {
                     l1 = this.y0;
@@ -245,7 +245,7 @@ public abstract class SlotGui extends AbstractContainerEventHandler implements N
                 }
 
                 int i = (int)((float)((this.y1 - this.y0) * (this.y1 - this.y0)) / this.getMaxPosition());
-                i = Mth.clamp(i, 32, this.y1 - this.y0 - 8);
+                i = Math.clamp(i, 32, this.y1 - this.y0 - 8);
                 double d1 = d0 / (this.y1 - this.y0 - i);
                 if (d1 < 1.0) {
                     d1 = 1.0;
@@ -353,7 +353,7 @@ public abstract class SlotGui extends AbstractContainerEventHandler implements N
     }
 
     @Override
-    public NarrationPriority narrationPriority() {
+    public NarrationPriority narrationPriority(net.minecraft.client.gui.narration.NarrationTrigger trigger) {
         return NarrationPriority.HOVERED;
     }
 

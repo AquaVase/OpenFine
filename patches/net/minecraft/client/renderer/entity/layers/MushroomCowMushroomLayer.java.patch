@@ -1,31 +1,22 @@
 --- a/net/minecraft/client/renderer/entity/layers/MushroomCowMushroomLayer.java
 +++ b/net/minecraft/client/renderer/entity/layers/MushroomCowMushroomLayer.java
-@@ -2,41 +2,70 @@
- 
- import com.mojang.blaze3d.vertex.PoseStack;
- import com.mojang.math.Axis;
+@@ -10,26 +10,62 @@
+ import net.minecraft.client.renderer.entity.state.MushroomCowRenderState;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import java.util.ArrayList;
 +import java.util.HashMap;
- import net.minecraft.client.model.animal.cow.CowModel;
 +import net.minecraft.client.model.geom.ModelPart;
- import net.minecraft.client.renderer.SubmitNodeCollector;
- import net.minecraft.client.renderer.block.BlockModelRenderState;
- import net.minecraft.client.renderer.entity.LivingEntityRenderer;
- import net.minecraft.client.renderer.entity.RenderLayerParent;
- import net.minecraft.client.renderer.entity.state.MushroomCowRenderState;
 +import net.minecraft.client.renderer.rendertype.RenderType;
 +import net.minecraft.client.renderer.rendertype.RenderTypes;
 +import net.minecraft.resources.Identifier;
 +import net.minecraft.world.level.block.Block;
 +import net.minecraft.world.level.block.Blocks;
 +import net.minecraft.world.level.block.state.BlockState;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
  
  @OnlyIn(Dist.CLIENT)
  public class MushroomCowMushroomLayer extends RenderLayer<MushroomCowRenderState, CowModel> {
--    public MushroomCowMushroomLayer(final RenderLayerParent<MushroomCowRenderState, CowModel> renderer) {
 +
 +    private ModelPart modelPartMushroom = new ModelPart(new ArrayList<>(), new HashMap<>());
 +
@@ -37,7 +28,7 @@
 +
 +    private static boolean hasTextureMushroomBrown = false;
 +
-+    public MushroomCowMushroomLayer(RenderLayerParent<MushroomCowRenderState, CowModel> renderer) {
+     public MushroomCowMushroomLayer(RenderLayerParent<MushroomCowRenderState, CowModel> renderer) {
          super(renderer);
 +        this.modelPartMushroom.setTextureSize(16, 16);
 +        this.modelPartMushroom.x = 8.0F;
@@ -49,15 +40,7 @@
 +        this.modelPartMushroom.addBox(faceUvs2, 0.0F, 0.0F, -10.0F, 0.0F, 16.0F, 20.0F, 0.0F);
      }
  
--    public void submit(
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final int lightCoords,
--        final MushroomCowRenderState state,
--        final float yRot,
--        final float xRot
--    ) {
-+    public void submit(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, MushroomCowRenderState state, float yRot, float xRot) {
+     public void submit(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, MushroomCowRenderState state, float yRot, float xRot) {
          if (!state.isBaby && !state.mushroomModel.isEmpty()) {
              boolean appearsGlowingWithInvisibility = state.appearsGlowing() && state.isInvisible;
              if (!state.isInvisible || appearsGlowingWithInvisibility) {
@@ -83,7 +66,7 @@
                  poseStack.popPose();
                  poseStack.pushPose();
                  poseStack.translate(0.2F, -0.35F, 0.5F);
-@@ -45,9 +74,11 @@
+@@ -38,9 +74,11 @@
                  poseStack.rotateDegrees(Axis.YP, -48.0F);
                  poseStack.scale(-1.0F, -1.0F, 1.0F);
                  poseStack.translate(-0.5F, -0.5F, -0.5F);
@@ -98,7 +81,7 @@
                  poseStack.popPose();
                  poseStack.pushPose();
                  this.getParentModel().getHead().translateAndRotate(poseStack);
-@@ -55,27 +86,35 @@
+@@ -48,27 +86,36 @@
                  poseStack.rotateDegrees(Axis.YP, -78.0F);
                  poseStack.scale(-1.0F, -1.0F, 1.0F);
                  poseStack.translate(-0.5F, -0.5F, -0.5F);
@@ -116,13 +99,13 @@
      }
  
 -    private void submitMushroomBlock(
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final int lightCoords,
--        final boolean appearsGlowingWithInvisibility,
--        final int outlineColor,
--        final BlockModelRenderState mushroomModel,
--        final int overlayCoords
+-        PoseStack poseStack,
+-        SubmitNodeCollector submitNodeCollector,
+-        int lightCoords,
+-        boolean appearsGlowingWithInvisibility,
+-        int outlineColor,
+-        BlockModelRenderState mushroomModel,
+-        int overlayCoords
 -    ) {
 +    private void submitMushroomBlock(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, boolean appearsGlowingWithInvisibility, int outlineColor, BlockModelRenderState mushroomModel, int overlayCoords) {
          if (appearsGlowingWithInvisibility) {
@@ -131,8 +114,6 @@
              mushroomModel.submit(poseStack, submitNodeCollector, lightCoords, overlayCoords, outlineColor);
          }
      }
--}
-\ No newline at end of file
 +
 +    private Identifier getCustomMushroom(BlockState iblockstate) {
 +        Block block = iblockstate.getBlock();
@@ -140,7 +121,7 @@
 +            return LOCATION_MUSHROOM_RED;
 +        } else {
 +            return block == Blocks.BROWN_MUSHROOM && hasTextureMushroomBrown ? LOCATION_MUSHROOM_BROWN : null;
-+        }
+ }
 +    }
 +
 +    public static void update() {
@@ -148,3 +129,4 @@
 +        hasTextureMushroomBrown = Config.hasResource(LOCATION_MUSHROOM_BROWN);
 +    }
 +}
++

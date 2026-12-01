@@ -1,7 +1,7 @@
 package net.optifine.render;
 
 import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.util.Map;
 
 /** Keeps shader-pack bindings alongside RenderPearl's compiled, indexed bindings. */

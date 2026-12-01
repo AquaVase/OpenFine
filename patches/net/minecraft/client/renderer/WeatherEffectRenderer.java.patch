@@ -1,9 +1,18 @@
 --- a/net/minecraft/client/renderer/WeatherEffectRenderer.java
 +++ b/net/minecraft/client/renderer/WeatherEffectRenderer.java
-@@ -34,22 +34,43 @@
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -1,5 +1,7 @@
+ package net.minecraft.client.renderer;
+ 
++import net.optifine.Config;
++import net.optifine.shaders.Shaders;
+ import com.mojang.blaze3d.systems.RenderSystem;
+ import com.mojang.blaze3d.vertex.BufferBuilder;
+ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+@@ -35,22 +37,44 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
++import com.mojang.blaze3d.pipeline.RenderPipeline;
 +import net.minecraft.core.BlockPos.MutableBlockPos;
 +import net.minecraft.world.level.biome.Biome.Precipitation;
 +import net.minecraft.world.level.levelgen.Heightmap.Types;
@@ -28,16 +37,16 @@
      private final GameRenderer gameRenderer;
 +
      private final TextureManager textureManager;
--    private @Nullable AbstractTexture rainTexture;
--    private @Nullable AbstractTexture snowTexture;
+-    private @Nullable TextureHandle rainTexture;
+-    private @Nullable TextureHandle snowTexture;
 -    private @Nullable GpuBuffer vertexBuffer;
 -    private @Nullable PrimitiveTopology primitiveTopology;
 +
 +    @Nullable
-+    private AbstractTexture rainTexture;
++    private TextureHandle rainTexture;
 +
 +    @Nullable
-+    private AbstractTexture snowTexture;
++    private TextureHandle snowTexture;
 +
 +    @Nullable
 +    private GpuBuffer vertexBuffer;
@@ -48,7 +57,7 @@
      private int indexCount;
  
      public WeatherEffectRenderer() {
-@@ -62,13 +83,13 @@
+@@ -63,13 +87,14 @@
                  this.columnSizeZ[z * 32 + x] = deltaX / distance;
              }
          }
@@ -58,13 +67,13 @@
          this.textureManager = minecraft.getTextureManager();
      }
  
--    public void extractRenderState(final ClientLevel level, final float partialTicks, final Vec3 cameraPos, final WeatherRenderState renderState) {
-+    public void extractRenderState(ClientLevel level, float partialTicks, Vec3 cameraPos, WeatherRenderState renderState) {
-+        if (net.optifine.Config.isRainOff()) return;
+     public void extractRenderState(ClientLevel level, float partialTicks, Vec3 cameraPos, WeatherRenderState renderState) {
++        if (net.optifine.Config.isRainOff())
++            return;
          renderState.intensity = level.getRainLevel(partialTicks);
          if (!(renderState.intensity <= 0.0F)) {
              renderState.radius = Minecraft.getInstance().options.weatherRadius().get();
-@@ -77,7 +98,6 @@
+@@ -78,7 +103,6 @@
              int cameraBlockZ = Mth.floor(cameraPos.z);
              BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
              RandomSource random = RandomSource.createThreadLocalInstance();
@@ -72,7 +81,7 @@
              for (int z = cameraBlockZ - renderState.radius; z <= cameraBlockZ + renderState.radius; z++) {
                  for (int x = cameraBlockX - renderState.radius; x <= cameraBlockX + renderState.radius; x++) {
                      int terrainHeight = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
-@@ -91,11 +111,9 @@
+@@ -92,11 +116,9 @@
                              int lightSampleY = Math.max(cameraBlockY, terrainHeight);
                              int lightCoords = LightCoordsUtil.getLightCoords(level, mutablePos.set(x, lightSampleY, z));
                              if (precipitation == Biome.Precipitation.RAIN) {
@@ -86,20 +95,7 @@
                              }
                          }
                      }
-@@ -104,39 +122,36 @@
-         }
-     }
- 
--    private void renderWeather(final RenderPass renderPass, final AbstractTexture texture, final int startColumn, final int columnCount) {
-+    private void renderWeather(RenderPass renderPass, AbstractTexture texture, int startColumn, int columnCount) {
-         renderPass.setUniform("Sampler0", texture.getTextureView(), texture.getSampler());
-         renderPass.drawIndexed(columnCount * 6, 1, startColumn * 6, 0, 0);
-     }
- 
--    private void uploadVertexBuffer(final ByteBuffer buffer) {
-+    private void uploadVertexBuffer(ByteBuffer buffer) {
-         GpuDevice device = RenderSystem.getDevice();
-         if (this.vertexBuffer == null || this.vertexBuffer.size() < buffer.remaining()) {
+@@ -116,28 +138,26 @@
              if (this.vertexBuffer != null) {
                  this.vertexBuffer.close();
              }
@@ -110,9 +106,9 @@
          device.createCommandEncoder().writeToBuffer(this.vertexBuffer.slice(), buffer);
      }
  
--    public void prepare(final Vec3 cameraPos, final WeatherRenderState renderState) {
-+    public void prepare(Vec3 cameraPos, WeatherRenderState renderState) {
-+        if(net.optifine.Config.isRainOff())return;
+     public void prepare(Vec3 cameraPos, WeatherRenderState renderState) {
++        if (net.optifine.Config.isRainOff())
++            return;
          int columnCount = renderState.rainColumns.size() + renderState.snowColumns.size();
          if (columnCount != 0) {
              try (ByteBufferBuilder builder = ByteBufferBuilder.exactlySized(columnCount * DefaultVertexFormat.PARTICLE.getVertexSize() * 4)) {
@@ -130,42 +126,26 @@
              RenderSystem.AutoStorageIndexBuffer autoIndices = RenderSystem.getSequentialBuffer(this.primitiveTopology);
              autoIndices.requestIndexCount(this.indexCount);
              this.rainTexture = this.textureManager.getTexture(RAIN_LOCATION);
-@@ -144,17 +159,18 @@
-         }
-     }
- 
--    public void render(final WeatherRenderState renderState, final RenderPass renderPass) {
--        RenderPipeline renderPipeline = RenderPipelines.WEATHER;
-+    public void render(WeatherRenderState renderState, RenderPass renderPass) {
-+        RenderPipeline renderPipeline = net.optifine.Config.isShaders() && net.optifine.shaders.Shaders.isRainDepth() ? RenderPipelines.WEATHER_DEPTH_WRITE : RenderPipelines.WEATHER;
-         this.render(renderState, renderPass, renderPipeline);
-     }
- 
--    public void renderOit(final OitStage stage, final WeatherRenderState renderState, final RenderPass renderPass) {
-+    public void renderOit(OitStage stage, WeatherRenderState renderState, RenderPass renderPass) {
-         RenderPipeline renderPipeline = RenderPipelines.OIT_WEATHER.getPipeline(stage);
-         this.render(renderState, renderPass, renderPipeline);
-     }
- 
--    private void render(final WeatherRenderState renderState, final RenderPass renderPass, final RenderPipeline renderPipeline) {
-+    private void render(WeatherRenderState renderState, RenderPass renderPass, RenderPipeline renderPipeline) {
-+        if(net.optifine.Config.isRainOff())return;
-         int columnCount = renderState.rainColumns.size() + renderState.snowColumns.size();
-         if (this.vertexBuffer != null && columnCount != 0) {
-             renderPass.pushDebugGroup(() -> "Weather");
-@@ -174,17 +190,8 @@
+@@ -153,12 +173,7 @@
+             RenderSystem.AutoStorageIndexBuffer autoIndices = RenderSystem.getSequentialBuffer(this.primitiveTopology);
+             GpuBuffer indexBuffer = autoIndices.getBuffer();
+             IndexType indexType = autoIndices.type();
+-            renderPass.setPipeline(
+-                RenderSystem.getCompiledPipeline(
+-                    RenderPipelines.particle(new RenderPipelines.ParticleParameters(ParticleRenderPipelineVariant.WEATHER, oitStage)),
+-                    renderPass.activeSubpass()
+-                )
+-            );
++            renderPass.setPipeline(RenderSystem.getCompiledPipeline((Config.isShaders() && Shaders.isRainDepth() && oitStage == null ? RenderPipelines.WEATHER_DEPTH_WRITE : RenderPipelines.particle(new RenderPipelines.ParticleParameters(ParticleRenderPipelineVariant.WEATHER, oitStage))), renderPass.activeSubpass()));
+             RenderSystem.bindDefaultUniforms(renderPass);
+             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
+             renderPass.setUniform("Sampler2", this.gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+@@ -170,10 +185,8 @@
          }
      }
  
 -    private WeatherEffectRenderer.ColumnInstance createRainColumnInstance(
--        final RandomSource random,
--        final long ticks,
--        final int x,
--        final int bottomY,
--        final int topY,
--        final int z,
--        final int lightCoords,
--        final float partialTicks
+-        RandomSource random, long ticks, int x, int bottomY, int topY, int z, int lightCoords, float partialTicks
 -    ) {
 -        int wrappedTicks = (int)(ticks & 131071L);
 +    private WeatherEffectRenderer.ColumnInstance createRainColumnInstance(RandomSource random, long ticks, int x, int bottomY, int topY, int z, int lightCoords, float partialTicks) {
@@ -173,19 +153,12 @@
          int tickOffset = x * x * 3121 + x * 45238971 + z * z * 418711 + z * 13761 & 0xFF;
          float blockPosRainSpeed = 3.0F + random.nextFloat();
          float textureOffset = -(wrappedTicks + tickOffset + partialTicks) / 32.0F * blockPosRainSpeed;
-@@ -192,39 +199,22 @@
+@@ -181,27 +194,22 @@
          return new WeatherEffectRenderer.ColumnInstance(x, z, bottomY, topY, 0.0F, wrappedTextureOffset, lightCoords);
      }
  
 -    private WeatherEffectRenderer.ColumnInstance createSnowColumnInstance(
--        final RandomSource random,
--        final long ticks,
--        final int x,
--        final int bottomY,
--        final int topY,
--        final int z,
--        final int lightCoords,
--        final float partialTicks
+-        RandomSource random, long ticks, int x, int bottomY, int topY, int z, int lightCoords, float partialTicks
 -    ) {
 -        int wrappedTicks = (int)(ticks & 131071L);
 +    private WeatherEffectRenderer.ColumnInstance createSnowColumnInstance(RandomSource random, long ticks, int x, int bottomY, int topY, int z, int lightCoords, float partialTicks) {
@@ -202,12 +175,7 @@
      }
  
 -    private void prepareInstances(
--        final VertexConsumer builder,
--        final List<WeatherEffectRenderer.ColumnInstance> columns,
--        final Vec3 cameraPos,
--        final float maxAlpha,
--        final int radius,
--        final float intensity
+-        VertexConsumer builder, List<WeatherEffectRenderer.ColumnInstance> columns, Vec3 cameraPos, float maxAlpha, int radius, float intensity
 -    ) {
 +    private void prepareInstances(VertexConsumer builder, List<WeatherEffectRenderer.ColumnInstance> columns, Vec3 cameraPos, float maxAlpha, int radius, float intensity) {
          if (!columns.isEmpty()) {
@@ -221,7 +189,7 @@
                  float distanceSq = Mth.lengthSquared(relativeX, relativeZ);
                  float alpha = Mth.lerp(Math.min(distanceSq / radiusSq, 1.0F), maxAlpha, 0.5F) * intensity;
                  int color = ARGB.white(alpha);
-@@ -233,8 +223,8 @@
+@@ -210,8 +218,8 @@
                  float halfSizeZ = this.columnSizeZ[index] / 2.0F;
                  float x0 = relativeX - halfSizeX;
                  float x1 = relativeX + halfSizeX;
@@ -232,10 +200,31 @@
                  float z0 = relativeZ - halfSizeZ;
                  float z1 = relativeZ + halfSizeZ;
                  float u0 = column.uOffset + 0.0F;
-@@ -260,4 +250,4 @@
-     @OnlyIn(Dist.CLIENT)
+@@ -236,4 +244,27 @@
+ 
      public record ColumnInstance(int x, int z, int bottomY, int topY, float uOffset, float vOffset, int lightCoords) {
      }
--}
-\ No newline at end of file
++
++    private void render(WeatherRenderState renderState, RenderPass renderPass, RenderPipeline renderPipeline) {
++        if (net.optifine.Config.isRainOff())
++            return;
++        int columnCount = renderState.rainColumns.size() + renderState.snowColumns.size();
++        if (this.vertexBuffer != null && columnCount != 0) {
++            renderPass.pushDebugGroup(() -> "Weather");
++            GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
++            RenderSystem.AutoStorageIndexBuffer autoIndices = RenderSystem.getSequentialBuffer(this.primitiveTopology);
++            GpuBuffer indexBuffer = autoIndices.getBuffer();
++            IndexType indexType = autoIndices.type();
++            renderPass.setPipeline(RenderSystem.getCompiledPipeline(renderPipeline));
++            RenderSystem.bindDefaultUniforms(renderPass);
++            renderPass.setUniform("DynamicTransforms", dynamicTransforms);
++            renderPass.setUniform("Sampler2", this.gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
++            renderPass.setIndexBuffer(indexBuffer, indexType);
++            renderPass.setVertexBuffer(0, this.vertexBuffer.slice());
++            this.renderWeather(renderPass, this.rainTexture, 0, renderState.rainColumns.size());
++            this.renderWeather(renderPass, this.snowTexture, renderState.rainColumns.size(), renderState.snowColumns.size());
++            renderPass.popDebugGroup();
+ }
++    }
 +}
++

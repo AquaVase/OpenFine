@@ -12,7 +12,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler;
 
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -163,7 +163,7 @@ public final class VulkanShaderTextures implements ShaderTextureBackend {
     }
 
     @Override
-    public void releaseCustomTexture(AbstractTexture texture) {
+    public void releaseCustomTexture(TextureHandle texture) {
         texture.close();
     }
 
@@ -213,7 +213,7 @@ public final class VulkanShaderTextures implements ShaderTextureBackend {
     }
 
     @Override
-    public void bindTexture(AbstractTexture texture) {
+    public void bindTexture(TextureHandle texture) {
 
         MultiTexID multiTex = texture.getMultiTexID();
         boolean normalBlend = !(texture instanceof TextureAtlas atlas) || atlas.isNormalBlend();
@@ -287,7 +287,7 @@ public final class VulkanShaderTextures implements ShaderTextureBackend {
 
     @Override
     public void allocateTextureMapNS(int mipmapLevels, int width, int height, TextureAtlas tex) {
-        MultiTexID multiTex = getMultiTexID(tex.getTexture());
+        MultiTexID multiTex = getMultiTexID(tex.gpuTexture());
 
         return;
     }

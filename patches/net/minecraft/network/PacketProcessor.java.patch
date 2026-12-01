@@ -1,30 +1,26 @@
 --- a/net/minecraft/network/PacketProcessor.java
 +++ b/net/minecraft/network/PacketProcessor.java
-@@ -5,17 +5,42 @@
- import java.util.Queue;
- import java.util.concurrent.RejectedExecutionException;
- import net.minecraft.ReportedException;
-+import net.minecraft.client.Minecraft;
+@@ -8,13 +8,38 @@
  import net.minecraft.network.protocol.Packet;
  import net.minecraft.network.protocol.PacketUtils;
+ import org.slf4j.Logger;
++import net.minecraft.client.Minecraft;
 +import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 +import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 +import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 +import net.minecraft.resources.ResourceKey;
 +import net.minecraft.world.level.Level;
- import org.slf4j.Logger;
  
  public class PacketProcessor implements AutoCloseable {
 +
      private static final Logger LOGGER = LogUtils.getLogger();
 +
-     private final Queue<PacketProcessor.ListenerAndPacket<?>> packetsToBeHandled = Queues.newConcurrentLinkedQueue();
+     private final Queue<PacketProcessor.ListenerAndPacket<?>> packetsToBeHandled = new ConcurrentLinkedQueue<>();
 +
      private final Thread runningThread;
 +
      private boolean closed;
  
--    public PacketProcessor(final Thread runningThread) {
 +    public static ResourceKey<Level> lastDimensionType = null;
 +
 +    protected static void clientPreProcessPacket(Packet packetIn) {
@@ -40,16 +36,10 @@
 +        }
 +    }
 +
-+    public PacketProcessor(Thread runningThread) {
+     public PacketProcessor(Thread runningThread) {
          this.runningThread = runningThread;
      }
- 
-@@ -23,11 +48,10 @@
-         return Thread.currentThread() == this.runningThread;
-     }
- 
--    public <T extends PacketListener> void scheduleIfPossible(final T listener, final Packet<T> packet) {
-+    public <T extends PacketListener> void scheduleIfPossible(T listener, Packet<T> packet) {
+@@ -27,7 +52,6 @@
          if (this.closed) {
              throw new RejectedExecutionException("Server already shutting down");
          }
@@ -57,28 +47,32 @@
          this.packetsToBeHandled.add(new PacketProcessor.ListenerAndPacket<>(listener, packet));
      }
  
-@@ -45,7 +69,9 @@
+@@ -45,19 +69,21 @@
      }
  
-     private record ListenerAndPacket<T extends PacketListener>(T listener, Packet<T> packet) {
+     public interface Handler {
++
+         void onPacketError(Packet<?> packet, Exception cause) throws ReportedException;
+     }
+ 
+     private record ListenerAndPacket<T extends PacketListener & PacketProcessor.Handler>(T listener, Packet<? super T> packet) {
 +
          public void handle() {
 +            PacketProcessor.clientPreProcessPacket(this.packet);
              if (this.listener.shouldHandleMessage(this.packet)) {
                  try {
                      this.packet.handle(this.listener);
-@@ -53,7 +79,6 @@
+                 } catch (Exception e) {
                      if (e instanceof ReportedException re && re.getCause() instanceof OutOfMemoryError) {
-                         throw PacketUtils.makeReportedException(e, this.packet, this.listener);
+-                        throw PacketUtils.makeReportedException(e, (Packet<? extends T>)this.packet, this.listener);
++                        throw PacketUtils.makeReportedException(e, (Packet<? extends T>) this.packet, this.listener);
                      }
 -
                      this.listener.onPacketError(this.packet, e);
                  }
              } else {
-@@ -61,4 +86,4 @@
-             }
+@@ -66,3 +92,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

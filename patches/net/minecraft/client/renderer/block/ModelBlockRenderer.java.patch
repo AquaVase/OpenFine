@@ -1,35 +1,17 @@
 --- a/net/minecraft/client/renderer/block/ModelBlockRenderer.java
 +++ b/net/minecraft/client/renderer/block/ModelBlockRenderer.java
-@@ -1,75 +1,124 @@
- package net.minecraft.client.renderer.block;
- 
+@@ -20,24 +20,70 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import com.mojang.blaze3d.vertex.BufferBuilder;
- import com.mojang.blaze3d.vertex.QuadInstance;
- import it.unimi.dsi.fastutil.ints.IntArrayList;
- import it.unimi.dsi.fastutil.ints.IntList;
- import it.unimi.dsi.fastutil.objects.ObjectArrayList;
- import java.util.List;
 +import java.util.Map;
- import net.minecraft.client.color.block.BlockColors;
- import net.minecraft.client.color.block.BlockTintSource;
 +import net.minecraft.client.renderer.Lightmap;
 +import net.minecraft.client.renderer.SectionBufferBuilderPack;
- import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
- import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 +import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 +import net.minecraft.client.renderer.chunk.SectionCompiler;
- import net.minecraft.client.resources.model.geometry.BakedQuad;
 +import net.minecraft.core.BlockPos.MutableBlockPos;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Direction;
- import net.minecraft.util.RandomSource;
- import net.minecraft.world.level.block.Block;
 +import net.minecraft.world.level.block.Blocks;
- import net.minecraft.world.level.block.LeavesBlock;
- import net.minecraft.world.level.block.state.BlockState;
- import net.minecraft.world.phys.Vec3;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.BetterSnow;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
@@ -40,7 +22,6 @@
 +import net.optifine.render.RenderEnv;
 +import net.optifine.shaders.Shaders;
 +import org.joml.Vector3f;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
  public class ModelBlockRenderer {
@@ -74,7 +55,6 @@
 +
      private final IntList computedTintValues = new IntArrayList();
  
--    public ModelBlockRenderer(final boolean ambientOcclusion, final boolean cull, final BlockColors blockColors) {
 +    private RenderEnv renderEnv = new RenderEnv(Blocks.AIR.defaultBlockState(), BlockPos.ZERO);
 +
 +    private int countQuadsRendered;
@@ -89,28 +69,15 @@
 +
 +    private static boolean forge = Reflector.ForgeHooksClient.exists();
 +
-+    public ModelBlockRenderer(boolean ambientOcclusion, boolean cull, BlockColors blockColors) {
+     public ModelBlockRenderer(boolean ambientOcclusion, boolean cull, BlockColors blockColors) {
          this.lighter = new BlockModelLighter();
          this.ambientOcclusion = ambientOcclusion;
-         this.cull = cull;
-         this.blockColors = blockColors;
-     }
- 
--    public static boolean forceOpaque(final boolean cutoutLeaves, final BlockState blockState) {
-+    public static boolean forceOpaque(boolean cutoutLeaves, BlockState blockState) {
+@@ -49,19 +95,30 @@
          return !cutoutLeaves && blockState.getBlock() instanceof LeavesBlock;
      }
  
 -    public void tesselateBlock(
--        final BlockQuadOutput output,
--        final float x,
--        final float y,
--        final float z,
--        final BlockAndTintGetter level,
--        final BlockPos pos,
--        final BlockState blockState,
--        final BlockStateModel model,
--        final long seed
+-        BlockQuadOutput output, float x, float y, float z, BlockAndTintGetter level, BlockPos pos, BlockState blockState, BlockStateModel model, long seed
 -    ) {
 +    public void tesselateBlock(BlockQuadOutput output, float x, float y, float z, BlockAndTintGetter level, BlockPos pos, BlockState blockState, BlockStateModel model, long seed) {
          this.random.setSeed(seed);
@@ -142,13 +109,7 @@
              } finally {
                  this.parts.clear();
                  this.resetTintCache();
-@@ -77,12 +126,11 @@
-         }
-     }
- 
--    private void configureTintCache(final BlockState blockState) {
-+    private void configureTintCache(BlockState blockState) {
-         List<BlockTintSource> tintSources = this.blockColors.getTintSources(blockState);
+@@ -74,7 +131,6 @@
          int tintSourceCount = tintSources.size();
          if (tintSourceCount > 0) {
              this.tintSources.addAll(tintSources);
@@ -156,19 +117,12 @@
              for (int i = 0; i < tintSourceCount; i++) {
                  this.computedTintValues.add(-1);
              }
-@@ -98,20 +146,12 @@
+@@ -90,13 +146,12 @@
          }
      }
  
 -    private void tesselateAmbientOcclusion(
--        final BlockQuadOutput output,
--        final float x,
--        final float y,
--        final float z,
--        final List<BlockStateModelPart> parts,
--        final BlockAndTintGetter level,
--        final BlockState state,
--        final BlockPos pos
+-        BlockQuadOutput output, float x, float y, float z, List<BlockStateModelPart> parts, BlockAndTintGetter level, BlockState state, BlockPos pos
 -    ) {
 +    private void tesselateAmbientOcclusion(BlockQuadOutput output, float x, float y, float z, List<BlockStateModelPart> parts, BlockAndTintGetter level, BlockState state, BlockPos pos) {
          int cacheValid = 0;
@@ -181,7 +135,7 @@
              for (Direction direction : DIRECTIONS) {
                  int cacheMask = 1 << direction.ordinal();
                  boolean validCacheForDirection = (cacheValid & cacheMask) != 0;
-@@ -126,9 +166,11 @@
+@@ -111,9 +166,11 @@
                                  shouldRenderFaceCache |= cacheMask;
                              }
                          }
@@ -195,7 +149,7 @@
                                  this.lighter.prepareQuadAmbientOcclusion(level, state, pos, quad, this.quadInstance);
                                  this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
                              }
-@@ -136,28 +178,23 @@
+@@ -121,21 +178,23 @@
                      }
                  }
              }
@@ -213,14 +167,7 @@
      }
  
 -    private void tesselateFlat(
--        final BlockQuadOutput output,
--        final float x,
--        final float y,
--        final float z,
--        final List<BlockStateModelPart> parts,
--        final BlockAndTintGetter level,
--        final BlockState state,
--        final BlockPos pos
+-        BlockQuadOutput output, float x, float y, float z, List<BlockStateModelPart> parts, BlockAndTintGetter level, BlockState state, BlockPos pos
 -    ) {
 +    private void tesselateFlat(BlockQuadOutput output, float x, float y, float z, List<BlockStateModelPart> parts, BlockAndTintGetter level, BlockState state, BlockPos pos) {
          int cacheValid = 0;
@@ -233,7 +180,7 @@
              for (Direction direction : DIRECTIONS) {
                  int cacheMask = 1 << direction.ordinal();
                  boolean validCacheForDirection = (cacheValid & cacheMask) != 0;
-@@ -173,11 +210,12 @@
+@@ -151,11 +210,12 @@
                                  shouldRenderFaceCache |= cacheMask;
                              }
                          }
@@ -249,7 +196,7 @@
                                  this.lighter.prepareQuadFlat(level, state, pos, lightCoords, quad, this.quadInstance);
                                  this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
                              }
-@@ -185,58 +223,55 @@
+@@ -163,8 +223,11 @@
                      }
                  }
              }
@@ -263,11 +210,7 @@
                  this.lighter.prepareQuadFlat(level, state, pos, -1, quad, this.quadInstance);
                  this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
              }
-         }
-     }
- 
--    private boolean shouldRenderFace(final BlockAndTintGetter level, final BlockState state, final Direction direction, final BlockPos neighborPos) {
-+    private boolean shouldRenderFace(BlockAndTintGetter level, BlockState state, Direction direction, BlockPos neighborPos) {
+@@ -175,22 +238,28 @@
          if (!this.cull) {
              return true;
          }
@@ -276,35 +219,21 @@
          return Block.shouldRenderFace(state, neighborState, direction);
      }
  
--    private void putQuadWithTint(
--        final BlockQuadOutput output,
--        final float x,
--        final float y,
--        final float z,
--        final BlockAndTintGetter level,
--        final BlockState state,
--        final BlockPos pos,
--        final BakedQuad quad
--    ) {
-+    private void putQuadWithTint(BlockQuadOutput output, float x, float y, float z, BlockAndTintGetter level, BlockState state, BlockPos pos, BakedQuad quad) {
+     private void putQuadWithTint(BlockQuadOutput output, float x, float y, float z, BlockAndTintGetter level, BlockState state, BlockPos pos, BakedQuad quad) {
 +        if (quad.sprite().isSpriteEmissive) {
 +            setMaxBlockLight(this.quadInstance);
 +        }
          int tintIndex = quad.materialInfo().tintIndex();
--        if (tintIndex != -1) {
 +        int colorMultiplier = CustomColors.getColorMultiplier(quad, state, level, pos, this.renderEnv);
 +        if (colorMultiplier != -1) {
 +            this.quadInstance.multiplyColor(colorMultiplier);
-+        } else if (tintIndex != -1) {
-             this.quadInstance.multiplyColor(this.getTintColor(level, state, pos, tintIndex));
-         }
--
++        } else
+         this.quadInstance.setColor(tintIndex == -1 ? -1 : this.getTintColor(level, state, pos, tintIndex));
          output.put(x, y, z, quad, this.quadInstance);
 +        this.countQuadsRendered++;
      }
  
--    private int getTintColor(final BlockAndTintGetter level, final BlockState state, final BlockPos pos, final int tintIndex) {
-+    private int getTintColor(BlockAndTintGetter level, BlockState state, BlockPos pos, int tintIndex) {
+     private int getTintColor(BlockAndTintGetter level, BlockState state, BlockPos pos, int tintIndex) {
          if (this.tintCacheIndex == tintIndex) {
              return this.tintCacheValue;
          }
@@ -312,12 +241,7 @@
          int tintColor = this.computeTintColor(level, state, pos, tintIndex);
          this.tintCacheIndex = tintIndex;
          this.tintCacheValue = tintColor;
-         return tintColor;
-     }
- 
--    private int computeTintColor(final BlockAndTintGetter level, final BlockState state, final BlockPos pos, final int tintIndex) {
-+    private int computeTintColor(BlockAndTintGetter level, BlockState state, BlockPos pos, int tintIndex) {
-         if (!this.tintSourcesInitialized) {
+@@ -202,7 +271,6 @@
              this.configureTintCache(state);
              this.tintSourcesInitialized = true;
          }
@@ -325,16 +249,14 @@
          if (tintIndex >= this.tintSources.size()) {
              return -1;
          } else {
-@@ -250,4 +285,106 @@
+@@ -216,4 +284,110 @@
              }
          }
      }
--}
-\ No newline at end of file
 +
 +    public static float fixAoLightValue(float val) {
 +        return val == 0.2F ? aoLightValueOpaque : val;
-+    }
+ }
 +
 +    public static void updateAoLightValue() {
 +        aoLightValueOpaque = 1.0F - Config.getAmbientOcclusionLevel() * 0.8F;
@@ -402,6 +324,9 @@
 +
 +    private static void setMaxBlockLight(QuadInstance quadInstanceIn) {
 +        quadInstanceIn.setLightCoords(Lightmap.MAX_BRIGHTNESS);
++        // Brightness carries AO and directional shading separately from tint
++        // in 26.4; emissive overlays must reset both to remain fully lit.
++        quadInstanceIn.setBrightness((short) 255);
 +        quadInstanceIn.setColor(-1);
 +    }
 +
@@ -434,3 +359,4 @@
 +        return this.blockColors;
 +    }
 +}
++

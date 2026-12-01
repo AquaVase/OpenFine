@@ -23,28 +23,12 @@
      private final SpatialAttributeInterpolator biomeInterpolator = new SpatialAttributeInterpolator();
  
      public void reset() {
-@@ -23,58 +28,55 @@
-         this.valueProbes.clear();
+@@ -31,15 +36,17 @@
      }
  
--    public void tick(final Level level, final Vec3 position) {
-+    public void tick(Level level, Vec3 position) {
-         this.level = level;
-         this.position = position;
-         this.valueProbes.values().removeIf(EnvironmentAttributeProbe.ValueProbe::tick);
-         this.biomeInterpolator.clear();
--        GaussianSampler.sample(
--            position.scale(0.25),
--            level.getBiomeManager()::getNoiseBiomeAtQuart,
--            (weight, biome) -> this.biomeInterpolator.accumulate(weight, biome.value().getAttributes())
--        );
-+        GaussianSampler.sample(position.scale(0.25), level.getBiomeManager()::getNoiseBiomeAtQuart, (weight, biome) -> this.biomeInterpolator.accumulate(weight, biome.value().getAttributes()));
-     }
- 
--    public <Value> Value getValue(final EnvironmentAttribute<Value> attribute, final float partialTicks) {
+     public <Value> Value getValue(EnvironmentAttribute<Value> attribute, float partialTicks) {
 -        EnvironmentAttributeProbe.ValueProbe<Value> valueProbe = (EnvironmentAttributeProbe.ValueProbe<Value>)this.valueProbes
 -            .computeIfAbsent(attribute, this.valueProbeFactory);
-+    public <Value> Value getValue(EnvironmentAttribute<Value> attribute, float partialTicks) {
 +        EnvironmentAttributeProbe.ValueProbe<Value> valueProbe = (EnvironmentAttributeProbe.ValueProbe<Value>) this.valueProbes.computeIfAbsent(attribute, this.valueProbeFactory);
          return valueProbe.get(attribute, partialTicks);
      }
@@ -54,23 +38,21 @@
          private Value lastValue;
 -        private @Nullable Value newValue;
  
--        public ValueProbe(final EnvironmentAttribute<Value> attribute) {
 +        @Nullable
 +        private Value newValue;
 +
-+        public ValueProbe(EnvironmentAttribute<Value> attribute) {
+         public ValueProbe(EnvironmentAttribute<Value> attribute) {
              Value value = this.getValueFromLevel(attribute);
              this.lastValue = value;
-             this.newValue = value;
+@@ -47,18 +54,13 @@
          }
  
--        private Value getValueFromLevel(final EnvironmentAttribute<Value> attribute) {
+         private Value getValueFromLevel(EnvironmentAttribute<Value> attribute) {
 -            return EnvironmentAttributeProbe.this.level != null && EnvironmentAttributeProbe.this.position != null
 -                ? EnvironmentAttributeProbe.this.level
 -                    .environmentAttributes()
 -                    .getValue(attribute, EnvironmentAttributeProbe.this.position, EnvironmentAttributeProbe.this.biomeInterpolator)
 -                : attribute.defaultValue();
-+        private Value getValueFromLevel(EnvironmentAttribute<Value> attribute) {
 +            return EnvironmentAttributeProbe.this.level != null && EnvironmentAttributeProbe.this.position != null ? EnvironmentAttributeProbe.this.level.environmentAttributes().getValue(attribute, EnvironmentAttributeProbe.this.position, EnvironmentAttributeProbe.this.biomeInterpolator) : attribute.defaultValue();
          }
  
@@ -82,10 +64,7 @@
              this.lastValue = this.newValue;
              this.newValue = null;
              return false;
-         }
- 
--        public Value get(final EnvironmentAttribute<Value> attribute, final float partialTicks) {
-+        public Value get(EnvironmentAttribute<Value> attribute, float partialTicks) {
+@@ -68,8 +70,13 @@
              if (this.newValue == null) {
                  this.newValue = this.getValueFromLevel(attribute);
              }
@@ -97,7 +76,6 @@
 +        public String toString() {
 +            return "last: " + this.lastValue + ", new: " + this.newValue;
      }
--}
-\ No newline at end of file
-+    }
+ }
 +}
++

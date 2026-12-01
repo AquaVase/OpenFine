@@ -11,7 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -376,7 +376,7 @@ public class CustomSkyLayer {
         this.addVertex(matrix4f, wr, -100.0F, -100.0F, 100.0F, tx, ty + 0.5F);
         this.addVertex(matrix4f, wr, 100.0F, -100.0F, 100.0F, tx + 0.33333334F, ty + 0.5F);
         this.addVertex(matrix4f, wr, 100.0F, -100.0F, -100.0F, tx + 0.33333334F, ty);
-        BufferUploader.draw(RenderPipelines.CELESTIAL, wr.buildOrThrow(), () -> "SkyLayerSide:" + side, this.gpuTexture, FilterMode.NEAREST);
+        BufferUploader.draw(RenderPipelines.sky(new RenderPipelines.SkyParameters(net.minecraft.client.renderer.SkyRenderer.SkyElement.CELESTIAL)), wr.buildOrThrow(), () -> "SkyLayerSide:" + side, this.gpuTexture, FilterMode.NEAREST);
     }
 
     private void addVertex(Matrix4f matrix4f, BufferBuilder buffer, float x, float y, float z, float u, float v) {

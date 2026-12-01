@@ -1,32 +1,16 @@
 --- a/net/minecraft/client/gui/screens/TitleScreen.java
 +++ b/net/minecraft/client/gui/screens/TitleScreen.java
-@@ -5,10 +5,14 @@
- import com.mojang.realmsclient.RealmsMainScreen;
- import com.mojang.realmsclient.gui.screens.RealmsNotificationsScreen;
- import java.io.IOException;
-+import java.util.Calendar;
-+import java.util.Date;
- import java.util.Objects;
-+import java.util.function.ObjIntConsumer;
- import net.minecraft.SharedConstants;
- import net.minecraft.client.Minecraft;
- import net.minecraft.client.gui.GuiGraphicsExtractor;
-+import net.minecraft.client.gui.components.Button.Builder;
- import net.minecraft.client.gui.components.Button;
- import net.minecraft.client.gui.components.CommonButtons;
- import net.minecraft.client.gui.components.FriendsButton;
-@@ -39,34 +43,52 @@
- import net.minecraft.util.Util;
- import net.minecraft.world.level.levelgen.WorldOptions;
- import net.minecraft.world.level.levelgen.presets.WorldPresets;
-+import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
- import net.minecraft.world.level.storage.LevelStorageSource;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.reflect.Reflector;
-+import net.optifine.reflect.ReflectorForge;
+@@ -48,20 +48,42 @@
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
++import java.util.Calendar;
++import java.util.Date;
++import java.util.function.ObjIntConsumer;
++import net.minecraft.client.gui.components.Button.Builder;
++import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
++import net.optifine.reflect.Reflector;
++import net.optifine.reflect.ReflectorForge;
  
  @OnlyIn(Dist.CLIENT)
  public class TitleScreen extends Screen {
@@ -62,18 +46,7 @@
      public TitleScreen() {
          this(false);
      }
- 
--    public TitleScreen(final boolean fading) {
-+    public TitleScreen(boolean fading) {
-         this(fading, null);
-     }
- 
--    public TitleScreen(final boolean fading, final @Nullable LogoRenderer logoRenderer) {
-+    public TitleScreen(boolean fading, @Nullable LogoRenderer logoRenderer) {
-         super(TITLE);
-         this.fading = fading;
-         this.logoRenderer = Objects.requireNonNullElseGet(logoRenderer, () -> new LogoRenderer(false));
-@@ -82,13 +104,12 @@
+@@ -86,7 +108,6 @@
          if (this.realmsNotificationsEnabled()) {
              this.realmsNotificationsScreen.tick();
          }
@@ -81,14 +54,7 @@
          if (this.minecraft.getPlayerSocialManager().isFriendListEnabled() && this.friends != null) {
              this.friends.refreshIncomingRequestCount();
          }
-     }
- 
--    public static void registerTextures(final TextureManager textureManager) {
-+    public static void registerTextures(TextureManager textureManager) {
-         textureManager.registerForNextReload(LogoRenderer.MINECRAFT_LOGO);
-         textureManager.registerForNextReload(LogoRenderer.MINECRAFT_EDITION);
-         textureManager.registerForNextReload(Panorama.PANORAMA_OVERLAY);
-@@ -108,87 +129,67 @@
+@@ -112,78 +133,56 @@
      protected void init() {
          if (this.splash == null) {
              this.splash = this.minecraft.gui.splashManager().getSplash();
@@ -125,11 +91,13 @@
 -        this.friends = this.addRenderableWidget(
 -            CommonButtons.friends(
 -                20,
--                var1x -> OnlineOptionsScreen.confirmFriendsListEnabled(this.minecraft, () -> this.minecraft.gui.setScreen(new FriendsOverlayScreen(this)), this),
+-                var1x -> OnlineOptionsScreen.confirmFriendsListEnabled(
+-                    this.minecraft, () -> this.minecraft.gui.setScreen(new FriendsOverlayScreen(this.minecraft, this)), this
+-                ),
 -                !this.minecraft.isDemo() && !this.minecraft.isOfflineDeveloperMode()
 -            )
 -        );
-+        this.friends = this.addRenderableWidget(CommonButtons.friends(20, var1x -> OnlineOptionsScreen.confirmFriendsListEnabled(this.minecraft, () -> this.minecraft.gui.setScreen(new FriendsOverlayScreen(this)), this), !this.minecraft.isDemo() && !this.minecraft.isOfflineDeveloperMode()));
++        this.friends = this.addRenderableWidget(CommonButtons.friends(20, var1x -> OnlineOptionsScreen.confirmFriendsListEnabled(this.minecraft, () -> this.minecraft.gui.setScreen(new FriendsOverlayScreen(this.minecraft, this)), this), !this.minecraft.isDemo() && !this.minecraft.isOfflineDeveloperMode()));
          this.friends.setPosition(this.getHorizontalPosition(++currentButton, 3, 20), topPos);
 -        SpriteIconButton language = this.addRenderableWidget(
 -            CommonButtons.language(
@@ -151,7 +119,16 @@
          topPos += 24;
          this.addRenderableWidget(var10001.bounds(var10002, topPos, 98, 20).build());
 -        this.addRenderableWidget(
--            Button.builder(Component.translatable("menu.quit"), var1x -> this.minecraft.stop()).bounds(this.width / 2 + 2, topPos, 98, 20).build()
+-            new DraftIconButton(
+-                this.width / 2 + 2,
+-                topPos,
+-                98,
+-                20,
+-                Component.translatable("menu.quit"),
+-                var1x -> this.minecraft.getReportingContext().draftReportHandled(this.minecraft, this, this.minecraft::stop, true),
+-                PauseScreen.DRAFT_REPORT_TOOLTIP,
+-                Predicates.alwaysTrue()
+-            )
 -        );
 -        this.addRenderableWidget(
 -            new PlainTextButton(
@@ -164,7 +141,7 @@
 -                this.font
 -            )
 -        );
-+        this.addRenderableWidget(Button.builder(Component.translatable("menu.quit"), var1x -> this.minecraft.stop()).bounds(this.width / 2 + 2, topPos, 98, 20).build());
++        this.addRenderableWidget(new DraftIconButton(this.width / 2 + 2, topPos, 98, 20, Component.translatable("menu.quit"), var1x -> this.minecraft.getReportingContext().draftReportHandled(this.minecraft, this, this.minecraft::stop, true), PauseScreen.DRAFT_REPORT_TOOLTIP, Predicates.alwaysTrue()));
 +        this.addRenderableWidget(new PlainTextButton(copyrightX, this.height - 10, copyrightWidth, 10, COPYRIGHT_TEXT, var1x -> this.minecraft.gui.setScreen(new CreditsAndAttributionScreen(this)), this.font));
          if (this.realmsNotificationsScreen == null) {
              this.realmsNotificationsScreen = new RealmsNotificationsScreen();
@@ -178,21 +155,19 @@
      }
 +    }
  
--    private int getHorizontalPosition(final int currentButton, final int numberOfButtons, final int buttonWidth) {
-+    private int getHorizontalPosition(int currentButton, int numberOfButtons, int buttonWidth) {
+     private int getHorizontalPosition(int currentButton, int numberOfButtons, int buttonWidth) {
          int totalWidth = numberOfButtons * buttonWidth + (numberOfButtons - 1) * 4;
-         return this.width / 2 - totalWidth / 2 + (currentButton - 1) * (buttonWidth + 4);
+@@ -191,19 +190,10 @@
      }
  
--    private int createNormalMenuOptions(int topPos, final int spacing) {
+     private int createNormalMenuOptions(int topPos, int spacing) {
 -        Button singleplayerButton = this.addRenderableWidget(
 -            Button.builder(Component.translatable("menu.singleplayer"), var1 -> this.minecraft.gui.setScreen(new SelectWorldScreen(this)))
 -                .bounds(this.width / 2 - 100, topPos, 200, 20)
 -                .build()
 -        );
-+    private int createNormalMenuOptions(int topPos, int spacing) {
 +        Button singleplayerButton = this.addRenderableWidget(Button.builder(Component.translatable("menu.singleplayer"), var1x -> this.minecraft.gui.setScreen(new SelectWorldScreen(this))).bounds(this.width / 2 - 100, topPos, 200, 20).build());
-         if (SharedConstants.IS_RUNNING_IN_IDE) {
+         if (DevUtil.IS_RUNNING_IN_IDE) {
 -            this.addRenderableWidget(
 -                Button.builder(Component.literal("TW"), var1 -> CreateWorldScreen.testWorld(this.minecraft, () -> this.minecraft.gui.setScreen(this)))
 -                    .bounds(singleplayerButton.getX() + singleplayerButton.getWidth() + 2, topPos, 20, 20)
@@ -204,7 +179,7 @@
          Component multiplayerDisabledReason = this.getMultiplayerDisabledReason();
          boolean multiplayerAllowed = multiplayerDisabledReason == null;
          Tooltip tooltip = multiplayerDisabledReason != null ? Tooltip.create(multiplayerDisabledReason) : null;
-@@ -197,17 +198,15 @@
+@@ -212,17 +202,15 @@
              Screen screen = this.minecraft.options.skipMultiplayerWarning ? new JoinMultiplayerScreen(this) : new SafetyScreen(this);
              this.minecraft.gui.setScreen(screen);
          }).bounds(this.width / 2 - 100, var7 = topPos + spacing, 200, 20).tooltip(tooltip).build()).active = multiplayerAllowed;
@@ -228,7 +203,7 @@
          if (this.minecraft.allowsMultiplayer()) {
              return null;
          } else if (this.minecraft.isNameBanned()) {
-@@ -215,71 +214,40 @@
+@@ -230,9 +218,7 @@
          } else {
              BanDetails multiplayerBan = this.minecraft.multiplayerBan();
              if (multiplayerBan != null) {
@@ -239,11 +214,9 @@
              } else {
                  return Component.translatable("title.multiplayer.disabled");
              }
-         }
-     }
+@@ -241,60 +227,31 @@
  
--    private int createDemoMenuOptions(int topPos, final int spacing) {
-+    private int createDemoMenuOptions(int topPos, int spacing) {
+     private int createDemoMenuOptions(int topPos, int spacing) {
          boolean demoWorldPresent = this.checkDemoWorldPresence();
 -        this.addRenderableWidget(
 -            Button.builder(
@@ -310,12 +283,7 @@
              return levelSource.hasWorldData();
          } catch (IOException e) {
              SystemToast.onWorldAccessFailure(this.minecraft, "Demo_World");
-@@ -289,55 +257,63 @@
-     }
- 
-     @Override
--    public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
-+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+@@ -308,41 +265,51 @@
          if (this.fadeInStart == 0L && this.fading) {
              this.fadeInStart = Util.getMillis();
          }
@@ -328,15 +296,15 @@
              if (fade > 1.0F) {
                  this.fading = false;
              } else {
-                 fade = Mth.clamp(fade, 0.0F, 1.0F);
+                 fade = Math.clamp(fade, 0.0F, 1.0F);
                  widgetFade = Mth.clampedMap(fade, 0.5F, 1.0F, 0.0F, 1.0F);
              }
 -
              this.fadeWidgets(widgetFade);
          }
 -
-         this.extractPanorama(graphics, a);
-         super.extractRenderState(graphics, mouseX, mouseY, a);
+         this.extractPanorama(graphics);
+         super.extractRenderState(graphics);
          this.logoRenderer.extractRenderState(graphics, this.width, this.logoRenderer.keepLogoThroughFade() ? 1.0F : widgetFade);
          if (this.splash != null && !this.minecraft.options.hideSplashTexts().get()) {
              this.splash.extractRenderState(graphics, this.width, this.font, widgetFade);
@@ -365,34 +333,29 @@
          graphics.text(this.font, versionString, 2, this.height - 10, ARGB.white(widgetFade));
 +        }
          if (this.realmsNotificationsEnabled() && widgetFade >= 1.0F) {
-             this.realmsNotificationsScreen.extractRenderState(graphics, mouseX, mouseY, a);
+             this.realmsNotificationsScreen.extractRenderState(graphics);
          }
 +        if (this.modUpdateNotification != null && widgetFade >= 1.0F) {
-+            this.modUpdateNotification.extractRenderState(graphics, mouseX, mouseY, a);
++            this.modUpdateNotification.extractRenderState(graphics);
      }
 +    }
  
      @Override
--    public void extractBackground(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
-+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-     }
+     public void extractBackground(GuiGraphicsExtractor graphics) {
+@@ -350,9 +317,7 @@
  
      @Override
--    public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {
+     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 -        return super.mouseClicked(event, doubleClick)
 -            ? true
 -            : this.realmsNotificationsEnabled() && this.realmsNotificationsScreen.mouseClicked(event, doubleClick);
-+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 +        return super.mouseClicked(event, doubleClick) ? true : this.realmsNotificationsEnabled() && this.realmsNotificationsScreen.mouseClicked(event, doubleClick);
      }
  
      @Override
-@@ -355,16 +331,15 @@
-         }
-     }
+@@ -372,14 +337,13 @@
  
--    private void confirmDemo(final boolean result) {
-+    private void confirmDemo(boolean result) {
+     private void confirmDemo(boolean result) {
          if (result) {
 -            try (LevelStorageSource.LevelStorageAccess levelSource = this.minecraft.getLevelSource().createAccess("Demo_World")) {
 +            try (LevelStorageAccess levelSource = this.minecraft.getLevelSource().createAccess("Demo_World")) {
@@ -406,10 +369,8 @@
          this.minecraft.gui.setScreen(this);
      }
  
-@@ -372,4 +347,4 @@
-     public boolean canInterruptWithAnotherScreen() {
+@@ -388,3 +352,4 @@
          return true;
      }
--}
-\ No newline at end of file
-+}
+ }
++

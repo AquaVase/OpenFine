@@ -39,7 +39,7 @@ public interface ShaderDrawBackend {
 
     void postDrawArrays();
 
-    boolean preDrawArrays(com.mojang.renderpearl.api.vertex.VertexFormat vf);
+    boolean preDrawArrays(com.mojang.blaze3d.vertex.VertexFormat vf);
 
     void beginComposites(ShadersFramebuffer framebuffer);
 

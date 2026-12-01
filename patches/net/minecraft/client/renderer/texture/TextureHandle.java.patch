@@ -1,0 +1,56 @@
+--- a/net/minecraft/client/renderer/texture/TextureHandle.java
++++ b/net/minecraft/client/renderer/texture/TextureHandle.java
+@@ -6,8 +6,52 @@
+ import net.neoforged.api.distmarker.OnlyIn;
+ 
+ @OnlyIn(Dist.CLIENT)
+-public interface TextureHandle {
++public interface TextureHandle extends com.mojang.renderpearl.util.UncheckedAutoCloseable {
++
+     GpuTextureView textureView();
+ 
+     GpuSampler sampler();
++
++    default com.mojang.renderpearl.api.textures.GpuTexture gpuTexture() {
++        return this.textureView().texture();
+ }
++
++    default GpuTextureView getTextureView() {
++        return this.textureView();
++    }
++
++    default GpuSampler getSampler() {
++        return this.sampler();
++    }
++
++    default net.optifine.shaders.MultiTexID getMultiTexID() {
++        return this.gpuTexture().getMultiTexID();
++    }
++
++    default int getGlTextureId() {
++        return this.gpuTexture().getGlTextureId();
++    }
++
++    default com.mojang.renderpearl.backend.opengl.GlTexture getGlTexture() {
++        return this.gpuTexture().getGlTexture();
++    }
++
++    default void bindTexture() {
++        this.gpuTexture().bindTexture();
++    }
++
++    default void deleteGlTexture() {
++        this.gpuTexture().deleteGlTexture();
++    }
++
++    default boolean hasGlTexture() {
++        return !this.gpuTexture().isClosed();
++    }
++
++    @Override
++    default void close() {
++        this.gpuTexture().close();
++        this.textureView().close();
++    }
++}
++

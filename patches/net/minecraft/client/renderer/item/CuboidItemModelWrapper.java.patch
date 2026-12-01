@@ -1,27 +1,22 @@
 --- a/net/minecraft/client/renderer/item/CuboidItemModelWrapper.java
 +++ b/net/minecraft/client/renderer/item/CuboidItemModelWrapper.java
-@@ -15,9 +15,10 @@
- import net.minecraft.client.color.item.ItemTintSources;
- import net.minecraft.client.multiplayer.ClientLevel;
+@@ -17,7 +17,6 @@
  import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
-+import net.minecraft.client.renderer.item.ItemModel.BakingContext;
  import net.minecraft.client.renderer.texture.TextureAtlas;
  import net.minecraft.client.resources.model.ModelBaker;
 -import net.minecraft.client.resources.model.ResolvableModel;
-+import net.minecraft.client.resources.model.ResolvableModel.Resolver;
  import net.minecraft.client.resources.model.ResolvedModel;
  import net.minecraft.client.resources.model.geometry.BakedQuad;
  import net.minecraft.client.resources.model.geometry.ItemQuads;
-@@ -31,123 +32,149 @@
- import net.minecraft.world.item.Items;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
-+import net.optifine.CustomColors;
-+import net.optifine.CustomItems;
+@@ -34,90 +33,117 @@
  import org.joml.Matrix4fc;
  import org.joml.Vector3fc;
  import org.jspecify.annotations.Nullable;
++import net.minecraft.client.renderer.item.ItemModel.BakingContext;
++import net.minecraft.client.resources.model.ResolvableModel.Resolver;
++import net.optifine.Config;
++import net.optifine.CustomColors;
++import net.optifine.CustomItems;
  
  @OnlyIn(Dist.CLIENT)
  public class CuboidItemModelWrapper implements ItemModel {
@@ -38,14 +33,11 @@
 +
      private final Matrix4fc transformation;
  
--    private CuboidItemModelWrapper(
--        final List<ItemTintSource> tints, final QuadCollection quads, final ModelRenderProperties properties, final Matrix4fc transformation
--    ) {
 +    private Identifier modelLocation;
 +
 +    private boolean builtinGenerated;
 +
-+    private CuboidItemModelWrapper(List<ItemTintSource> tints, QuadCollection quads, ModelRenderProperties properties, Matrix4fc transformation) {
+     private CuboidItemModelWrapper(List<ItemTintSource> tints, QuadCollection quads, ModelRenderProperties properties, Matrix4fc transformation) {
 +        this(tints, quads, properties, transformation, null, false);
 +    }
 +
@@ -60,8 +52,7 @@
 +        this.builtinGenerated = builtinGenerated;
      }
  
--    public static Vector3fc[] computeExtents(final List<BakedQuad> quads) {
-+    public static Vector3fc[] computeExtents(List<BakedQuad> quads) {
+     public static Vector3fc[] computeExtents(List<BakedQuad> quads) {
          Set<Vector3fc> result = new HashSet<>();
 -
          for (BakedQuad quad : quads) {
@@ -75,13 +66,13 @@
  
      @Override
 -    public void update(
--        final ItemStackRenderState output,
--        final ItemStack item,
--        final ItemModelResolver resolver,
--        final ItemDisplayContext displayContext,
--        final @Nullable ClientLevel level,
--        final @Nullable ItemOwner owner,
--        final int seed
+-        ItemStackRenderState output,
+-        ItemStack item,
+-        ItemModelResolver resolver,
+-        ItemDisplayContext displayContext,
+-        @Nullable ClientLevel level,
+-        @Nullable ItemOwner owner,
+-        int seed
 -    ) {
 +    public void update(ItemStackRenderState output, ItemStack item, ItemModelResolver resolver, ItemDisplayContext displayContext, @Nullable ClientLevel level, @Nullable ItemOwner owner, int seed) {
 +        this.update(output, item, resolver, displayContext, level, owner, seed, false, null);
@@ -137,7 +128,7 @@
          }
      }
  
--    private static void validateAtlasUsage(final List<BakedQuad> quads) {
+-    private static void validateAtlasUsage(List<BakedQuad> quads) {
 +    public static void validateAtlasUsage(List<BakedQuad> quads) {
          Iterator<BakedQuad> quadIterator = quads.iterator();
          if (quadIterator.hasNext()) {
@@ -157,15 +148,10 @@
              if (!expectedAtlas.equals(TextureAtlas.LOCATION_ITEMS) && !expectedAtlas.equals(TextureAtlas.LOCATION_BLOCKS)) {
                  throw new IllegalArgumentException("Atlas " + expectedAtlas + " can't be usef for item models");
              }
-         }
-     }
- 
--    private static boolean hasSpecialAnimatedTexture(final ItemStack itemStack) {
-+    private static boolean hasSpecialAnimatedTexture(ItemStack itemStack) {
+@@ -128,23 +154,27 @@
          return itemStack.is(ItemTags.COMPASSES) || itemStack.is(Items.CLOCK);
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    public record Unbaked(Identifier model, Optional<Transformation> transformation, List<ItemTintSource> tints) implements ItemModel.Unbaked {
 -        public static final MapCodec<CuboidItemModelWrapper.Unbaked> MAP_CODEC = RecordCodecBuilder.mapCodec(
 -            i -> i.group(
@@ -175,12 +161,13 @@
 -                )
 -                .apply(i, CuboidItemModelWrapper.Unbaked::new)
 -        );
++    @OnlyIn(Dist.CLIENT)
 +    public boolean isBuiltinGenerated() {
 +        return this.builtinGenerated;
 +    }
  
          @Override
--        public void resolveDependencies(final ResolvableModel.Resolver resolver) {
+-        public void resolveDependencies(ResolvableModel.Resolver resolver) {
 +    public String toString() {
 +        return this.modelLocation + "";
 +    }
@@ -195,12 +182,12 @@
          }
  
          @Override
--        public ItemModel bake(final ItemModel.BakingContext context, final Matrix4fc transformation) {
+-        public ItemModel bake(ItemModel.BakingContext context, Matrix4fc transformation) {
 +        public ItemModel bake(BakingContext context, Matrix4fc transformation) {
              ModelBaker baker = context.blockModelBaker();
              ResolvedModel resolvedModel = baker.getModel(this.model);
              TextureSlots textureSlots = resolvedModel.getTopTextureSlots();
-@@ -155,7 +182,7 @@
+@@ -152,7 +182,7 @@
              ModelRenderProperties properties = ModelRenderProperties.fromResolvedModel(baker, resolvedModel, textureSlots);
              CuboidItemModelWrapper.validateAtlasUsage(quads.getAll());
              Matrix4fc modelTransform = Transformation.compose(transformation, this.transformation);
@@ -209,10 +196,8 @@
          }
  
          @Override
-@@ -163,4 +190,4 @@
-             return MAP_CODEC;
+@@ -161,3 +191,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

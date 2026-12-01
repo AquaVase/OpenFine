@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/chunk/ChunkSectionsToRender.java
 +++ b/net/minecraft/client/renderer/chunk/ChunkSectionsToRender.java
-@@ -25,121 +25,68 @@
+@@ -22,7 +22,9 @@
  
  @OnlyIn(Dist.CLIENT)
  public abstract class ChunkSectionsToRender {
@@ -9,9 +9,8 @@
 +
      private final GpuBufferSlice terrainTransformUBO;
  
--    private ChunkSectionsToRender(final GpuBufferSlice terrainTransformUBO, final int maxIndicesRequired) {
-+    private ChunkSectionsToRender(GpuBufferSlice terrainTransformUBO, int maxIndicesRequired) {
-         this.maxIndicesRequired = maxIndicesRequired;
+     private ChunkSectionsToRender(GpuBufferSlice terrainTransformUBO, int maxIndicesRequired) {
+@@ -30,43 +32,15 @@
          this.terrainTransformUBO = terrainTransformUBO;
      }
  
@@ -20,82 +19,60 @@
 -        final RenderPass renderPass,
 -        @Nullable GpuBuffer defaultIndexBuffer,
 -        @Nullable IndexType defaultIndexType,
--        final @Nullable RenderPipeline renderPipelineOverride,
--        final @Nullable RenderPipeline renderPipelineOverrideMultidraw
+-        boolean improvedFog,
+-        boolean cloudsInFog,
+-        boolean wireframe,
+-        @Nullable OitStage oitStage,
+-        final boolean hasWaterMask
 -    );
-+    protected abstract void render(ChunkSectionLayer layer, RenderPass renderPass, @Nullable GpuBuffer defaultIndexBuffer, @Nullable IndexType defaultIndexType, @Nullable RenderPipeline renderPipelineOverride, @Nullable RenderPipeline renderPipelineOverrideMultidraw);
++    protected abstract void render(final ChunkSectionLayer layer, final RenderPass renderPass, @Nullable GpuBuffer defaultIndexBuffer, @Nullable IndexType defaultIndexType, boolean improvedFog, boolean cloudsInFog, boolean wireframe, @Nullable OitStage oitStage, final boolean hasWaterMask);
  
 -    public void renderGroup(
--        final ChunkSectionLayerGroup group,
--        final RenderPass renderPass,
--        final GpuSampler sampler,
--        final GpuTextureView atlas,
--        final boolean renderWireframeTerrain
+-        ChunkSectionLayerGroup group,
+-        RenderPass renderPass,
+-        GpuSampler sampler,
+-        GpuTextureView atlas,
+-        ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures,
+-        boolean wireframe,
+-        boolean hasWaterMask
 -    ) {
-+    public void renderGroup(ChunkSectionLayerGroup group, RenderPass renderPass, GpuSampler sampler, GpuTextureView atlas, boolean renderWireframeTerrain) {
++    public void renderGroup(ChunkSectionLayerGroup group, RenderPass renderPass, GpuSampler sampler, GpuTextureView atlas, ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures, boolean wireframe, boolean hasWaterMask) {
          GameRenderer gameRenderer = Minecraft.getInstance().gameRenderer;
          GpuTextureView lightmap = gameRenderer.lightmap();
--        this.renderLayers(
--            group.layers(),
--            sampler,
--            renderPass,
--            atlas,
--            lightmap,
--            renderWireframeTerrain ? RenderPipelines.WIREFRAME : null,
--            renderWireframeTerrain ? RenderPipelines.WIREFRAME_MULTIDRAW : null
--        );
-+        this.renderLayers(group.layers(), sampler, renderPass, atlas, lightmap, renderWireframeTerrain ? RenderPipelines.WIREFRAME : null, renderWireframeTerrain ? RenderPipelines.WIREFRAME_MULTIDRAW : null);
+         this.renderLayers(group.layers(), sampler, renderPass, atlas, lightmap, improvedFogTextures, wireframe, null, hasWaterMask);
      }
  
--    public void renderOit(
--        final GpuSampler sampler,
--        final OitStage stage,
--        final OitRenderPassProvider.Parameters params,
--        final GpuTextureView atlas,
--        final GpuTextureView lightmap
+-    public void renderLayers(
+-        ChunkSectionLayer[] layers,
+-        GpuSampler sampler,
+-        RenderPass renderPass,
+-        GpuTextureView atlas,
+-        GpuTextureView lightmap,
+-        ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures,
+-        boolean wireframe,
+-        @Nullable OitStage oitStage,
+-        boolean hasWaterMask
 -    ) {
-+    public void renderOit(GpuSampler sampler, OitStage stage, OitRenderPassProvider.Parameters params, GpuTextureView atlas, GpuTextureView lightmap) {
-         try (RenderPass renderPass = OitRenderPassProvider.createRenderPass(stage, () -> "Terrain", params)) {
--            this.renderLayers(
--                ChunkSectionLayerGroup.TRANSLUCENT.layers(),
--                sampler,
--                renderPass,
--                atlas,
--                lightmap,
--                RenderPipelines.OIT_TERRAIN.getPipeline(stage),
--                RenderPipelines.OIT_TERRAIN_MULTIDRAW.getPipeline(stage)
--            );
-+            this.renderLayers(ChunkSectionLayerGroup.TRANSLUCENT.layers(), sampler, renderPass, atlas, lightmap, RenderPipelines.OIT_TERRAIN.getPipeline(stage), RenderPipelines.OIT_TERRAIN_MULTIDRAW.getPipeline(stage));
-         }
-     }
- 
--    private void renderLayers(
--        final ChunkSectionLayer[] layers,
--        final GpuSampler sampler,
--        final RenderPass renderPass,
--        final GpuTextureView atlas,
--        final GpuTextureView lightmap,
--        final @Nullable RenderPipeline renderPipelineOverride,
--        final @Nullable RenderPipeline renderPipelineOverrideMultidraw
--    ) {
-+    private void renderLayers(ChunkSectionLayer[] layers, GpuSampler sampler, RenderPass renderPass, GpuTextureView atlas, GpuTextureView lightmap, @Nullable RenderPipeline renderPipelineOverride, @Nullable RenderPipeline renderPipelineOverrideMultidraw) {
++    public void renderLayers(ChunkSectionLayer[] layers, GpuSampler sampler, RenderPass renderPass, GpuTextureView atlas, GpuTextureView lightmap, ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures, boolean wireframe, @Nullable OitStage oitStage, boolean hasWaterMask) {
          RenderSystem.AutoStorageIndexBuffer autoIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
          GpuBuffer defaultIndexBuffer = this.maxIndicesRequired == 0 ? null : autoIndices.getBuffer();
          IndexType defaultIndexType = this.maxIndicesRequired == 0 ? null : autoIndices.type();
-         renderPass.setUniform("TerrainUniform", this.terrainTransformUBO);
-         renderPass.setUniform("Sampler0", atlas, sampler);
-         renderPass.setUniform("Sampler2", lightmap, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+@@ -83,60 +57,46 @@
+                 renderPass.setUniform("CloudsDepthSampler", improvedFogTextures.cloudsDepthView(), nearestSampler);
+             }
+         }
 -
          for (ChunkSectionLayer layer : layers) {
-+            if(net.optifine.Config.isShaders())net.optifine.shaders.ShadersRender.preRenderChunkLayer(layer);
++            if (net.optifine.Config.isShaders())
++                net.optifine.shaders.ShadersRender.preRenderChunkLayer(layer);
              renderPass.pushDebugGroup(() -> "Terrain layer: " + layer.label());
-             this.render(layer, renderPass, defaultIndexBuffer, defaultIndexType, renderPipelineOverride, renderPipelineOverrideMultidraw);
+             this.render(layer, renderPass, defaultIndexBuffer, defaultIndexType, improvedFog, cloudsInFog, wireframe, oitStage, hasWaterMask);
              renderPass.popDebugGroup();
-+            if(net.optifine.Config.isShaders())net.optifine.shaders.ShadersRender.postRenderChunkLayer(layer);
++            if (net.optifine.Config.isShaders())
++                net.optifine.shaders.ShadersRender.postRenderChunkLayer(layer);
          }
      }
  
-     @OnlyIn(Dist.CLIENT)
      public static final class DrawIndirect extends ChunkSectionsToRender {
 +
          private final EnumMap<ChunkSectionLayer, List<ChunkSectionsToRender.GpuMultiDrawIndexedIndirect>> drawGroupsPerLayer;
@@ -103,10 +80,10 @@
          private final GpuBufferSlice chunkSectionInfos;
  
 -        public DrawIndirect(
--            final GpuBufferSlice terrainTransformUBO,
--            final EnumMap<ChunkSectionLayer, List<ChunkSectionsToRender.GpuMultiDrawIndexedIndirect>> drawGroupsPerLayer,
--            final int maxIndicesRequired,
--            final GpuBufferSlice chunkSectionInfos
+-            GpuBufferSlice terrainTransformUBO,
+-            EnumMap<ChunkSectionLayer, List<ChunkSectionsToRender.GpuMultiDrawIndexedIndirect>> drawGroupsPerLayer,
+-            int maxIndicesRequired,
+-            GpuBufferSlice chunkSectionInfos
 -        ) {
 +        public DrawIndirect(GpuBufferSlice terrainTransformUBO, EnumMap<ChunkSectionLayer, List<ChunkSectionsToRender.GpuMultiDrawIndexedIndirect>> drawGroupsPerLayer, int maxIndicesRequired, GpuBufferSlice chunkSectionInfos) {
              super(terrainTransformUBO, maxIndicesRequired);
@@ -116,29 +93,35 @@
  
          @Override
 -        protected void render(
--            final ChunkSectionLayer layer,
--            final RenderPass renderPass,
--            final @Nullable GpuBuffer defaultIndexBuffer,
--            final @Nullable IndexType defaultIndexType,
--            final @Nullable RenderPipeline renderPipelineOverride,
--            final @Nullable RenderPipeline renderPipelineOverrideMultidraw
+-            ChunkSectionLayer layer,
+-            RenderPass renderPass,
+-            @Nullable GpuBuffer defaultIndexBuffer,
+-            @Nullable IndexType defaultIndexType,
+-            boolean improvedFog,
+-            boolean cloudsInFog,
+-            boolean wireframe,
+-            @Nullable OitStage oitStage,
+-            boolean hasWaterMask
 -        ) {
 -            renderPass.setPipeline(
--                RenderSystem.getCompiledPipeline(renderPipelineOverrideMultidraw != null ? renderPipelineOverrideMultidraw : layer.pipeline(true))
+-                RenderSystem.getCompiledPipeline(layer.pipeline(true, improvedFog, cloudsInFog, wireframe, oitStage, hasWaterMask), renderPass.activeSubpass())
 -            );
-+        protected void render(ChunkSectionLayer layer, RenderPass renderPass, @Nullable GpuBuffer defaultIndexBuffer, @Nullable IndexType defaultIndexType, @Nullable RenderPipeline renderPipelineOverride, @Nullable RenderPipeline renderPipelineOverrideMultidraw) {
-+            renderPass.setPipeline(RenderSystem.getCompiledPipeline(renderPipelineOverrideMultidraw != null ? renderPipelineOverrideMultidraw : layer.pipeline(true)));
++        protected void render(ChunkSectionLayer layer, RenderPass renderPass, @Nullable GpuBuffer defaultIndexBuffer, @Nullable IndexType defaultIndexType, boolean improvedFog, boolean cloudsInFog, boolean wireframe, @Nullable OitStage oitStage, boolean hasWaterMask) {
++            renderPass.setPipeline(RenderSystem.getCompiledPipeline(layer.pipeline(true, improvedFog, cloudsInFog, wireframe, oitStage, hasWaterMask), renderPass.activeSubpass()));
              DeviceLimits deviceLimits = RenderSystem.getDevice().getDeviceInfo().limits();
              int maxDrawIndirectDrawCount = deviceLimits.maxDrawIndirectDrawCount();
              List<ChunkSectionsToRender.GpuMultiDrawIndexedIndirect> drawGroups = this.drawGroupsPerLayer.get(layer);
              if (!drawGroups.isEmpty()) {
-                 renderPass.setVertexBuffer(1, this.chunkSectionInfos);
+-                renderPass.setVertexBuffer(0, this.chunkSectionInfos);
++                renderPass.setVertexBuffer(1, this.chunkSectionInfos);
              }
 -
              for (ChunkSectionsToRender.GpuMultiDrawIndexedIndirect indirectDraw : drawGroups) {
                  if (indirectDraw.drawCount() > 0) {
-                     renderPass.setVertexBuffer(0, indirectDraw.vertexBuffer);
-@@ -148,7 +95,6 @@
+-                    renderPass.setUniform("TerrainVertexBuffer", indirectDraw.vertexBuffer);
++                    renderPass.setVertexBuffer(0, indirectDraw.vertexBuffer);
+                     IndexType indexType = indirectDraw.indexType() == null ? defaultIndexType : indirectDraw.indexType();
+                     renderPass.setIndexBuffer(indirectDraw.indexBuffer() == null ? defaultIndexBuffer : indirectDraw.indexBuffer().buffer(), indexType);
                      GpuBuffer buffer = indirectDraw.indirectCommandBuffer.buffer();
                      long startOffset = indirectDraw.indirectCommandBuffer().offset();
                      int remainingDrawCount = indirectDraw.drawCount();
@@ -146,58 +129,104 @@
                      while (remainingDrawCount > 0) {
                          int passDrawCount = Integer.min(remainingDrawCount, maxDrawIndirectDrawCount);
                          long length = passDrawCount * 20L;
-@@ -164,29 +110,19 @@
+@@ -151,36 +111,20 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      public static final class DrawSeparate extends ChunkSectionsToRender {
 +
-         private final Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> drawsPerLayer;
+         private final Map<ChunkSectionLayer, List<ChunkSectionsToRender.DrawSeparateDrawGroup>> drawGroupsPerLayer;
 +
          private final GpuBufferSlice[] chunkSectionInfos;
  
 -        public DrawSeparate(
--            final GpuBufferSlice terrainTransformUBO,
--            final Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> drawsPerLayer,
--            final int maxIndicesRequired,
--            final GpuBufferSlice[] chunkSectionInfos
+-            GpuBufferSlice terrainTransformUBO,
+-            Map<ChunkSectionLayer, List<ChunkSectionsToRender.DrawSeparateDrawGroup>> drawGroupsPerLayer,
+-            int maxIndicesRequired,
+-            GpuBufferSlice[] chunkSectionInfos
 -        ) {
-+        public DrawSeparate(GpuBufferSlice terrainTransformUBO, Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> drawsPerLayer, int maxIndicesRequired, GpuBufferSlice[] chunkSectionInfos) {
++        public DrawSeparate(GpuBufferSlice terrainTransformUBO, Map<ChunkSectionLayer, List<ChunkSectionsToRender.DrawSeparateDrawGroup>> drawGroupsPerLayer, int maxIndicesRequired, GpuBufferSlice[] chunkSectionInfos) {
              super(terrainTransformUBO, maxIndicesRequired);
-             this.drawsPerLayer = drawsPerLayer;
+             this.drawGroupsPerLayer = drawGroupsPerLayer;
              this.chunkSectionInfos = chunkSectionInfos;
          }
  
          @Override
 -        protected void render(
--            final ChunkSectionLayer layer,
--            final RenderPass renderPass,
--            final @Nullable GpuBuffer defaultIndexBuffer,
--            final @Nullable IndexType defaultIndexType,
--            final @Nullable RenderPipeline renderPipelineOverride,
--            final @Nullable RenderPipeline renderPipelineOverrideMultidraw
+-            ChunkSectionLayer layer,
+-            RenderPass renderPass,
+-            @Nullable GpuBuffer defaultIndexBuffer,
+-            @Nullable IndexType defaultIndexType,
+-            boolean improvedFog,
+-            boolean cloudsInFog,
+-            boolean wireframe,
+-            @Nullable OitStage oitStage,
+-            boolean hasWaterMask
 -        ) {
-+        protected void render(ChunkSectionLayer layer, RenderPass renderPass, @Nullable GpuBuffer defaultIndexBuffer, @Nullable IndexType defaultIndexType, @Nullable RenderPipeline renderPipelineOverride, @Nullable RenderPipeline renderPipelineOverrideMultidraw) {
-             renderPass.setPipeline(RenderSystem.getCompiledPipeline(renderPipelineOverride != null ? renderPipelineOverride : layer.pipeline(false)));
-             List<RenderPass.Draw<GpuBufferSlice[]>> draws = this.drawsPerLayer.get(layer);
-             if (!draws.isEmpty()) {
-@@ -196,8 +132,15 @@
+-            renderPass.setPipeline(
+-                RenderSystem.getCompiledPipeline(layer.pipeline(false, improvedFog, cloudsInFog, wireframe, oitStage, hasWaterMask), renderPass.activeSubpass())
+-            );
+-
++        protected void render(ChunkSectionLayer layer, RenderPass renderPass, @Nullable GpuBuffer defaultIndexBuffer, @Nullable IndexType defaultIndexType, boolean improvedFog, boolean cloudsInFog, boolean wireframe, @Nullable OitStage oitStage, boolean hasWaterMask) {
++            renderPass.setPipeline(RenderSystem.getCompiledPipeline(layer.pipeline(false, improvedFog, cloudsInFog, wireframe, oitStage, hasWaterMask), renderPass.activeSubpass()));
+             for (ChunkSectionsToRender.DrawSeparateDrawGroup drawGroup : this.drawGroupsPerLayer.get(layer)) {
+                 if (!drawGroup.draws.isEmpty()) {
+                     renderPass.setUniform("TerrainVertexBuffer", drawGroup.vertexBuffer);
+@@ -192,16 +136,52 @@
+         }
      }
  
-     @OnlyIn(Dist.CLIENT)
+-    public record DrawSeparateDrawGroup(
+-        GpuBufferSlice vertexBuffer, @Nullable GpuBufferSlice indexBuffer, @Nullable IndexType indexType, List<RenderPass.Draw<GpuBufferSlice[]>> draws
+-    ) {
++    public record DrawSeparateDrawGroup(GpuBufferSlice vertexBuffer, @Nullable GpuBufferSlice indexBuffer, @Nullable IndexType indexType, List<RenderPass.Draw<GpuBufferSlice[]>> draws) {
+     }
+ 
 -    public record GpuMultiDrawIndexedIndirect(
 -        GpuBufferSlice vertexBuffer, @Nullable GpuBufferSlice indexBuffer, @Nullable IndexType indexType, GpuBufferSlice indirectCommandBuffer, int drawCount
 -    ) {
 +    public record GpuMultiDrawIndexedIndirect(GpuBufferSlice vertexBuffer, @Nullable GpuBufferSlice indexBuffer, @Nullable IndexType indexType, GpuBufferSlice indirectCommandBuffer, int drawCount) {
      }
--}
-\ No newline at end of file
+ 
+     public record ImprovedFogTextures(GpuTextureView skyView, @Nullable GpuTextureView cloudsView, @Nullable GpuTextureView cloudsDepthView) {
+     }
++
++    public static final class DrawExpanded extends ChunkSectionsToRender {
++
++        private final Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> draws;
++
++        private final GpuBufferSlice[] sectionInfos;
++
++        public DrawExpanded(GpuBufferSlice terrainTransform, Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> draws, int maximumIndices, GpuBufferSlice[] sectionInfos) {
++            super(terrainTransform, maximumIndices);
++            this.draws = draws;
++            this.sectionInfos = sectionInfos;
+ }
++
++        @Override
++        protected void render(ChunkSectionLayer layer, RenderPass pass, GpuBuffer defaultIndices, IndexType defaultIndexType, boolean improvedFog, boolean cloudsInFog, boolean wireframe, @Nullable OitStage oitStage, boolean hasWaterMask) {
++            List<RenderPass.Draw<GpuBufferSlice[]>> layerDraws = this.draws.get(layer);
++            if (layerDraws.isEmpty())
++                return;
++            pass.setPipeline(RenderSystem.getCompiledPipeline(layer.pipeline(false, improvedFog, cloudsInFog, wireframe, oitStage, hasWaterMask), pass.activeSubpass()));
++            for (RenderPass.Draw<GpuBufferSlice[]> draw : layerDraws) {
++                if (draw.vertexBuffer() != null)
++                    pass.setVertexBuffer(draw.slot(), draw.vertexBuffer().slice());
++                if (draw.indexBuffer() != null)
++                    pass.setIndexBuffer(draw.indexBuffer(), draw.indexType());
++                else if (defaultIndices != null)
++                    pass.setIndexBuffer(defaultIndices, defaultIndexType);
++                pass.drawMultipleIndexed(List.of(draw), List.of("ChunkSection"), this.sectionInfos);
++            }
++        }
++    }
 +
 +    public void renderGroup(ChunkSectionLayerGroup group, com.mojang.renderpearl.api.textures.GpuSampler sampler) {
 +        var mc = net.minecraft.client.Minecraft.getInstance();
 +        var target = mc.gameRenderer.mainRenderTarget();
 +        try (var pass = com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "OptiFine terrain", target.getColorTextureView(), java.util.Optional.empty(), target.getDepthTextureView(), java.util.OptionalDouble.empty())) {
 +            com.mojang.blaze3d.systems.RenderSystem.bindDefaultUniforms(pass);
-+            this.renderGroup(group, pass, sampler, mc.getTextureManager().getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS).getTextureView(), false);
++            this.renderGroup(group, pass, sampler, mc.getTextureManager().getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS).getTextureView(), null, false, false);
 +        }
 +    }
 +}
++

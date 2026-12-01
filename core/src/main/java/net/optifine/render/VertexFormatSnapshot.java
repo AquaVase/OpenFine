@@ -1,6 +1,6 @@
 package net.optifine.render;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

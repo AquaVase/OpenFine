@@ -7,13 +7,13 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.backend.opengl.GlBuffer;
 import com.mojang.renderpearl.backend.opengl.GlConst;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.OptiFineGlStateManager;
 import com.mojang.blaze3d.systems.*;
 import com.mojang.renderpearl.api.commands.*;
 import com.mojang.renderpearl.api.device.*;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
-import com.mojang.renderpearl.api.vertex.*;
+import com.mojang.blaze3d.vertex.*;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 
@@ -48,8 +48,8 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
 
     @Override
     public void textureEnabled(boolean enabled) {
-        if (enabled) GlStateManager.enableTexture();
-        else GlStateManager.disableTexture();
+        if (enabled) OptiFineGlStateManager.enableTexture();
+        else OptiFineGlStateManager.disableTexture();
     }
 
     @Override
@@ -70,14 +70,14 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
                 RenderSystem.getSequentialBuffer(drawMode);
         GlBuffer indexBuffer = (GlBuffer) autoIndexBuffer.getBuffer(indexCount);
         IndexType indexType = autoIndexBuffer.type();
-        GlStateManager._glBindBuffer(34963, indexBuffer.getHandle());
-        GlStateManager._drawElements(
+        OptiFineGlStateManager._glBindBuffer(34963, indexBuffer.getHandle());
+        OptiFineGlStateManager._drawElements(
                 GlConst.toGl(drawMode), indexCount, GlConst.toGl(indexType), 0L);
     }
 
     @Override
     public void unbindVertexArray() {
-        GlStateManager._glBindVertexArray(0);
+        OptiFineGlStateManager._glBindVertexArray(0);
     }
 
     @Override
@@ -110,7 +110,7 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
     @Override
     public void beginComposites(ShadersFramebuffer framebuffer) {
 
-        GlStateManager.enableTexture();
+        OptiFineGlStateManager.enableTexture();
         ShaderRenderState._disableDepthTest();
         ShaderRenderState._depthFunc(519);
         ShaderRenderState._depthMask(false);
@@ -119,7 +119,7 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
     @Override
     public void endComposites() {
 
-        GlStateManager.enableTexture();
+        OptiFineGlStateManager.enableTexture();
         ShaderRenderState._depthFunc(515);
         ShaderRenderState._depthMask(true);
     }
@@ -163,7 +163,7 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
         RenderSystem.getGlCommandEncoder().bindFramebuffer(mc.gameRenderer.mainRenderTarget());
         GL43.glViewport(0, 0, mc.getWindow().getWidth(), mc.getWindow().getHeight());
         ShaderRenderState._depthMask(true);
-        GlStateManager.enableTexture();
+        OptiFineGlStateManager.enableTexture();
         ShaderRenderState._enableDepthTest();
         ShaderRenderState._depthFunc(519);
         ShaderRenderState._depthMask(false);
@@ -172,9 +172,9 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
     @Override
     public void bindWorldTextures(Minecraft mc) {
 
-        GlStateManager._activeTexture(33986);
+        OptiFineGlStateManager._activeTexture(33986);
         mc.getTextureManager().bindTexture(Lightmap.LIGHTMAP_LOCATION);
-        GlStateManager._activeTexture(33984);
+        OptiFineGlStateManager._activeTexture(33984);
         mc.getTextureManager().bindTexture(TextureAtlas.LOCATION_BLOCKS);
     }
 
@@ -276,13 +276,13 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
 
     @Override
     public void activateBaseTexture() {
-        GlStateManager._activeTexture(33984);
+        OptiFineGlStateManager._activeTexture(33984);
     }
 
     @Override
     public void unbindImage(int unit) {
 
-        GlStateManager.bindImageTexture(unit, 0, 0, false, 0, 35000, 32856);
+        OptiFineGlStateManager.bindImageTexture(unit, 0, 0, false, 0, 35000, 32856);
     }
 
     @Override
@@ -290,7 +290,7 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
 
         int maxTextureUnits = GL43.glGetInteger(34930);
         for (int i = 0; i < maxTextureUnits; i++) {
-            GlStateManager.bindSampler(i, 0);
+            OptiFineGlStateManager.bindSampler(i, 0);
         }
     }
 
@@ -311,20 +311,20 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
             ShadersFramebuffer shadow, int count, boolean[] clear, Vector4f[] colors) {
 
         ShaderRenderState._depthMask(true);
-        GlStateManager.clearDepth(1.0);
-        GlStateManager._clear(256);
+        OptiFineGlStateManager.clearDepth(1.0);
+        OptiFineGlStateManager._clear(256);
 
         for (int i = 0; i < count; i++) {
             if (clear[i]) {
                 Vector4f col = colors[i];
                 if (col != null) {
-                    GlStateManager.clearColor(col.x(), col.y(), col.z(), col.w());
+                    OptiFineGlStateManager.clearColor(col.x(), col.y(), col.z(), col.w());
                 } else {
-                    GlStateManager.clearColor(1.0F, 1.0F, 1.0F, 1.0F);
+                    OptiFineGlStateManager.clearColor(1.0F, 1.0F, 1.0F, 1.0F);
                 }
 
                 GlState.setDrawBuffers(Shaders.colorAttachmentDrawBuffers(i));
-                GlStateManager._clear(16384);
+                OptiFineGlStateManager._clear(16384);
             }
         }
     }
@@ -362,7 +362,7 @@ public final class OpenGlShaderDraw implements ShaderDrawBackend {
     @Override
     public void restoreShadowViewport(int width, int height) {
 
-        GlStateManager._viewport(0, 0, width, height);
+        OptiFineGlStateManager._viewport(0, 0, width, height);
         ShaderRenderState.unlockScissor();
     }
 

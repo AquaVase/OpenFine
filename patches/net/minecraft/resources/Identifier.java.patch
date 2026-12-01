@@ -1,11 +1,10 @@
 --- a/net/minecraft/resources/Identifier.java
 +++ b/net/minecraft/resources/Identifier.java
-@@ -13,51 +13,78 @@
- import net.minecraft.network.chat.Component;
+@@ -14,25 +14,50 @@
  import net.minecraft.network.codec.ByteBufCodecs;
  import net.minecraft.network.codec.StreamCodec;
-+import net.optifine.util.StrUtils;
  import org.jspecify.annotations.Nullable;
++import net.optifine.util.StrUtils;
  
  public final class Identifier implements Comparable<Identifier> {
 +
@@ -27,7 +26,7 @@
 +
      private final String path;
  
--    private Identifier(final String namespace, final String path) {
+-    private Identifier(String namespace, String path) {
 -        assert isValidNamespace(namespace);
 -        assert isValidPath(path);
 +    private final boolean defaultNamespace;
@@ -38,7 +37,6 @@
 +        this.defaultNamespace = "minecraft".equals(namespace);
      }
  
--    private static Identifier createUntrusted(final String namespace, final String path) {
 +    public Identifier(String str) {
 +        this(getNamespace(str), getPath(str));
 +    }
@@ -53,91 +51,36 @@
 +        return pos >= 0 ? str.substring(pos + 1) : str;
 +    }
 +
-+    private static Identifier createUntrusted(String namespace, String path) {
+     private static Identifier createUntrusted(String namespace, String path) {
          return new Identifier(assertValidNamespace(namespace, path), assertValidPath(namespace, path));
      }
- 
--    public static Identifier fromNamespaceAndPath(final String namespace, final String path) {
-+    public static Identifier fromNamespaceAndPath(String namespace, String path) {
-         return createUntrusted(namespace, path);
-     }
- 
--    public static Identifier parse(final String identifier) {
-+    public static Identifier parse(String identifier) {
-         return bySeparator(identifier, ':');
-     }
- 
--    public static Identifier withDefaultNamespace(final String path) {
-+    public static Identifier withDefaultNamespace(String path) {
+@@ -49,11 +74,13 @@
          return new Identifier("minecraft", assertValidPath("minecraft", path));
      }
  
--    public static @Nullable Identifier tryParse(final String identifier) {
+-    public static @Nullable Identifier tryParse(String identifier) {
 +    @Nullable
 +    public static Identifier tryParse(String identifier) {
          return tryBySeparator(identifier, ':');
      }
  
--    public static @Nullable Identifier tryBuild(final String namespace, final String path) {
+-    public static @Nullable Identifier tryBuild(String namespace, String path) {
 +    @Nullable
 +    public static Identifier tryBuild(String namespace, String path) {
          return isValidNamespace(namespace) && isValidPath(path) ? new Identifier(namespace, path) : null;
      }
  
--    public static Identifier bySeparator(final String identifier, final char separator) {
-+    public static Identifier bySeparator(String identifier, char separator) {
-         int separatorIndex = identifier.indexOf(separator);
-         if (separatorIndex >= 0) {
-             String path = identifier.substring(separatorIndex + 1);
 @@ -72,7 +99,8 @@
          }
      }
  
--    public static @Nullable Identifier tryBySeparator(final String identifier, final char separator) {
+-    public static @Nullable Identifier tryBySeparator(String identifier, char separator) {
 +    @Nullable
 +    public static Identifier tryBySeparator(String identifier, char separator) {
          int separatorIndex = identifier.indexOf(separator);
          if (separatorIndex >= 0) {
              String path = identifier.substring(separatorIndex + 1);
-@@ -89,7 +117,7 @@
-         }
-     }
- 
--    public static DataResult<Identifier> read(final String input) {
-+    public static DataResult<Identifier> read(String input) {
-         try {
-             return DataResult.success(parse(input));
-         } catch (IdentifierException e) {
-@@ -105,19 +133,19 @@
-         return this.namespace;
-     }
- 
--    public Identifier withPath(final String newPath) {
-+    public Identifier withPath(String newPath) {
-         return new Identifier(this.namespace, assertValidPath(this.namespace, newPath));
-     }
- 
--    public Identifier withPath(final UnaryOperator<String> modifier) {
-+    public Identifier withPath(UnaryOperator<String> modifier) {
-         return this.withPath(modifier.apply(this.path));
-     }
- 
--    public Identifier withPrefix(final String prefix) {
-+    public Identifier withPrefix(String prefix) {
-         return this.withPath(prefix + this.path);
-     }
- 
--    public Identifier withSuffix(final String suffix) {
-+    public Identifier withSuffix(String suffix) {
-         return this.withPath(this.path + suffix);
-     }
- 
-@@ -127,11 +155,11 @@
-     }
- 
-     @Override
--    public boolean equals(final @Nullable Object o) {
-+    public boolean equals(@Nullable Object o) {
+@@ -131,7 +159,7 @@
          if (this == o) {
              return true;
          } else {
@@ -146,13 +89,7 @@
          }
      }
  
-@@ -140,23 +168,20 @@
-         return 31 * this.namespace.hashCode() + this.path.hashCode();
-     }
- 
--    public int compareTo(final Identifier o) {
-+    public int compareTo(Identifier o) {
-         int result = this.path.compareTo(o.path);
+@@ -145,7 +173,6 @@
          if (result == 0) {
              result = this.namespace.compareTo(o.namespace);
          }
@@ -160,9 +97,7 @@
          return result;
      }
  
--    public Path resolveAgainst(final Path root) {
-+    public Path resolveAgainst(Path root) {
-         Path resultingPath = root.resolve(this.getNamespace(), this.getPath());
+@@ -154,9 +181,7 @@
          Path normalizedPath = resultingPath.normalize();
          Path normalizedRoot = root.normalize();
          if (!normalizedPath.startsWith(normalizedRoot)) {
@@ -173,22 +108,9 @@
          } else {
              return resultingPath;
          }
-@@ -178,28 +203,25 @@
-         return this.namespace.equals("minecraft") ? this.path : this.toString();
-     }
+@@ -188,18 +213,15 @@
  
--    public String toLanguageKey(final String prefix) {
-+    public String toLanguageKey(String prefix) {
-         return prefix + "." + this.toLanguageKey();
-     }
- 
--    public String toLanguageKey(final String prefix, final String suffix) {
-+    public String toLanguageKey(String prefix, String suffix) {
-         return prefix + "." + this.toLanguageKey() + "." + suffix;
-     }
- 
--    private static String readGreedy(final StringReader reader) {
-+    private static String readGreedy(StringReader reader) {
+     private static String readGreedy(StringReader reader) {
          int start = reader.getCursor();
 -
          while (reader.canRead() && isAllowedInIdentifier(reader.peek())) {
@@ -198,22 +120,14 @@
          return reader.getString().substring(start, reader.getCursor());
      }
  
--    public static Identifier read(final StringReader reader) throws CommandSyntaxException {
-+    public static Identifier read(StringReader reader) throws CommandSyntaxException {
+     public static Identifier read(StringReader reader) throws CommandSyntaxException {
          int start = reader.getCursor();
          String raw = readGreedy(reader);
 -
          try {
              return parse(raw);
          } catch (IdentifierException ex) {
-@@ -208,13 +230,12 @@
-         }
-     }
- 
--    public static Identifier readNonEmpty(final StringReader reader) throws CommandSyntaxException {
-+    public static Identifier readNonEmpty(StringReader reader) throws CommandSyntaxException {
-         int start = reader.getCursor();
-         String raw = readGreedy(reader);
+@@ -214,7 +236,6 @@
          if (raw.isEmpty()) {
              throw ERROR_INVALID.createWithContext(reader);
          }
@@ -221,19 +135,7 @@
          try {
              return parse(raw);
          } catch (IdentifierException ex) {
-@@ -223,35 +244,32 @@
-         }
-     }
- 
--    public static boolean isAllowedInIdentifier(final char c) {
-+    public static boolean isAllowedInIdentifier(char c) {
-         return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c == '_' || c == ':' || c == '/' || c == '.' || c == '-';
-     }
- 
--    public static boolean isValidPath(final String path) {
-+    public static boolean isValidPath(String path) {
-         for (int i = 0; i < path.length(); i++) {
-             if (!validPathChar(path.charAt(i))) {
+@@ -233,7 +254,6 @@
                  return false;
              }
          }
@@ -241,8 +143,7 @@
          return true;
      }
  
--    public static boolean isValidNamespace(final String namespace) {
-+    public static boolean isValidNamespace(String namespace) {
+@@ -241,13 +261,11 @@
          if (namespace.equals("..")) {
              return false;
          }
@@ -256,39 +157,14 @@
          return true;
      }
  
--    private static String assertValidNamespace(final String namespace, final String path) {
-+    private static String assertValidNamespace(String namespace, String path) {
-         if (!isValidNamespace(namespace)) {
-             throw new IdentifierException("Non [a-z0-9_.-] character in namespace of identifier: " + namespace + ":" + path);
-         } else {
-@@ -259,19 +277,51 @@
-         }
-     }
- 
--    public static boolean validPathChar(final char c) {
-+    public static boolean validPathChar(char c) {
-         return c == '_' || c == '-' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '/' || c == '.';
-     }
- 
--    private static boolean validNamespaceChar(final char c) {
-+    private static boolean validNamespaceChar(char c) {
-         return c == '_' || c == '-' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.';
-     }
- 
--    private static String assertValidPath(final String namespace, final String path) {
-+    private static String assertValidPath(String namespace, String path) {
-         if (!isValidPath(path)) {
-             throw new IdentifierException("Non [a-z0-9/._-] character in path of location: " + namespace + ":" + path);
-         } else {
+@@ -274,4 +292,37 @@
              return path;
          }
      }
--}
-\ No newline at end of file
 +
 +    public boolean isDefaultNamespace() {
 +        return this.defaultNamespace;
-+    }
+ }
 +
 +    public boolean isOptiFine() {
 +        return this.defaultNamespace && this.path.startsWith("optifine");
@@ -318,3 +194,4 @@
 +        return ret != 0 ? ret : this.path.compareTo(o.path);
 +    }
 +}
++

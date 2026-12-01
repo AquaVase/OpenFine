@@ -2,11 +2,11 @@ package net.optifine.shaders.opengl;
 
 import static net.optifine.shaders.Shaders.*;
 
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.OptiFineGlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 
 import net.optifine.Config;
 import net.optifine.shaders.*;
@@ -39,8 +39,8 @@ public final class OpenGlShaderPrograms implements ShaderPrograms {
     @Override
     public void beginCompilation() {
         this.previousVao = GL43.glGetInteger(34229);
-        this.compilationVao = GlStateManager._glGenVertexArrays();
-        GlStateManager._glBindVertexArray(this.compilationVao);
+        this.compilationVao = OptiFineGlStateManager._glGenVertexArrays();
+        OptiFineGlStateManager._glBindVertexArray(this.compilationVao);
         this.shaderCompilation = new OpenGlCompilationBatch();
     }
 
@@ -55,8 +55,8 @@ public final class OpenGlShaderPrograms implements ShaderPrograms {
             this.shaderCompilation.close();
             this.shaderCompilation = null;
         }
-        GlStateManager._glBindVertexArray(this.previousVao);
-        GlStateManager.deleteVertexArrays(this.compilationVao);
+        OptiFineGlStateManager._glBindVertexArray(this.previousVao);
+        OptiFineGlStateManager.deleteVertexArrays(this.compilationVao);
     }
 
     private void completeCompilation(Runnable completion) {
@@ -113,7 +113,7 @@ public final class OpenGlShaderPrograms implements ShaderPrograms {
             KHRDebug.glPushDebugGroup(33354, 0, "Prog: " + name);
             this.programGroup = true;
         }
-        GlStateManager._glUseProgram(id);
+        OptiFineGlStateManager._glUseProgram(id);
         return Shaders.checkGLError("useProgram") == 0;
     }
 
@@ -175,7 +175,7 @@ public final class OpenGlShaderPrograms implements ShaderPrograms {
 
         useComputeProgram(program);
         GL43.glValidateProgram(programid);
-        GlStateManager._glUseProgram(0);
+        OptiFineGlStateManager._glUseProgram(0);
         printProgramLogInfo(programid, program.getName());
         int valid = GL43.glGetProgrami(programid, 35715);
         if (valid != 1) {

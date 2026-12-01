@@ -1,37 +1,16 @@
 --- a/net/minecraft/world/level/block/entity/BlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/BlockEntity.java
-@@ -7,10 +7,11 @@
- import net.minecraft.CrashReportCategory;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Holder;
--import net.minecraft.core.HolderLookup;
+@@ -38,22 +38,43 @@
+ import net.minecraft.world.level.storage.ValueOutput;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
 +import net.minecraft.core.HolderLookup.Provider;
- import net.minecraft.core.SectionPos;
- import net.minecraft.core.TypedInstance;
- import net.minecraft.core.component.DataComponentGetter;
 +import net.minecraft.core.component.DataComponentMap.Builder;
- import net.minecraft.core.component.DataComponentMap;
- import net.minecraft.core.component.DataComponentPatch;
- import net.minecraft.core.component.DataComponentType;
-@@ -23,7 +24,9 @@
- import net.minecraft.network.protocol.Packet;
- import net.minecraft.network.protocol.game.ClientGamePacketListener;
- import net.minecraft.server.level.ServerLevel;
--import net.minecraft.util.ProblemReporter;
 +import net.minecraft.util.ProblemReporter.PathElement;
 +import net.minecraft.util.ProblemReporter.ScopedCollector;
 +import net.minecraft.util.debug.DebugValueSource.Registration;
- import net.minecraft.util.debug.DebugValueSource;
- import net.minecraft.world.Container;
- import net.minecraft.world.Containers;
-@@ -35,37 +38,53 @@
- import net.minecraft.world.level.storage.TagValueOutput;
- import net.minecraft.world.level.storage.ValueInput;
- import net.minecraft.world.level.storage.ValueOutput;
 +import net.minecraftforge.common.capabilities.CapabilityProvider;
 +import net.minecraftforge.common.extensions.IForgeBlockEntity;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
  
 -public abstract class BlockEntity implements DebugValueSource, TypedInstance<BlockEntityType<?>> {
 +public abstract class BlockEntity extends CapabilityProvider.BlockEntities implements IForgeBlockEntity, DebugValueSource, TypedInstance<BlockEntityType<?>> {
@@ -54,12 +33,11 @@
 +
      private DataComponentMap components = DataComponentMap.EMPTY;
  
--    public BlockEntity(final BlockEntityType<?> type, final BlockPos worldPosition, final BlockState blockState) {
 +    public CompoundTag nbtTag;
 +
 +    public long nbtTagUpdateMs = 0L;
 +
-+    public BlockEntity(BlockEntityType<?> type, BlockPos worldPosition, BlockState blockState) {
+     public BlockEntity(BlockEntityType<?> type, BlockPos worldPosition, BlockState blockState) {
          this.type = type;
          this.worldPosition = worldPosition.immutable();
          this.validateBlockState(blockState);
@@ -67,25 +45,17 @@
 +        this.gatherCapabilities();
      }
  
--    private void validateBlockState(final BlockState blockState) {
-+    private void validateBlockState(BlockState blockState) {
-         if (!this.isValidBlockState(blockState)) {
-             throw new IllegalStateException("Invalid block entity " + this.getNameForReporting() + " state at " + this.worldPosition + ", got " + blockState);
-         }
+     private void validateBlockState(BlockState blockState) {
+@@ -63,7 +84,7 @@
      }
  
--    public boolean isValidBlockState(final BlockState blockState) {
+     public boolean isValidBlockState(BlockState blockState) {
 -        return this.type.isValid(blockState);
-+    public boolean isValidBlockState(BlockState blockState) {
 +        return this.getType().isValid(blockState);
      }
  
--    public static BlockPos getPosFromTag(final ChunkPos base, final CompoundTag entityTag) {
-+    public static BlockPos getPosFromTag(ChunkPos base, CompoundTag entityTag) {
-         int x = entityTag.getIntOr("x", 0);
-         int y = entityTag.getIntOr("y", 0);
-         int z = entityTag.getIntOr("z", 0);
-@@ -76,15 +95,15 @@
+     public static BlockPos getPosFromTag(ChunkPos base, CompoundTag entityTag) {
+@@ -77,11 +98,11 @@
              x = base.getBlockX(SectionPos.sectionRelative(x));
              z = base.getBlockZ(SectionPos.sectionRelative(z));
          }
@@ -99,114 +69,80 @@
          return this.level;
      }
  
--    public void setLevel(final Level level) {
-+    public void setLevel(Level level) {
-         this.level = level;
+@@ -94,7 +115,10 @@
      }
  
-@@ -92,86 +111,92 @@
-         return this.level != null;
-     }
- 
--    protected void loadAdditional(final ValueInput input) {
-+    protected void loadAdditional(ValueInput input) {
+     protected void loadAdditional(ValueInput input) {
 +        if (this.getCapabilities() != null) {
 +            input.read("ForgeCaps", CompoundTag.CODEC).ifPresent(caps -> this.deserializeCaps(input.lookup(), caps));
      }
 +    }
  
--    public final void loadWithComponents(final ValueInput input) {
-+    public final void loadWithComponents(ValueInput input) {
+     public final void loadWithComponents(ValueInput input) {
          this.loadAdditional(input);
-         this.components = input.read("components", DataComponentMap.CODEC).orElse(DataComponentMap.EMPTY);
+@@ -106,7 +130,10 @@
      }
  
--    public final void loadCustomOnly(final ValueInput input) {
-+    public final void loadCustomOnly(ValueInput input) {
-         this.loadAdditional(input);
-     }
- 
--    protected void saveAdditional(final ValueOutput output) {
-+    protected void saveAdditional(ValueOutput output) {
+     protected void saveAdditional(ValueOutput output) {
 +        if (this.getCapabilities() != null && this.level != null) {
 +            output.storeNullable("ForgeCaps", CompoundTag.CODEC, this.serializeCaps(output));
      }
 +    }
  
--    public final CompoundTag saveWithFullMetadata(final HolderLookup.Provider registries) {
--        try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(this.problemPath(), LOGGER)) {
+     public final CompoundTag saveWithFullMetadata(HolderGetter.Provider registries) {
+         try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(this.problemPath(), LOGGER)) {
+@@ -116,6 +143,14 @@
+         }
+     }
+ 
 +    public final CompoundTag saveWithFullMetadata(Provider registries) {
 +        try (ScopedCollector reporter = new ScopedCollector(this.problemPath(), LOGGER)) {
-             TagValueOutput output = TagValueOutput.createWithContext(reporter, registries);
-             this.saveWithFullMetadata(output);
-             return output.buildResult();
-         }
-     }
- 
--    public void saveWithFullMetadata(final ValueOutput output) {
-+    public void saveWithFullMetadata(ValueOutput output) {
++            TagValueOutput output = TagValueOutput.createWithContext(reporter, registries);
++            this.saveWithFullMetadata(output);
++            return output.buildResult();
++        }
++    }
++
+     public void saveWithFullMetadata(ValueOutput output) {
          this.saveWithoutMetadata(output);
          this.saveMetadata(output);
+@@ -134,6 +169,14 @@
+         }
      }
  
--    public void saveWithId(final ValueOutput output) {
-+    public void saveWithId(ValueOutput output) {
-         this.saveWithoutMetadata(output);
-         this.saveId(output);
-     }
- 
--    public final CompoundTag saveWithoutMetadata(final HolderLookup.Provider registries) {
--        try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(this.problemPath(), LOGGER)) {
 +    public final CompoundTag saveWithoutMetadata(Provider registries) {
 +        try (ScopedCollector reporter = new ScopedCollector(this.problemPath(), LOGGER)) {
-             TagValueOutput output = TagValueOutput.createWithContext(reporter, registries);
-             this.saveWithoutMetadata(output);
-             return output.buildResult();
-         }
-     }
- 
--    public void saveWithoutMetadata(final ValueOutput output) {
-+    public void saveWithoutMetadata(ValueOutput output) {
++            TagValueOutput output = TagValueOutput.createWithContext(reporter, registries);
++            this.saveWithoutMetadata(output);
++            return output.buildResult();
++        }
++    }
++
+     public void saveWithoutMetadata(ValueOutput output) {
          this.saveAdditional(output);
          output.store("components", DataComponentMap.CODEC, this.components);
-     }
- 
--    public final CompoundTag saveCustomOnly(final HolderLookup.Provider registries) {
--        try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(this.problemPath(), LOGGER)) {
-+    public final CompoundTag saveCustomOnly(Provider registries) {
-+        try (ScopedCollector reporter = new ScopedCollector(this.problemPath(), LOGGER)) {
-             TagValueOutput output = TagValueOutput.createWithContext(reporter, registries);
-             this.saveCustomOnly(output);
-             return output.buildResult();
+@@ -147,6 +190,14 @@
          }
      }
  
--    public void saveCustomOnly(final ValueOutput output) {
-+    public void saveCustomOnly(ValueOutput output) {
++    public final CompoundTag saveCustomOnly(Provider registries) {
++        try (ScopedCollector reporter = new ScopedCollector(this.problemPath(), LOGGER)) {
++            TagValueOutput output = TagValueOutput.createWithContext(reporter, registries);
++            this.saveCustomOnly(output);
++            return output.buildResult();
++        }
++    }
++
+     public void saveCustomOnly(ValueOutput output) {
          this.saveAdditional(output);
      }
- 
--    private void saveId(final ValueOutput output) {
-+    private void saveId(ValueOutput output) {
-         addEntityType(output, this.getType());
-     }
- 
--    public static void addEntityType(final ValueOutput output, final BlockEntityType<?> type) {
-+    public static void addEntityType(ValueOutput output, BlockEntityType<?> type) {
-         output.store("id", TYPE_CODEC, type);
-     }
- 
--    private void saveMetadata(final ValueOutput output) {
-+    private void saveMetadata(ValueOutput output) {
-         this.saveId(output);
-         output.putInt("x", this.worldPosition.getX());
-         output.putInt("y", this.worldPosition.getY());
+@@ -166,13 +217,13 @@
          output.putInt("z", this.worldPosition.getZ());
      }
  
--    public static @Nullable BlockEntity loadStatic(final BlockPos pos, final BlockState state, final CompoundTag tag, final HolderLookup.Provider registries) {
+-    public static @Nullable BlockEntity loadStatic(BlockPos pos, BlockState state, CompoundTag tag, HolderGetter.Provider registries) {
 +    @Nullable
-+    public static BlockEntity loadStatic(BlockPos pos, BlockState state, CompoundTag tag, Provider registries) {
++    public static BlockEntity loadStatic(BlockPos pos, BlockState state, CompoundTag tag, HolderGetter.Provider registries) {
          BlockEntityType<?> type = tag.read("id", TYPE_CODEC).orElse(null);
          if (type == null) {
              LOGGER.error("Skipping block entity with invalid type: {}", tag.get("id"));
@@ -216,29 +152,23 @@
          BlockEntity entity;
          try {
              entity = type.create(pos, state);
-@@ -179,8 +204,7 @@
+@@ -180,7 +231,6 @@
              LOGGER.error("Failed to create block entity {} for block {} at position {} ", type, state, pos, t);
              return null;
          }
 -
--        try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(entity.problemPath(), LOGGER)) {
-+        try (ScopedCollector reporter = new ScopedCollector(entity.problemPath(), LOGGER)) {
+         try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(entity.problemPath(), LOGGER)) {
              entity.loadWithComponents(TagValueInput.create(reporter, registries, tag));
              return entity;
-         } catch (Throwable t) {
-@@ -193,9 +217,10 @@
+@@ -194,6 +244,7 @@
          if (this.level != null) {
              setChanged(this.level, this.worldPosition, this.blockState);
          }
 +        this.nbtTag = null;
      }
  
--    protected static void setChanged(final Level level, final BlockPos worldPosition, final BlockState blockState) {
-+    protected static void setChanged(Level level, BlockPos worldPosition, BlockState blockState) {
-         level.blockEntityChanged(worldPosition);
-         if (!blockState.isAir()) {
-             level.updateNeighbourForOutputSignal(worldPosition, blockState.getBlock());
-@@ -210,11 +235,12 @@
+     protected static void setChanged(Level level, BlockPos worldPosition, BlockState blockState) {
+@@ -211,7 +262,8 @@
          return this.blockState;
      }
  
@@ -248,12 +178,17 @@
          return null;
      }
  
--    public CompoundTag getUpdateTag(final HolderLookup.Provider registries) {
-+    public CompoundTag getUpdateTag(Provider registries) {
+@@ -219,14 +271,25 @@
          return new CompoundTag();
      }
  
-@@ -224,23 +250,30 @@
++    public CompoundTag getUpdateTag(Provider registries) {
++        return new CompoundTag();
++    }
++
+     public boolean isRemoved() {
+         return this.remove;
+     }
  
      public void setRemoved() {
          this.remove = true;
@@ -269,76 +204,28 @@
      public void clearRemoved() {
          this.remove = false;
      }
- 
--    public void preRemoveSideEffects(final BlockPos pos, final BlockState state) {
-+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-         if (this instanceof Container container && this.level != null) {
-             Containers.dropContents(this.level, pos, container);
-         }
-     }
- 
--    public boolean triggerEvent(final int b0, final int b1) {
-+    public boolean triggerEvent(int b0, int b1) {
-         return false;
-     }
- 
--    public void fillCrashReportCategory(final CrashReportCategory category) {
-+    public void fillCrashReportCategory(CrashReportCategory category) {
-         category.setDetail("Name", this::getNameForReporting);
-         category.setDetail("Cached block", this.getBlockState()::toString);
-         if (this.level == null) {
-@@ -265,32 +298,34 @@
-     }
- 
-     @Deprecated
--    public void setBlockState(final BlockState blockState) {
-+    public void setBlockState(BlockState blockState) {
-         this.validateBlockState(blockState);
-         this.blockState = blockState;
-     }
- 
--    protected void applyImplicitComponents(final DataComponentGetter components) {
-+    protected void applyImplicitComponents(DataComponentGetter components) {
-     }
- 
--    public final void applyComponentsFromItemStack(final ItemStack stack) {
-+    public final void applyComponentsFromItemStack(ItemStack stack) {
-         this.applyComponents(stack.getPrototype(), stack.getComponentsPatch());
-     }
- 
--    public final void applyComponents(final DataComponentMap prototype, final DataComponentPatch patch) {
-+    public final void applyComponents(DataComponentMap prototype, DataComponentPatch patch) {
-         final Set<DataComponentType<?>> implicitComponents = new HashSet<>();
-         implicitComponents.add(DataComponents.BLOCK_ENTITY_DATA);
+@@ -284,8 +347,10 @@
          implicitComponents.add(DataComponents.BLOCK_STATE);
          final DataComponentMap fullView = PatchedDataComponentMap.fromPatch(prototype, patch);
          this.applyImplicitComponents(new DataComponentGetter() {
 +
              @Override
--            public <T> @Nullable T get(final DataComponentType<? extends T> type) {
+-            public <T> @Nullable T get(DataComponentType<? extends T> type) {
 +            @Nullable
 +            public <T> T get(DataComponentType<? extends T> type) {
                  implicitComponents.add(type);
                  return fullView.get(type);
              }
- 
-             @Override
--            public <T> T getOrDefault(final DataComponentType<? extends T> type, final T defaultValue) {
-+            public <T> T getOrDefault(DataComponentType<? extends T> type, T defaultValue) {
-                 implicitComponents.add(type);
-                 return fullView.getOrDefault(type, defaultValue);
-             }
-@@ -299,15 +334,15 @@
+@@ -300,7 +365,7 @@
          this.components = newPatch.split().added();
      }
  
--    protected void collectImplicitComponents(final DataComponentMap.Builder components) {
+-    protected void collectImplicitComponents(DataComponentMap.Builder components) {
 +    protected void collectImplicitComponents(Builder components) {
      }
  
      @Deprecated
--    public void removeComponentsFromTag(final ValueOutput output) {
-+    public void removeComponentsFromTag(ValueOutput output) {
+@@ -308,7 +373,7 @@
      }
  
      public final DataComponentMap collectComponents() {
@@ -347,16 +234,11 @@
          result.addAll(this.components);
          this.collectImplicitComponents(result);
          return result.build();
-@@ -317,26 +352,28 @@
-         return this.components;
-     }
- 
--    public void setComponents(final DataComponentMap components) {
-+    public void setComponents(DataComponentMap components) {
+@@ -322,22 +387,25 @@
          this.components = components;
      }
  
--    public static @Nullable Component parseCustomNameSafe(final ValueInput input, final String name) {
+-    public static @Nullable Component parseCustomNameSafe(ValueInput input, String name) {
 +    @Nullable
 +    public static Component parseCustomNameSafe(ValueInput input, String name) {
          return input.read(name, ComponentSerialization.CODEC).orElse(null);
@@ -368,7 +250,7 @@
      }
  
      @Override
--    public void registerDebugValues(final ServerLevel level, final DebugValueSource.Registration registration) {
+-    public void registerDebugValues(ServerLevel level, DebugValueSource.Registration registration) {
 +    public void registerDebugValues(ServerLevel level, Registration registration) {
      }
  
@@ -380,6 +262,5 @@
              return this.blockEntity.getNameForReporting() + "@" + this.blockEntity.getBlockPos();
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

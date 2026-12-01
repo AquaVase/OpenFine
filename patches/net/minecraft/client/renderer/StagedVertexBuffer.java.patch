@@ -1,23 +1,15 @@
 --- a/net/minecraft/client/renderer/StagedVertexBuffer.java
 +++ b/net/minecraft/client/renderer/StagedVertexBuffer.java
-@@ -17,89 +17,117 @@
- import com.mojang.renderpearl.api.vertex.VertexFormat;
- import com.mojang.renderpearl.util.UncheckedAutoCloseable;
- import java.nio.ByteBuffer;
+@@ -25,19 +25,41 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import java.util.ArrayDeque;
- import java.util.ArrayList;
 +import java.util.Deque;
- import java.util.List;
- import java.util.Objects;
- import java.util.function.Supplier;
 +import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 +import net.minecraft.client.renderer.entity.state.EntityRenderState;
- import net.minecraft.util.Mth;
 +import net.minecraft.world.entity.Entity;
 +import net.minecraft.world.level.block.entity.BlockEntity;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
  public class StagedVertexBuffer implements AutoCloseable {
@@ -40,7 +32,6 @@
 -    private @Nullable GpuBuffer currentVertexBuffer;
 -    private @Nullable GpuBuffer currentIndexBuffer;
  
--    public StagedVertexBuffer(final Supplier<String> label, final int initialCapacity) {
 +    @Nullable
 +    private GpuBuffer currentVertexBuffer;
 +
@@ -51,20 +42,10 @@
 +
 +    private Deque<BufferBuilder> prevVertexBuilders = new ArrayDeque<>();
 +
-+    public StagedVertexBuffer(Supplier<String> label, int initialCapacity) {
+     public StagedVertexBuffer(Supplier<String> label, int initialCapacity) {
          this.stagingBuffer = new ByteBufferBuilder(initialCapacity);
          this.stagingGpuBufferPool = new StagedVertexBuffer.GpuBufferPool(() -> label.get() + " - Staging", 22);
-         this.vertexBufferPool = new StagedVertexBuffer.GpuBufferPool(() -> label.get() + " - Vertex", 40);
-         this.indexBufferPool = new StagedVertexBuffer.GpuBufferPool(() -> label.get() + " - Index", 72);
-     }
- 
--    public StagedVertexBuffer.Draw appendDraw(final VertexFormat format, final PrimitiveTopology primitiveTopology) {
-+    public StagedVertexBuffer.Draw appendDraw(VertexFormat format, PrimitiveTopology primitiveTopology) {
-         return this.appendDraw(format, primitiveTopology, null);
-     }
- 
--    public StagedVertexBuffer.Draw appendDraw(final VertexFormat format, final PrimitiveTopology primitiveTopology, final @Nullable VertexSorting quadSorting) {
-+    public StagedVertexBuffer.Draw appendDraw(VertexFormat format, PrimitiveTopology primitiveTopology, @Nullable VertexSorting quadSorting) {
+@@ -53,11 +75,9 @@
          if (this.currentVertexBuffer != null) {
              throw new IllegalStateException("Cannot append draw after upload");
          }
@@ -76,10 +57,7 @@
          StagedVertexBuffer.Draw draw = new StagedVertexBuffer.Draw(format, primitiveTopology, quadSorting);
          this.draws.add(draw);
          return draw;
-     }
- 
--    public VertexConsumer getVertexBuilder(final StagedVertexBuffer.Draw draw) {
-+    public VertexConsumer getVertexBuilder(StagedVertexBuffer.Draw draw) {
+@@ -67,39 +87,47 @@
          if (this.currentVertexBuffer != null) {
              throw new IllegalStateException("Cannot append draw after upload");
          }
@@ -146,12 +124,12 @@
      }
  
 -    private void uploadDrawsToBuffers(
--        final GpuDevice device,
--        final List<StagedVertexBuffer.Draw> draws,
--        final GpuBuffer vertexGpuBuffer,
--        final @Nullable GpuBuffer indexGpuBuffer,
--        final int vertexBufferSize,
--        final int indexBufferSize
+-        GpuDevice device,
+-        List<StagedVertexBuffer.Draw> draws,
+-        GpuBuffer vertexGpuBuffer,
+-        @Nullable GpuBuffer indexGpuBuffer,
+-        int vertexBufferSize,
+-        int indexBufferSize
 -    ) {
 +    private void uploadDrawsToBuffers(GpuDevice device, List<StagedVertexBuffer.Draw> draws, GpuBuffer vertexGpuBuffer, @Nullable GpuBuffer indexGpuBuffer, int vertexBufferSize, int indexBufferSize) {
          CommandEncoder commandEncoder = device.createCommandEncoder();
@@ -174,7 +152,7 @@
              for (StagedVertexBuffer.Draw draw : draws) {
                  if (!draw.isEmpty()) {
                      if (indexGpuBuffer != null && draw.quadSorting != null) {
-@@ -158,33 +174,29 @@
+@@ -158,12 +174,10 @@
                          buffer.position(vertexBufferSize + draw.indexOffset);
                          sortState.writeSortedIndexBuffer(buffer, draw.quadSorting);
                      }
@@ -187,11 +165,7 @@
          commandEncoder.copyToBuffer(stagingBuffer.slice(0L, vertexBufferSize), vertexGpuBuffer.slice(0L, vertexBufferSize));
          if (indexGpuBuffer != null) {
              commandEncoder.copyToBuffer(stagingBuffer.slice(vertexBufferSize, indexBufferSize), indexGpuBuffer.slice(0L, indexBufferSize));
-         }
-     }
- 
--    private static CompactVectorArray decodeSortingPoints(final StagedVertexBuffer.Draw draw) {
-+    private static CompactVectorArray decodeSortingPoints(StagedVertexBuffer.Draw draw) {
+@@ -174,13 +188,11 @@
          VertexFormat format = draw.format;
          CompactVectorArray points = new CompactVectorArray(draw.vertexCount / 4);
          int offset = 0;
@@ -205,12 +179,7 @@
          return points;
      }
  
--    public StagedVertexBuffer.@Nullable ExecuteInfo getExecuteInfo(final StagedVertexBuffer.Draw draw) {
-+    public StagedVertexBuffer.@Nullable ExecuteInfo getExecuteInfo(StagedVertexBuffer.Draw draw) {
-         if (draw.isEmpty()) {
-             return null;
-         } else if (this.currentVertexBuffer == null) {
-@@ -194,20 +206,16 @@
+@@ -194,15 +206,11 @@
              if (this.currentIndexBuffer != null && draw.quadSorting != null) {
                  IndexType indexType = draw.indexType();
                  int firstIndex = draw.indexOffset / indexType.bytes;
@@ -228,15 +197,9 @@
              }
          }
      }
+@@ -237,16 +245,30 @@
+     }
  
--    public void requestIndexCount(final StagedVertexBuffer.Draw draw) {
-+    public void requestIndexCount(StagedVertexBuffer.Draw draw) {
-         if (this.currentIndexBuffer == null || draw.quadSorting == null) {
-             RenderSystem.AutoStorageIndexBuffer autoIndices = RenderSystem.getSequentialBuffer(draw.primitiveTopology);
-             autoIndices.requestIndexCount(draw.indexCount);
-@@ -238,23 +246,37 @@
- 
-     @OnlyIn(Dist.CLIENT)
      public static class Draw {
 +
          private final VertexFormat format;
@@ -259,23 +222,14 @@
 +
          private int indexOffset;
  
--        private Draw(final VertexFormat format, final PrimitiveTopology primitiveTopology, final @Nullable VertexSorting quadSorting) {
 +        private EntityRenderState entityRenderState;
 +
 +        private BlockEntityRenderState blockEntityRenderState;
 +
-+        private Draw(VertexFormat format, PrimitiveTopology primitiveTopology, @Nullable VertexSorting quadSorting) {
+         private Draw(VertexFormat format, PrimitiveTopology primitiveTopology, @Nullable VertexSorting quadSorting) {
              this.format = format;
              this.primitiveTopology = primitiveTopology;
-             this.quadSorting = quadSorting;
-         }
- 
--        private void append(final MeshData mesh) {
-+        private void append(MeshData mesh) {
-             assert mesh.indexBuffer() == null;
-             this.vertexBufferSlices.add(mesh.vertexBufferSlice());
-             this.vertexBufferSize = this.vertexBufferSize + mesh.vertexBuffer().remaining();
-@@ -274,18 +296,35 @@
+@@ -273,17 +295,34 @@
          public boolean isEmpty() {
              return this.vertexCount == 0;
          }
@@ -284,6 +238,15 @@
 +            this.entityRenderState = entityRenderState;
      }
  
+-    public record ExecuteInfo(
+-        GpuBuffer vertexBuffer,
+-        @Nullable GpuBuffer customIndexBuffer,
+-        IndexType indexType,
+-        int baseVertex,
+-        int firstIndex,
+-        int indexCount,
+-        PrimitiveTopology topology
+-    ) {
 +        public EntityRenderState getEntityRenderState() {
 +            return this.entityRenderState;
 +        }
@@ -305,24 +268,14 @@
 +        }
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
--    public record ExecuteInfo(
--        GpuBuffer vertexBuffer,
--        @Nullable GpuBuffer customIndexBuffer,
--        IndexType indexType,
--        int baseVertex,
--        int firstIndex,
--        int indexCount,
--        PrimitiveTopology topology
--    ) {
 +    public record ExecuteInfo(GpuBuffer vertexBuffer, @Nullable GpuBuffer customIndexBuffer, IndexType indexType, int baseVertex, int firstIndex, int indexCount, PrimitiveTopology topology) {
 +
          public GpuBuffer indexBuffer() {
              if (this.customIndexBuffer == null) {
                  RenderSystem.AutoStorageIndexBuffer autoIndices = RenderSystem.getSequentialBuffer(this.topology);
-@@ -298,15 +337,23 @@
+@@ -295,12 +334,20 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      private static class GpuBufferPool implements AutoCloseable {
 +
          private static final int BUFFER_SIZE_INCREMENT = 262144;
@@ -341,19 +294,8 @@
 +
          private final List<StagedVertexBuffer.GpuBufferPool.PendingRecycle> pendingRecycle = new ArrayList<>();
  
--        private GpuBufferPool(final Supplier<String> label, final @GpuBuffer.Usage int usage) {
-+        private GpuBufferPool(Supplier<String> label, @GpuBuffer.Usage int usage) {
-             this.label = label;
-             this.usage = usage;
-         }
-@@ -323,48 +370,43 @@
-             });
-         }
- 
--        public GpuBuffer acquire(final GpuDevice device, final int minSize) {
-+        public GpuBuffer acquire(GpuDevice device, int minSize) {
-             int roundedMinSize = Mth.roundToward(minSize, 262144);
-             GpuBuffer buffer = this.takeBestAvailable(roundedMinSize, roundedMinSize * 4);
+         private GpuBufferPool(Supplier<String> label, @GpuBuffer.Usage int usage) {
+@@ -326,27 +373,24 @@
              if (buffer == null) {
                  buffer = device.createBuffer(this.label, this.usage, roundedMinSize);
              }
@@ -362,7 +304,7 @@
              return buffer;
          }
  
--        private @Nullable GpuBuffer takeBestAvailable(final int minSize, final int maxSize) {
+-        private @Nullable GpuBuffer takeBestAvailable(int minSize, int maxSize) {
 +        @Nullable
 +        private GpuBuffer takeBestAvailable(int minSize, int maxSize) {
              int bestIndex = -1;
@@ -383,10 +325,7 @@
              return bestIndex == -1 ? null : this.available.remove(bestIndex);
          }
  
--        public void endFrame(final GpuDevice device) {
-+        public void endFrame(GpuDevice device) {
-             if (!this.usedThisFrame.isEmpty()) {
-                 GpuFence fence = device.createCommandEncoder().createFence();
+@@ -356,12 +400,10 @@
                  this.pendingRecycle.add(new StagedVertexBuffer.GpuBufferPool.PendingRecycle(List.copyOf(this.usedThisFrame), fence));
                  this.usedThisFrame.clear();
              }
@@ -399,9 +338,9 @@
              this.tryRecycleBuffers();
          }
  
-@@ -380,7 +422,9 @@
+@@ -376,7 +418,9 @@
+         }
  
-         @OnlyIn(Dist.CLIENT)
          private record PendingRecycle(List<GpuBuffer> buffers, GpuFence fence) implements AutoCloseable {
 -            public @Nullable List<GpuBuffer> tryRecycle() {
 +
@@ -410,10 +349,8 @@
                  if (this.fence.awaitCompletion(0L)) {
                      this.fence.close();
                      return this.buffers;
-@@ -396,4 +440,4 @@
-             }
+@@ -393,3 +437,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

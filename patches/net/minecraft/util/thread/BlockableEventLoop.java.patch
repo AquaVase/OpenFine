@@ -1,22 +1,16 @@
 --- a/net/minecraft/util/thread/BlockableEventLoop.java
 +++ b/net/minecraft/util/thread/BlockableEventLoop.java
-@@ -16,29 +16,47 @@
- import net.minecraft.CrashReport;
- import net.minecraft.ReportedException;
- import net.minecraft.SharedConstants;
+@@ -22,23 +22,41 @@
+ import org.jetbrains.annotations.CheckReturnValue;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
 +import net.minecraft.client.Minecraft;
 +import net.minecraft.network.protocol.Packet;
 +import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
 +import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 +import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket;
- import net.minecraft.util.profiling.metrics.MetricCategory;
- import net.minecraft.util.profiling.metrics.MetricSampler;
- import net.minecraft.util.profiling.metrics.MetricsRegistry;
- import net.minecraft.util.profiling.metrics.ProfilerMeasured;
 +import net.optifine.Config;
 +import net.optifine.util.PacketRunnable;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
  
  public abstract class BlockableEventLoop<R extends Runnable> implements Executor, TaskScheduler<R>, ProfilerMeasured {
 +
@@ -32,12 +26,11 @@
 +
      private static final Logger LOGGER = LogUtils.getLogger();
 +
-     private final Queue<R> pendingRunnables = Queues.newConcurrentLinkedQueue();
+     private final Queue<R> pendingRunnables = new ConcurrentLinkedQueue<>();
 +
      private int blockingCount;
  
--    protected BlockableEventLoop(final String name, final boolean propagatesCrashes) {
-+    protected BlockableEventLoop(String name, boolean propagatesCrashes) {
+     protected BlockableEventLoop(String name, boolean propagatesCrashes) {
          this.propagatesCrashes = propagatesCrashes;
          this.name = name;
          MetricsRegistry.INSTANCE.add(this);
@@ -51,26 +44,7 @@
  
      public boolean isSameThread() {
          return Thread.currentThread() == this.getRunningThread();
-@@ -59,11 +77,11 @@
-         return this.name;
-     }
- 
--    public <V> CompletableFuture<V> submit(final Supplier<V> supplier) {
-+    public <V> CompletableFuture<V> submit(Supplier<V> supplier) {
-         return this.scheduleExecutables() ? CompletableFuture.supplyAsync(supplier, this) : CompletableFuture.completedFuture(supplier.get());
-     }
- 
--    private CompletableFuture<Void> submitAsync(final Runnable runnable) {
-+    private CompletableFuture<Void> submitAsync(Runnable runnable) {
-         return CompletableFuture.supplyAsync(() -> {
-             runnable.run();
-             return null;
-@@ -71,16 +89,15 @@
-     }
- 
-     @CheckReturnValue
--    public CompletableFuture<Void> submit(final Runnable runnable) {
-+    public CompletableFuture<Void> submit(Runnable runnable) {
+@@ -75,7 +93,6 @@
          if (this.scheduleExecutables()) {
              return this.submitAsync(runnable);
          }
@@ -78,37 +52,6 @@
          runnable.run();
          return CompletableFuture.completedFuture(null);
      }
- 
--    public void executeBlocking(final Runnable runnable) {
-+    public void executeBlocking(Runnable runnable) {
-         if (!this.isSameThread()) {
-             this.submitAsync(runnable).join();
-         } else {
-@@ -89,13 +106,13 @@
-     }
- 
-     @Override
--    public void schedule(final R r) {
-+    public void schedule(R r) {
-         this.pendingRunnables.add(r);
-         LockSupport.unpark(this.getRunningThread());
-     }
- 
-     @Override
--    public void execute(final Runnable command) {
-+    public void execute(Runnable command) {
-         R task = this.wrapRunnable(command);
-         if (this.scheduleExecutables()) {
-             this.schedule(task);
-@@ -104,7 +121,7 @@
-         }
-     }
- 
--    public void executeIfPossible(final Runnable command) {
-+    public void executeIfPossible(Runnable command) {
-         this.execute(command);
-     }
- 
 @@ -113,9 +130,16 @@
      }
  
@@ -139,56 +82,21 @@
          return true;
      }
  
--    public void managedBlock(final BooleanSupplier condition) {
-+    public void managedBlock(BooleanSupplier condition) {
+     public void managedBlock(BooleanSupplier condition) {
          this.blockingCount++;
 -
          try {
              while (!condition.getAsBoolean()) {
                  if (!this.pollTask()) {
-@@ -155,7 +176,7 @@
-         LockSupport.parkNanos("waiting for tasks", 100000L);
-     }
- 
--    protected void doRunTask(final R task) {
-+    protected void doRunTask(R task) {
-         try (Zone ignored = TracyClient.beginZone("Task", SharedConstants.IS_RUNNING_IN_IDE)) {
-             task.run();
-         } catch (Exception e) {
-@@ -171,7 +192,7 @@
-         return ImmutableList.of(MetricSampler.create(this.name + "-pending-tasks", MetricCategory.EVENT_LOOPS, this::getPendingTasksCount));
-     }
- 
--    public static boolean isNonRecoverable(final Throwable t) {
-+    public static boolean isNonRecoverable(Throwable t) {
-         return t instanceof ReportedException r ? isNonRecoverable(r.getCause()) : t instanceof OutOfMemoryError || t instanceof StackOverflowError;
-     }
- 
-@@ -184,11 +205,11 @@
-         }
-     }
- 
--    public void delayCrash(final CrashReport crashReport) {
-+    public void delayCrash(CrashReport crashReport) {
-         delayedCrash = () -> crashReport;
-     }
- 
--    public static synchronized void relayDelayCrash(final CrashReport crashReport) {
-+    public static synchronized void relayDelayCrash(CrashReport crashReport) {
-         Supplier<CrashReport> delayedCrash = BlockableEventLoop.delayedCrash;
-         if (delayedCrash == null) {
-             BlockableEventLoop.delayedCrash = () -> crashReport;
-@@ -196,4 +217,56 @@
+@@ -194,4 +215,57 @@
              delayedCrash.get().getException().addSuppressed(crashReport.getException());
          }
      }
--}
-\ No newline at end of file
 +
 +    private int getTaskCount() {
 +        if (this.pendingRunnables.isEmpty()) {
 +            return 0;
-+        }
+ }
 +        R[] rs = (R[]) this.pendingRunnables.toArray(new Runnable[this.pendingRunnables.size()]);
 +        double chunkUpdateWeight = this.getChunkUpdateWeight(rs);
 +        if (chunkUpdateWeight < 5.0) {
@@ -237,3 +145,4 @@
 +        return 0.0;
 +    }
 +}
++

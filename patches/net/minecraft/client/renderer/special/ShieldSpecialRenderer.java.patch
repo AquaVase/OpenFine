@@ -1,23 +1,13 @@
 --- a/net/minecraft/client/renderer/special/ShieldSpecialRenderer.java
 +++ b/net/minecraft/client/renderer/special/ShieldSpecialRenderer.java
-@@ -11,6 +11,7 @@
- import net.minecraft.client.renderer.SubmitNodeCollector;
- import net.minecraft.client.renderer.blockentity.BannerRenderer;
- import net.minecraft.client.renderer.rendertype.RenderTypes;
-+import net.minecraft.client.renderer.special.SpecialModelRenderer.BakingContext;
- import net.minecraft.client.resources.model.sprite.SpriteGetter;
- import net.minecraft.client.resources.model.sprite.SpriteId;
- import net.minecraft.core.component.DataComponentMap;
-@@ -21,87 +22,67 @@
- import net.minecraft.world.level.block.entity.BannerPatternLayers;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.entity.model.CustomEntityModels;
-+import net.optifine.entity.model.CustomStaticModels;
-+import net.optifine.util.ArrayUtils;
+@@ -24,71 +24,50 @@
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
  import org.jspecify.annotations.Nullable;
++import net.minecraft.client.renderer.special.SpecialModelRenderer.BakingContext;
++import net.optifine.entity.model.CustomEntityModels;
++import net.optifine.entity.model.CustomStaticModels;
++import net.optifine.util.ArrayUtils;
  
  @OnlyIn(Dist.CLIENT)
  public class ShieldSpecialRenderer implements SpecialModelRenderer<DataComponentMap> {
@@ -27,30 +17,29 @@
      private final SpriteGetter sprites;
 -    private final ShieldModel model;
  
--    public ShieldSpecialRenderer(final SpriteGetter sprites, final ShieldModel model) {
 +    private ShieldModel model;
 +
 +    private boolean modelUpdated;
 +
-+    public ShieldSpecialRenderer(SpriteGetter sprites, ShieldModel model) {
+     public ShieldSpecialRenderer(SpriteGetter sprites, ShieldModel model) {
          this.sprites = sprites;
          this.model = model;
      }
  
--    public @Nullable DataComponentMap extractArgument(final ItemStack stack) {
+-    public @Nullable DataComponentMap extractArgument(ItemStack stack) {
 +    @Nullable
 +    public DataComponentMap extractArgument(ItemStack stack) {
          return stack.immutableComponents();
      }
  
 -    public void submit(
--        final @Nullable DataComponentMap components,
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final int lightCoords,
--        final int overlayCoords,
--        final boolean hasFoil,
--        final int outlineColor
+-        @Nullable DataComponentMap components,
+-        PoseStack poseStack,
+-        SubmitNodeCollector submitNodeCollector,
+-        int lightCoords,
+-        int overlayCoords,
+-        boolean hasFoil,
+-        int outlineColor
 -    ) {
 -        BannerPatternLayers patterns = components != null
 -            ? components.getOrDefault(DataComponents.BANNER_PATTERNS, BannerPatternLayers.EMPTY)
@@ -104,15 +93,10 @@
              }
          }
      }
- 
-     @Override
--    public void getExtents(final Consumer<Vector3fc> output) {
-+    public void getExtents(Consumer<Vector3fc> output) {
-         PoseStack poseStack = new PoseStack();
+@@ -99,8 +78,10 @@
          this.model.root().getExtentsForGui(poseStack, output);
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    public record Unbaked() implements SpecialModelRenderer.Unbaked<DataComponentMap> {
 +    public record Unbaked() implements net.minecraft.client.renderer.special.SpecialModelRenderer.Unbaked<DataComponentMap> {
 +
@@ -121,15 +105,14 @@
          public static final MapCodec<ShieldSpecialRenderer.Unbaked> MAP_CODEC = MapCodec.unit(INSTANCE);
  
          @Override
-@@ -109,8 +90,8 @@
+@@ -108,8 +89,9 @@
              return MAP_CODEC;
          }
  
--        public ShieldSpecialRenderer bake(final SpecialModelRenderer.BakingContext context) {
+-        public ShieldSpecialRenderer bake(SpecialModelRenderer.BakingContext context) {
 +        public ShieldSpecialRenderer bake(BakingContext context) {
              return new ShieldSpecialRenderer(context.sprites(), new ShieldModel(context.entityModelSet().bakeLayer(ModelLayers.SHIELD)));
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

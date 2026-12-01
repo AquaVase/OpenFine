@@ -1208,7 +1208,8 @@ public class CustomColors {
         if (spawnEggPrimaryColors == null && spawnEggSecondaryColors == null) {
             return color;
         } else {
-            EntityType entityType = SpawnEggItem.getType(itemStack);
+            var entityData = itemStack.get(net.minecraft.core.component.DataComponents.ENTITY_DATA);
+            EntityType entityType = entityData == null ? null : entityData.type();
             if (entityType == null) {
                 return color;
             } else {

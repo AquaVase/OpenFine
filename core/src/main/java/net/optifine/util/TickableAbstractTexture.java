@@ -1,5 +1,6 @@
 package net.optifine.util;
 
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TickableTexture;
 

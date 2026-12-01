@@ -1,44 +1,20 @@
 --- a/net/minecraft/client/renderer/texture/atlas/SpriteSourceList.java
 +++ b/net/minecraft/client/renderer/texture/atlas/SpriteSourceList.java
-@@ -1,20 +1,28 @@
- package net.minecraft.client.renderer.texture.atlas;
- 
--import com.google.common.collect.ImmutableList;
- import com.google.common.collect.ImmutableList.Builder;
-+import com.google.common.collect.ImmutableList;
- import com.google.gson.JsonElement;
- import com.mojang.logging.LogUtils;
- import com.mojang.serialization.Dynamic;
- import com.mojang.serialization.JsonOps;
- import java.io.BufferedReader;
- import java.util.ArrayList;
+@@ -23,23 +23,38 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.slf4j.Logger;
 +import java.util.Collection;
- import java.util.HashMap;
- import java.util.Iterator;
 +import java.util.LinkedHashSet;
- import java.util.List;
--import java.util.Map;
- import java.util.Map.Entry;
-+import java.util.Map;
 +import java.util.Optional;
 +import java.util.Set;
- import java.util.function.Predicate;
- import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 +import net.minecraft.client.renderer.texture.atlas.SpriteSource.DiscardableLoader;
 +import net.minecraft.client.renderer.texture.atlas.SpriteSource.Loader;
 +import net.minecraft.client.renderer.texture.atlas.SpriteSource.Output;
 +import net.minecraft.client.renderer.texture.atlas.sources.SingleFile;
- import net.minecraft.resources.FileToIdConverter;
- import net.minecraft.resources.Identifier;
- import net.minecraft.server.packs.resources.Resource;
-@@ -22,35 +30,41 @@
- import net.minecraft.util.StrictJsonParser;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.shaders.ShadersTextureType;
 +import net.optifine.texture.SpriteSourceCollector;
 +import net.optifine.util.StrUtils;
- import org.slf4j.Logger;
  
  @OnlyIn(Dist.CLIENT)
  public class SpriteSourceList {
@@ -49,12 +25,11 @@
 +
      private final List<SpriteSource> sources;
  
--    private SpriteSourceList(final List<SpriteSource> sources) {
-+    private SpriteSourceList(List<SpriteSource> sources) {
+     private SpriteSourceList(List<SpriteSource> sources) {
          this.sources = sources;
      }
  
--    public List<SpriteSource.Loader> list(final ResourceManager resourceManager) {
+-    public List<SpriteSource.Loader> list(ResourceManager resourceManager) {
 -        final Map<Identifier, SpriteSource.DiscardableLoader> sprites = new HashMap<>();
 -        SpriteSource.Output output = new SpriteSource.Output() {
 +    public List<Loader> list(ResourceManager resourceManager) {
@@ -62,20 +37,19 @@
 +        Output output = new Output() {
 +
              @Override
--            public void add(final Identifier id, final SpriteSource.DiscardableLoader sprite) {
+-            public void add(Identifier id, SpriteSource.DiscardableLoader sprite) {
 -                SpriteSource.DiscardableLoader previous = sprites.put(id, sprite);
 +            public void add(Identifier id, DiscardableLoader sprite) {
 +                DiscardableLoader previous = sprites.put(id, sprite);
                  if (previous != null) {
                      previous.discard();
                  }
-             }
+@@ -47,10 +62,9 @@
  
              @Override
--            public void removeAll(final Predicate<Identifier> predicate) {
+             public void removeAll(Predicate<Identifier> predicate) {
 -                Iterator<Entry<Identifier, SpriteSource.DiscardableLoader>> it = sprites.entrySet().iterator();
 -
-+            public void removeAll(Predicate<Identifier> predicate) {
 +                Iterator<Entry<Identifier, DiscardableLoader>> it = sprites.entrySet().iterator();
                  while (it.hasNext()) {
 -                    Entry<Identifier, SpriteSource.DiscardableLoader> entry = it.next();
@@ -83,7 +57,7 @@
                      if (predicate.test(entry.getKey())) {
                          entry.getValue().discard();
                          it.remove();
-@@ -59,16 +73,16 @@
+@@ -59,7 +73,8 @@
              }
          };
          this.sources.forEach(s -> s.run(resourceManager, output));
@@ -93,30 +67,26 @@
          result.add(loader -> MissingTextureAtlasSprite.create());
          result.addAll(sprites.values());
          return result.build();
-     }
- 
--    public static SpriteSourceList load(final ResourceManager resourceManager, final Identifier atlasId) {
-+    public static SpriteSourceList load(ResourceManager resourceManager, Identifier atlasId) {
+@@ -68,7 +83,6 @@
+     public static SpriteSourceList load(ResourceManager resourceManager, Identifier atlasId) {
          Identifier resourceId = ATLAS_INFO_CONVERTER.idToFile(atlasId);
          List<SpriteSource> loaders = new ArrayList<>();
 -
          for (Resource entry : resourceManager.getResourceStack(resourceId)) {
              try (BufferedReader reader = entry.openAsReader()) {
                  Dynamic<JsonElement> contents = new Dynamic<>(JsonOps.INSTANCE, StrictJsonParser.parse(reader));
-@@ -77,7 +91,43 @@
+@@ -77,7 +91,44 @@
                  LOGGER.error("Failed to parse atlas definition {} in pack {}", resourceId, entry.sourcePackId(), e);
              }
          }
 -
          return new SpriteSourceList(loaders);
      }
--}
-\ No newline at end of file
 +
 +    public void addSpriteSources(Collection<Identifier> spriteNames) {
 +        for (Identifier spriteName : spriteNames) {
 +            this.sources.add(new SingleFile(spriteName, Optional.empty()));
-+        }
+ }
 +    }
 +
 +    public List<SpriteSource> getSpriteSources() {
@@ -150,3 +120,4 @@
 +        }
 +    }
 +}
++

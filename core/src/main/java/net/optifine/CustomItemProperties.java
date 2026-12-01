@@ -21,7 +21,7 @@ import net.minecraft.client.renderer.block.dispatch.ModelState;
 import net.minecraft.client.renderer.item.CuboidItemModelWrapper;
 import net.minecraft.client.renderer.item.ItemModel;
 import net.minecraft.client.renderer.item.ModelRenderProperties;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -977,8 +977,8 @@ public class CustomItemProperties {
     public float getTextureWidth(TextureManager textureManager) {
         if (this.textureWidth <= 0) {
             if (this.textureLocation != null) {
-                AbstractTexture tex = textureManager.getTexture(this.textureLocation);
-                this.textureWidth = tex.getTexture().getWidth();
+                TextureHandle tex = textureManager.getTexture(this.textureLocation);
+                this.textureWidth = tex.gpuTexture().getWidth();
             }
 
             if (this.textureWidth <= 0) {
@@ -992,8 +992,8 @@ public class CustomItemProperties {
     public float getTextureHeight(TextureManager textureManager) {
         if (this.textureHeight <= 0) {
             if (this.textureLocation != null) {
-                AbstractTexture tex = textureManager.getTexture(this.textureLocation);
-                this.textureHeight = tex.getTexture().getHeight();
+                TextureHandle tex = textureManager.getTexture(this.textureLocation);
+                this.textureHeight = tex.gpuTexture().getHeight();
             }
 
             if (this.textureHeight <= 0) {

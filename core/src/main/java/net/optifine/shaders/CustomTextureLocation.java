@@ -1,7 +1,7 @@
 package net.optifine.shaders;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
@@ -11,7 +11,7 @@ public class CustomTextureLocation implements ICustomTexture {
     private int textureUnit = -1;
     private Identifier location;
     private int variant = 0;
-    private AbstractTexture texture;
+    private TextureHandle texture;
     public static final int VARIANT_BASE = 0;
     public static final int VARIANT_NORMAL = 1;
     public static final int VARIANT_SPECULAR = 2;
@@ -22,7 +22,7 @@ public class CustomTextureLocation implements ICustomTexture {
         this.variant = variant;
     }
 
-    public AbstractTexture getTexture() {
+    public TextureHandle getTexture() {
         if (this.texture == null) {
             TextureManager textureManager = Minecraft.getInstance().getTextureManager();
             this.texture = textureManager.getTexture(this.location);
@@ -42,8 +42,8 @@ public class CustomTextureLocation implements ICustomTexture {
 
     @Override
     public void bind() {
-        AbstractTexture texture = this.getTexture();
-        var selected = texture.getTexture();
+        TextureHandle texture = this.getTexture();
+        var selected = texture.gpuTexture();
         if (this.variant == VARIANT_NORMAL || this.variant == VARIANT_SPECULAR) {
             MultiTexID multiTex = texture.getMultiTexID();
             selected = this.variant == VARIANT_NORMAL ? multiTex.normTex : multiTex.specTex;
@@ -53,9 +53,9 @@ public class CustomTextureLocation implements ICustomTexture {
 
     @Override
     public int getTextureId() {
-        AbstractTexture tex = this.getTexture();
-        if (this.variant != 0 && tex instanceof AbstractTexture at) {
-            MultiTexID mtid = at.getMultiTexID();
+        TextureHandle tex = this.getTexture();
+        if (this.variant != 0) {
+            MultiTexID mtid = tex.getMultiTexID();
             if (mtid != null) {
                 if (this.variant == 1) {
                     return mtid.norm;

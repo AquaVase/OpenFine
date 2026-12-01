@@ -1,6 +1,6 @@
 package net.optifine.shaders.opengl;
 
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.OptiFineGlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -118,7 +118,7 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
     }
 
     private void configureDepth(OpenGlFramebuffer.Texture depth, int index) {
-        GlStateManager._bindTexture(id(depth.sampled()));
+        OptiFineGlStateManager._bindTexture(id(depth.sampled()));
         GL30.glTexParameteri(3553, 10242, 33071);
         GL30.glTexParameteri(3553, 10243, 33071);
         int filter = index < this.depthFilterNearest.length && this.depthFilterNearest[index] ? 9728 : 9729;
@@ -129,7 +129,7 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
     }
 
     private void configureColor(OpenGlFramebuffer.Texture color, int index) {
-        GlStateManager._bindTexture(id(color.sampled()));
+        OptiFineGlStateManager._bindTexture(id(color.sampled()));
         int format = this.buffersFormat[index];
         if (format == 10768 || format == 32855 || format == 35901) {
             // Preserve exact legacy storage when GpuFormat has no matching enum.
@@ -167,7 +167,7 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
             GL30.glReadBuffer(0);
             this.setDepthTexture();
             this.setColorTextures(true);
-            GlStateManager._bindTexture(0);
+            OptiFineGlStateManager._bindTexture(0);
             if (this.usedColorBuffers > 0) this.setDrawBuffers(this.drawBuffers);
             int status = GL30.glCheckFramebufferStatus(36160);
             if (status != 36053) throw new IllegalStateException("Error creating framebuffer " + this.name + ": " + status);
@@ -184,7 +184,7 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
         this.fixedFramebuffers.clear();
         if (this.glFramebuffer != 0) {
             FRAMEBUFFERS.remove(this.glFramebuffer);
-            GlStateManager._glDeleteFramebuffers(this.glFramebuffer);
+            OptiFineGlStateManager._glDeleteFramebuffers(this.glFramebuffer);
             this.glFramebuffer = 0;
         }
         if (this.framebuffer != null) { this.framebuffer.close(); this.framebuffer = null; }
@@ -267,18 +267,18 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
 
     public void setColorBuffersFiltering(int minFilter, int magFilter) {
 
-        GlStateManager._activeTexture(33984);
+        OptiFineGlStateManager._activeTexture(33984);
 
         for (int i = 0; i < this.usedColorBuffers; i++) {
-            GlStateManager._bindTexture(id(this.framebuffer.getColor(true, i).sampled()));
+            OptiFineGlStateManager._bindTexture(id(this.framebuffer.getColor(true, i).sampled()));
             GL11.glTexParameteri(3553, 10241, minFilter);
             GL11.glTexParameteri(3553, 10240, magFilter);
-            GlStateManager._bindTexture(id(this.framebuffer.getColor(false, i).sampled()));
+            OptiFineGlStateManager._bindTexture(id(this.framebuffer.getColor(false, i).sampled()));
             GL11.glTexParameteri(3553, 10241, minFilter);
             GL11.glTexParameteri(3553, 10240, magFilter);
         }
 
-        GlStateManager._bindTexture(0);
+        OptiFineGlStateManager._bindTexture(0);
     }
 
     public void setFramebufferTexture2D(
@@ -393,20 +393,20 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
     public void bindDepthTextures(int[] depthTextureImageUnits) {
 
         for (int i = 0; i < this.usedDepthBuffers; i++) {
-            GlStateManager._activeTexture(33984 + depthTextureImageUnits[i]);
-              GlStateManager.bindSampler(depthTextureImageUnits[i], 0);
-            GlStateManager._bindTexture(id(this.framebuffer.getDepth(i).sampled()));
+            OptiFineGlStateManager._activeTexture(33984 + depthTextureImageUnits[i]);
+              OptiFineGlStateManager.bindSampler(depthTextureImageUnits[i], 0);
+            OptiFineGlStateManager._bindTexture(id(this.framebuffer.getDepth(i).sampled()));
         }
 
-        GlStateManager._activeTexture(33984);
+        OptiFineGlStateManager._activeTexture(33984);
     }
 
     public void bindColorTextures(int startColorBuffer) {
 
         for (int i = startColorBuffer; i < this.usedColorBuffers; i++) {
-            GlStateManager._activeTexture(33984 + this.colorTextureUnits[i]);
-              GlStateManager.bindSampler(this.colorTextureUnits[i], 0);
-            GlStateManager._bindTexture(id(this.framebuffer.getColor(true, i).sampled()));
+            OptiFineGlStateManager._activeTexture(33984 + this.colorTextureUnits[i]);
+              OptiFineGlStateManager.bindSampler(this.colorTextureUnits[i], 0);
+            OptiFineGlStateManager._bindTexture(id(this.framebuffer.getColor(true, i).sampled()));
             this.bindColorImage(i, true);
         }
     }
@@ -424,7 +424,7 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
         if (this.colorImageUnits != null) {
             if (index >= 0 && index < this.colorImageUnits.length) {
                 int imageFormat = Shaders.getImageFormat(this.buffersFormat[index]);
-                GlStateManager.bindImageTexture(
+                OptiFineGlStateManager.bindImageTexture(
                         this.colorImageUnits[index],
                         id(this.framebuffer.getColor(main, index).sampled()),
                         0,
@@ -434,7 +434,7 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
                         imageFormat);
             }
 
-            GlStateManager._activeTexture(33984);
+            OptiFineGlStateManager._activeTexture(33984);
         }
     }
 
@@ -457,28 +457,28 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
 
         for (int i = 0; i < this.usedDepthBuffers; i++) {
             if (depthMipmapEnabled[i]) {
-                GlStateManager._activeTexture(33984 + this.depthTextureUnits[i]);
-                GlStateManager._bindTexture(id(this.framebuffer.getDepth(i).sampled()));
+                OptiFineGlStateManager._activeTexture(33984 + this.depthTextureUnits[i]);
+                OptiFineGlStateManager._bindTexture(id(this.framebuffer.getDepth(i).sampled()));
                 GL30.glGenerateMipmap(3553);
                 GL30.glTexParameteri(3553, 10241, this.depthFilterNearest[i] ? 9984 : 9987);
             }
         }
 
-        GlStateManager._activeTexture(33984);
+        OptiFineGlStateManager._activeTexture(33984);
     }
 
     public void generateColorMipmaps(boolean main, boolean[] colorMipmapEnabled) {
 
         for (int i = 0; i < this.usedColorBuffers; i++) {
             if (colorMipmapEnabled[i]) {
-                GlStateManager._activeTexture(33984 + this.colorTextureUnits[i]);
-                GlStateManager._bindTexture(id(this.framebuffer.getColor(main, i).sampled()));
+                OptiFineGlStateManager._activeTexture(33984 + this.colorTextureUnits[i]);
+                OptiFineGlStateManager._bindTexture(id(this.framebuffer.getColor(main, i).sampled()));
                 GL30.glGenerateMipmap(3553);
                 GL30.glTexParameteri(3553, 10241, this.colorFilterNearest[i] ? 9984 : 9987);
             }
         }
 
-        GlStateManager._activeTexture(33984);
+        OptiFineGlStateManager._activeTexture(33984);
     }
 
     public void genCompositeMipmap(int compositeMipmapSetting) {
@@ -486,14 +486,14 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
         if (Shaders.hasGlGenMipmap) {
             for (int i = 0; i < this.usedColorBuffers; i++) {
                 if ((compositeMipmapSetting & 1 << i) != 0) {
-                    GlStateManager._activeTexture(33984 + this.colorTextureUnits[i]);
-                    GlStateManager._bindTexture(id(this.framebuffer.getColor(true, i).sampled()));
+                    OptiFineGlStateManager._activeTexture(33984 + this.colorTextureUnits[i]);
+                    OptiFineGlStateManager._bindTexture(id(this.framebuffer.getColor(true, i).sampled()));
                     GL30.glTexParameteri(3553, 10241, 9987);
                     GL30.glGenerateMipmap(3553);
                 }
             }
 
-            GlStateManager._activeTexture(33984);
+            OptiFineGlStateManager._activeTexture(33984);
         }
     }
 
@@ -509,12 +509,12 @@ public class OpenGlShaderFramebuffer implements ShaderFramebufferBackend {
     public void flipColorTexture(int index) {
 
         this.framebuffer.flipColor(index);
-        GlStateManager._activeTexture(33984 + this.colorTextureUnits[index]);
-        GlStateManager._bindTexture(id(this.framebuffer.getColor(true, index).sampled()));
+        OptiFineGlStateManager._activeTexture(33984 + this.colorTextureUnits[index]);
+        OptiFineGlStateManager._bindTexture(id(this.framebuffer.getColor(true, index).sampled()));
         this.bindColorImage(index, true);
         this.setFramebufferTexture2D(
                 36160, 36064 + index, 3553, this.framebuffer.getColor(false, index).attachment(), 0);
-        GlStateManager._activeTexture(33984);
+        OptiFineGlStateManager._activeTexture(33984);
     }
 
     public void clearColorBuffers(boolean[] buffersClear, Vector4f[] clearColors) {

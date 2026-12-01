@@ -1,28 +1,19 @@
 --- a/net/minecraft/client/RotatingSectionStorage.java
 +++ b/net/minecraft/client/RotatingSectionStorage.java
-@@ -1,27 +1,46 @@
- package net.minecraft.client;
- 
+@@ -10,17 +10,36 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import java.util.HashMap;
- import java.util.Iterator;
 +import java.util.Map;
- import java.util.NoSuchElementException;
- import java.util.Spliterator;
- import java.util.Spliterators;
- import java.util.function.Consumer;
 +import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 +import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.SectionPos;
 +import net.minecraft.util.Mth;
 +import net.minecraft.world.level.ChunkPos;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.render.RegionLayerRenderer;
 +import net.optifine.render.VboRegion;
 +import net.optifine.util.MemberIterator;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
  public class RotatingSectionStorage<T extends RotatingSectionStorage.Value> implements Iterable<T> {
@@ -41,13 +32,11 @@
 +
      private SectionPos centerSectionPos = SectionPos.of(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
  
--    public RotatingSectionStorage(final int radius, final int minY, final int maxY, final RotatingSectionStorage.ValueCreator<T> valueCreator) {
 +    private Map<ChunkPos, VboRegion[]> mapVboRegions = new HashMap<>();
 +
-+    public RotatingSectionStorage(int radius, int minY, int maxY, RotatingSectionStorage.ValueCreator<T> valueCreator) {
+     public RotatingSectionStorage(int radius, int minY, int maxY, RotatingSectionStorage.ValueCreator<T> valueCreator) {
          this.radius = radius;
          this.minY = minY;
-         this.maxY = maxY;
 @@ -29,32 +48,33 @@
          this.sectionGridSizeXZ = radius * 2 + 1;
          int totalSections = this.sectionGridSizeXZ * this.sectionGridSizeXZ * this.sectionGridSizeY;
@@ -70,8 +59,7 @@
 +        }
 +    }
  
--    public boolean repositionCenter(final SectionPos newCenterSectionPos) {
-+    public boolean repositionCenter(SectionPos newCenterSectionPos) {
+     public boolean repositionCenter(SectionPos newCenterSectionPos) {
          if (newCenterSectionPos.equals(this.centerSectionPos)) {
              return false;
          }
@@ -96,17 +84,17 @@
          this.centerSectionPos = newCenterSectionPos;
          return true;
      }
-@@ -90,45 +109,46 @@
+@@ -90,22 +109,24 @@
          return this.centerSectionPos;
      }
  
--    public @Nullable T getValueAt(final BlockPos pos) {
+-    public @Nullable T getValueAt(BlockPos pos) {
 +    @Nullable
 +    public T getValueAt(BlockPos pos) {
          return this.getValue(SectionPos.asLong(pos));
      }
  
--    public @Nullable T getValue(final long sectionNode) {
+-    public @Nullable T getValue(long sectionNode) {
 +    @Nullable
 +    public T getValue(long sectionNode) {
          int sectionX = SectionPos.x(sectionNode);
@@ -115,7 +103,7 @@
          return this.getValue(sectionX, sectionY, sectionZ);
      }
  
--    public @Nullable T getValue(final int sectionX, final int sectionY, final int sectionZ) {
+-    public @Nullable T getValue(int sectionX, int sectionY, int sectionZ) {
 +    @Nullable
 +    public T getValue(int sectionX, int sectionY, int sectionZ) {
          if (!this.containsSection(sectionX, sectionY, sectionZ)) {
@@ -125,11 +113,9 @@
          int y = sectionY - this.minY;
          int x = Math.floorMod(sectionX, this.sectionGridSizeXZ);
          int z = Math.floorMod(sectionZ, this.sectionGridSizeXZ);
-         return this.nodes[this.getSectionIndex(x, y, z)].value;
-     }
+@@ -114,9 +135,7 @@
  
--    private boolean containsSection(final int sectionX, final int sectionY, final int sectionZ) {
-+    private boolean containsSection(int sectionX, int sectionY, int sectionZ) {
+     private boolean containsSection(int sectionX, int sectionY, int sectionZ) {
          if (sectionY >= this.minY && sectionY <= this.maxY) {
 -            return sectionX < this.centerSectionPos.x() - this.radius || sectionX > this.centerSectionPos.x() + this.radius
 -                ? false
@@ -138,13 +124,7 @@
          } else {
              return false;
          }
-     }
- 
--    private int getSectionIndex(final int x, final int y, final int z) {
-+    private int getSectionIndex(int x, int y, int z) {
-         return (z * this.sectionGridSizeY + y) * this.sectionGridSizeXZ + x;
-     }
- 
+@@ -129,6 +148,7 @@
      @Override
      public Iterator<T> iterator() {
          return new Iterator<T>() {
@@ -152,19 +132,11 @@
              private int i;
  
              @Override
-@@ -147,7 +167,7 @@
+@@ -162,16 +182,74 @@
+         return this.nodes.length;
      }
  
-     @Override
--    public void forEach(final Consumer<? super T> action) {
-+    public void forEach(Consumer<? super T> action) {
-         for (RotatingSectionStorage.Node<T> node : this.nodes) {
-             action.accept(node.value);
-         }
-@@ -163,18 +183,74 @@
-     }
- 
-     @OnlyIn(Dist.CLIENT)
++    @OnlyIn(Dist.CLIENT)
 +    private void updateVboRegion(SectionRenderDispatcher.RenderSection renderChunk) {
 +        BlockPos pos = renderChunk.getPosition();
 +        int rx = pos.getX() >> 8 << 8;
@@ -200,7 +172,7 @@
 +
 +    public int getHighestUsedChunkIndex(int chunkX, int minChunkIndex, int chunkZ) {
 +        chunkX = Mth.positiveModulo(chunkX, this.sectionGridSizeXZ);
-+        minChunkIndex = Mth.clamp(minChunkIndex, 0, this.sectionGridSizeY);
++        minChunkIndex = Math.clamp(minChunkIndex, 0, this.sectionGridSizeY);
 +        chunkZ = Mth.positiveModulo(chunkZ, this.sectionGridSizeXZ);
 +        for (int chunkY = this.sectionGridSizeY - 1; chunkY >= minChunkIndex; chunkY--) {
 +            SectionRenderDispatcher.RenderSection rc = this.nodes[this.getSectionIndex(chunkX, chunkY, chunkZ)].getRenderSection();
@@ -222,7 +194,6 @@
      }
 +    }
  
-     @OnlyIn(Dist.CLIENT)
      public interface Value {
 -        void setSectionNode(long sectionNode);
  
@@ -231,12 +202,10 @@
          long getSectionNode();
      }
  
-     @OnlyIn(Dist.CLIENT)
      public interface ValueCreator<T extends RotatingSectionStorage.Value> {
 -        T createValue(int index, long sectionNode);
 +
 +        T createValue(int var1, long var2);
      }
--}
-\ No newline at end of file
-+}
+ }
++

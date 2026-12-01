@@ -1,37 +1,28 @@
 --- a/net/minecraft/client/renderer/chunk/RenderRegionCache.java
 +++ b/net/minecraft/client/renderer/chunk/RenderRegionCache.java
-@@ -1,19 +1,30 @@
- package net.minecraft.client.renderer.chunk;
- 
+@@ -8,11 +8,22 @@
+ import net.minecraft.world.level.chunk.LevelChunk;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import com.google.common.collect.ImmutableMap;
- import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
- import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 +import java.util.IdentityHashMap;
 +import java.util.Map;
 +import java.util.concurrent.atomic.AtomicInteger;
- import net.minecraft.client.multiplayer.ClientLevel;
 +import net.minecraft.core.BlockPos;
- import net.minecraft.core.SectionPos;
- import net.minecraft.world.level.Level;
 +import net.minecraft.world.level.block.entity.BlockEntity;
- import net.minecraft.world.level.chunk.LevelChunk;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
  
  @OnlyIn(Dist.CLIENT)
  public class RenderRegionCache {
 +
      private final Long2ObjectMap<SectionCopy> sectionCopyCache = new Long2ObjectOpenHashMap<>();
  
--    public RenderSectionRegion createRegion(final ClientLevel level, final long sectionNode) {
 +    private final Map<LevelChunk, Map<BlockPos, BlockEntity>> blockEntityCache = new IdentityHashMap<>();
 +
 +    private AtomicInteger countCompileTasks = new AtomicInteger();
 +
-+    public RenderSectionRegion createRegion(ClientLevel level, long sectionNode) {
+     public RenderSectionRegion createRegion(ClientLevel level, long sectionNode) {
          int sectionX = SectionPos.x(sectionNode);
          int sectionY = SectionPos.y(sectionNode);
-         int sectionZ = SectionPos.z(sectionNode);
 @@ -24,7 +35,6 @@
          int maxSectionY = sectionY + 1;
          int maxSectionZ = sectionZ + 1;
@@ -40,7 +31,7 @@
          for (int regionSectionZ = minSectionZ; regionSectionZ <= maxSectionZ; regionSectionZ++) {
              for (int regionSectionY = minSectionY; regionSectionY <= maxSectionY; regionSectionY++) {
                  for (int regionSectionX = minSectionX; regionSectionX <= maxSectionX; regionSectionX++) {
-@@ -33,14 +43,42 @@
+@@ -33,14 +43,43 @@
                  }
              }
          }
@@ -52,7 +43,6 @@
 +        this.countCompileTasks.incrementAndGet();
      }
  
--    private SectionCopy getSectionDataCopy(final Level level, final int sectionX, final int sectionY, final int sectionZ) {
 +    public void compileFinished() {
 +        int count = this.countCompileTasks.decrementAndGet();
 +        if (count <= 0) {
@@ -74,17 +64,16 @@
 +        this.blockEntityCache.clear();
 +    }
 +
-+    private SectionCopy getSectionDataCopy(Level level, int sectionX, int sectionY, int sectionZ) {
+     private SectionCopy getSectionDataCopy(Level level, int sectionX, int sectionY, int sectionZ) {
          return this.sectionCopyCache.computeIfAbsent(SectionPos.asLong(sectionX, sectionY, sectionZ), k -> {
              LevelChunk chunk = level.getChunk(sectionX, sectionZ);
 -            return new SectionCopy(chunk, chunk.getSectionIndexFromSectionY(sectionY));
 +            return new SectionCopy(chunk, chunk.getSectionIndexFromSectionY(sectionY), this.getBlockEntities(chunk));
          });
      }
--}
-\ No newline at end of file
 +
 +    private Map<BlockPos, BlockEntity> getBlockEntities(LevelChunk chunk) {
 +        return this.blockEntityCache.computeIfAbsent(chunk, key -> ImmutableMap.copyOf(key.getBlockEntities()));
-+    }
+ }
 +}
++

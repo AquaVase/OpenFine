@@ -1,69 +1,42 @@
 --- a/net/minecraft/world/entity/Mob.java
 +++ b/net/minecraft/world/entity/Mob.java
-@@ -12,6 +12,7 @@
- import java.util.Set;
- import java.util.function.Predicate;
- import net.minecraft.advancements.triggers.CriteriaTriggers;
-+import net.minecraft.client.multiplayer.ClientLevel;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Holder;
- import net.minecraft.core.Vec3i;
-@@ -30,10 +31,11 @@
- import net.minecraft.util.RandomSource;
- import net.minecraft.util.VisibleForDebug;
- import net.minecraft.util.debug.DebugBrainDump;
-+import net.minecraft.util.debug.DebugGoalInfo.DebugGoal;
+@@ -33,7 +33,6 @@
  import net.minecraft.util.debug.DebugGoalInfo;
  import net.minecraft.util.debug.DebugPathInfo;
  import net.minecraft.util.debug.DebugSubscriptions;
 -import net.minecraft.util.debug.DebugValueSource;
-+import net.minecraft.util.debug.DebugValueSource.Registration;
  import net.minecraft.util.profiling.Profiler;
  import net.minecraft.util.profiling.ProfilerFiller;
  import net.minecraft.world.Container;
-@@ -43,15 +45,20 @@
- import net.minecraft.world.InteractionResult;
- import net.minecraft.world.attribute.EnvironmentAttributes;
- import net.minecraft.world.damagesource.DamageSource;
-+import net.minecraft.world.entity.ConversionParams.AfterConversion;
-+import net.minecraft.world.entity.EquipmentSlot.Type;
-+import net.minecraft.world.entity.Leashable.LeashData;
+@@ -46,7 +45,6 @@
  import net.minecraft.world.entity.ai.attributes.Attribute;
  import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-+import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
  import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 -import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
-+import net.minecraft.world.entity.ai.attributes.AttributeSupplier.Builder;
  import net.minecraft.world.entity.ai.attributes.Attributes;
  import net.minecraft.world.entity.ai.control.BodyRotationControl;
  import net.minecraft.world.entity.ai.control.JumpControl;
- import net.minecraft.world.entity.ai.control.LookControl;
- import net.minecraft.world.entity.ai.control.MoveControl;
-+import net.minecraft.world.entity.ai.goal.Goal.Flag;
- import net.minecraft.world.entity.ai.goal.Goal;
- import net.minecraft.world.entity.ai.goal.GoalSelector;
- import net.minecraft.world.entity.ai.goal.WrappedGoal;
-@@ -61,7 +68,9 @@
- import net.minecraft.world.entity.ai.sensing.Sensing;
- import net.minecraft.world.entity.item.ItemEntity;
- import net.minecraft.world.entity.monster.Enemy;
-+import net.minecraft.world.entity.monster.Monster;
- import net.minecraft.world.entity.player.Player;
-+import net.minecraft.world.entity.raid.Raider;
- import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
- import net.minecraft.world.item.Item;
- import net.minecraft.world.item.ItemStack;
-@@ -95,58 +104,113 @@
- import net.minecraft.world.phys.AABB;
+@@ -97,57 +95,124 @@
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.ticks.ContainerSingleItem;
+ import org.jspecify.annotations.Nullable;
++import net.minecraft.client.multiplayer.ClientLevel;
++import net.minecraft.util.debug.DebugGoalInfo.DebugGoal;
++import net.minecraft.util.debug.DebugValueSource.Registration;
++import net.minecraft.world.entity.ConversionParams.AfterConversion;
++import net.minecraft.world.entity.EquipmentSlot.Type;
++import net.minecraft.world.entity.Leashable.LeashData;
++import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
++import net.minecraft.world.entity.ai.attributes.AttributeSupplier.Builder;
++import net.minecraft.world.entity.ai.goal.Goal.Flag;
++import net.minecraft.world.entity.monster.Monster;
++import net.minecraft.world.entity.raid.Raider;
 +import net.minecraftforge.common.extensions.IForgeLivingEntity;
 +import net.minecraftforge.common.util.Result;
 +import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 +import net.minecraftforge.fluids.FluidType;
 +import net.optifine.Config;
 +import net.optifine.reflect.Reflector;
- import org.jspecify.annotations.Nullable;
  
 -public abstract class Mob extends LivingEntity implements Targeting, EquipmentUser, Leashable {
 +public abstract class Mob extends LivingEntity implements Targeting, EquipmentUser, Leashable, IForgeLivingEntity {
@@ -125,6 +98,8 @@
 +
      protected int xpReward;
 +
+     protected boolean overrideLookControl;
++
      protected LookControl lookControl;
 +
      protected MoveControl moveControl;
@@ -151,7 +126,7 @@
 +
      private boolean persistenceRequired = false;
 +
-     private final Map<PathType, Float> pathfindingMalus = Maps.newEnumMap(PathType.class);
+     private final Map<PathType, Float> pathfindingMalus = new EnumMap<>(PathType.class);
 +
      private Optional<ResourceKey<LootTable>> lootTable = Optional.empty();
 +
@@ -165,16 +140,14 @@
 +
      private int homeRadius = -1;
  
--    protected Mob(final EntityType<? extends Mob> type, final Level level) {
 +    private EntitySpawnReason spawnReason;
 +
 +    private boolean spawnCancelled = false;
 +
-+    protected Mob(EntityType<? extends Mob> type, Level level) {
+     protected Mob(EntityType<? extends Mob> type, Level level) {
          super(type, level);
          this.goalSelector = new GoalSelector();
-         this.targetSelector = new GoalSelector();
-@@ -164,11 +228,11 @@
+@@ -166,7 +231,7 @@
      protected void registerGoals() {
      }
  
@@ -183,20 +156,7 @@
          return LivingEntity.createLivingAttributes().add(Attributes.FOLLOW_RANGE, 16.0);
      }
  
--    protected PathNavigation createNavigation(final Level level) {
-+    protected PathNavigation createNavigation(Level level) {
-         return new GroundPathNavigation(this, level);
-     }
- 
-@@ -176,19 +240,18 @@
-         return false;
-     }
- 
--    public float getPathfindingMalus(final PathType pathType) {
-+    public float getPathfindingMalus(PathType pathType) {
-         Mob inheritFrom;
-         if (this.getControlledVehicle() instanceof Mob riding && riding.shouldPassengersInheritMalus()) {
-             inheritFrom = riding;
+@@ -185,7 +250,6 @@
          } else {
              inheritFrom = this;
          }
@@ -204,13 +164,7 @@
          Float malus = inheritFrom.pathfindingMalus.get(pathType);
          return malus == null ? pathType.getMalus() : malus;
      }
- 
--    public void setPathfindingMalus(final PathType pathType, final float cost) {
-+    public void setPathfindingMalus(PathType pathType, float cost) {
-         this.pathfindingMalus.put(pathType, cost);
-     }
- 
-@@ -219,7 +282,8 @@
+@@ -235,7 +299,8 @@
      }
  
      @Override
@@ -220,7 +174,7 @@
          Entity firstPassenger = this.getFirstPassenger();
          return !this.isNoAi() && firstPassenger instanceof Mob passenger && firstPassenger.canControlVehicle() ? passenger : null;
      }
-@@ -229,36 +293,47 @@
+@@ -245,29 +310,40 @@
      }
  
      @Override
@@ -236,7 +190,7 @@
          return this.target;
      }
  
--    protected @Nullable LivingEntity asValidTarget(final @Nullable LivingEntity target) {
+-    protected @Nullable LivingEntity asValidTarget(@Nullable LivingEntity target) {
 -        if (target instanceof Player player && (player.isCreative() || player.isSpectator())) {
 -            return null;
 -        } else {
@@ -255,8 +209,7 @@
          return this.asValidTarget(this.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null));
      }
  
--    public void setTarget(final @Nullable LivingEntity target) {
-+    public void setTarget(@Nullable LivingEntity target) {
+     public void setTarget(@Nullable LivingEntity target) {
 +        if (Reflector.ForgeEventFactory_onLivingChangeTargetMob.exists()) {
 +            LivingChangeTargetEvent changeTargetEvent = (LivingChangeTargetEvent) Reflector.ForgeEventFactory_onLivingChangeTargetMob.call(this, target);
 +            if (changeTargetEvent != null) {
@@ -268,29 +221,17 @@
 +    }
  
      @Override
--    public boolean canAttack(final LivingEntity target) {
-+    public boolean canAttack(LivingEntity target) {
-         return !target.is(EntityTypes.GHAST) && super.canAttack(target);
-     }
- 
--    public boolean canUseNonMeleeWeapon(final ItemStack item) {
-+    public boolean canUseNonMeleeWeapon(ItemStack item) {
-         return false;
-     }
- 
-@@ -267,9 +342,9 @@
-     }
- 
+     public boolean canAttack(LivingEntity target) {
+@@ -285,7 +361,7 @@
      @Override
--    protected void defineSynchedData(final SynchedEntityData.Builder entityData) {
-+    protected void defineSynchedData(SynchedEntityData.Builder entityData) {
+     protected void defineSynchedData(SynchedEntityData.Builder entityData) {
          super.defineSynchedData(entityData);
 -        entityData.define(DATA_MOB_FLAGS_ID, (byte)0);
 +        entityData.define(DATA_MOB_FLAGS_ID, (byte) 0);
      }
  
      public int getAmbientSoundInterval() {
-@@ -289,12 +364,11 @@
+@@ -305,7 +381,6 @@
              this.resetAmbientSoundTime();
              this.playAmbientSound();
          }
@@ -298,25 +239,15 @@
          profiler.pop();
      }
  
-     @Override
--    protected void playHurtSound(final DamageSource source) {
-+    protected void playHurtSound(DamageSource source) {
-         this.resetAmbientSoundTime();
-         super.playHurtSound(source);
-     }
-@@ -304,10 +378,9 @@
-     }
- 
-     @Override
--    protected int getBaseExperienceReward(final ServerLevel level) {
-+    protected int getBaseExperienceReward(ServerLevel level) {
+@@ -323,7 +398,6 @@
+     protected int getBaseExperienceReward(ServerLevel level) {
          if (this.xpReward > 0) {
              int result = this.xpReward;
 -
              for (EquipmentSlot slot : EquipmentSlot.VALUES) {
                  if (slot.canIncreaseExperience()) {
                      ItemStack item = this.getItemBySlot(slot);
-@@ -316,7 +389,6 @@
+@@ -332,7 +406,6 @@
                      }
                  }
              }
@@ -324,7 +255,7 @@
              return result;
          } else {
              return this.xpReward;
-@@ -327,12 +399,12 @@
+@@ -343,7 +416,7 @@
          if (this.level().isClientSide()) {
              this.makePoofParticles();
          } else {
@@ -333,13 +264,7 @@
          }
      }
  
-     @Override
--    public void handleEntityEvent(final @EntityEvent.Value byte id) {
-+    public void handleEntityEvent(@EntityEvent.Value byte id) {
-         if (id == 20) {
-             this.spawnAnim();
-         } else {
-@@ -342,57 +414,62 @@
+@@ -358,20 +431,23 @@
  
      @Override
      public void tick() {
@@ -350,6 +275,8 @@
          if (!this.level().isClientSide() && this.tickCount % 5 == 0) {
              this.updateControlFlags();
          }
+-
+         this.overrideLookControl = false;
      }
 +    }
  
@@ -365,8 +292,7 @@
      }
  
      @Override
--    protected void tickHeadTurn(final float yBodyRotT) {
-+    protected void tickHeadTurn(float yBodyRotT) {
+@@ -379,7 +455,8 @@
          this.bodyRotationControl.clientTick();
      }
  
@@ -376,12 +302,7 @@
          return null;
      }
  
-     @Override
--    protected void addAdditionalSaveData(final ValueOutput output) {
-+    protected void addAdditionalSaveData(ValueOutput output) {
-         super.addAdditionalSaveData(output);
-         output.putBoolean("CanPickUpLoot", this.canPickUpLoot());
-         output.putBoolean("PersistenceRequired", this.persistenceRequired);
+@@ -391,23 +468,23 @@
          if (!this.dropChances.equals(DropChances.DEFAULT)) {
              output.store("drop_chances", DropChances.CODEC, this.dropChances);
          }
@@ -408,12 +329,8 @@
 +    }
  
      @Override
--    protected void readAdditionalSaveData(final ValueInput input) {
-+    protected void readAdditionalSaveData(ValueInput input) {
-         super.readAdditionalSaveData(input);
-         this.setCanPickUpLoot(input.getBooleanOr("CanPickUpLoot", false));
-         this.persistenceRequired = input.getBooleanOr("PersistenceRequired", false);
-@@ -402,15 +479,20 @@
+     protected void readAdditionalSaveData(ValueInput input) {
+@@ -420,12 +497,17 @@
          if (this.homeRadius >= 0) {
              this.homePosition = input.read("home_pos", BlockPos.CODEC).orElse(BlockPos.ZERO);
          }
@@ -431,37 +348,8 @@
 +    }
  
      @Override
--    protected void dropFromLootTable(final ServerLevel level, final DamageSource source, final boolean playerKilled) {
-+    protected void dropFromLootTable(ServerLevel level, DamageSource source, boolean playerKilled) {
-         super.dropFromLootTable(level, source, playerKilled);
-         this.lootTable = Optional.empty();
-     }
-@@ -425,20 +507,20 @@
-         return this.lootTableSeed;
-     }
- 
--    public void setZza(final float zza) {
-+    public void setZza(float zza) {
-         this.zza = zza;
-     }
- 
--    public void setYya(final float yya) {
-+    public void setYya(float yya) {
-         this.yya = yya;
-     }
- 
--    public void setXxa(final float xxa) {
-+    public void setXxa(float xxa) {
-         this.xxa = xxa;
-     }
- 
-     @Override
--    public void setSpeed(final float speed) {
-+    public void setSpeed(float speed) {
-         super.setSpeed(speed);
-         this.setZza(speed);
-     }
-@@ -458,24 +540,20 @@
+     protected void dropFromLootTable(ServerLevel level, DamageSource source, boolean playerKilled) {
+@@ -476,24 +558,20 @@
          if (this.is(EntityTypeTags.BURN_IN_DAYLIGHT)) {
              this.burnUndead();
          }
@@ -492,7 +380,7 @@
          profiler.pop();
      }
  
-@@ -506,7 +584,6 @@
+@@ -524,7 +602,6 @@
                  return true;
              }
          }
@@ -500,22 +388,7 @@
          return false;
      }
  
-@@ -514,7 +591,7 @@
-         return ITEM_PICKUP_REACH;
-     }
- 
--    protected void pickUpItem(final ServerLevel level, final ItemEntity entity) {
-+    protected void pickUpItem(ServerLevel level, ItemEntity entity) {
-         ItemStack itemStack = entity.getItem();
-         ItemStack equippedWithStack = this.equipItemIfPossible(level, itemStack.copy());
-         if (!equippedWithStack.isEmpty()) {
-@@ -527,12 +604,11 @@
-         }
-     }
- 
--    public ItemStack equipItemIfPossible(final ServerLevel level, final ItemStack itemStack) {
-+    public ItemStack equipItemIfPossible(ServerLevel level, ItemStack itemStack) {
-         EquipmentSlot slot = this.getEquipmentSlotForItem(itemStack);
+@@ -550,7 +627,6 @@
          if (!this.isEquippableInSlot(itemStack, slot)) {
              return ItemStack.EMPTY;
          }
@@ -523,7 +396,7 @@
          ItemStack current = this.getItemBySlot(slot);
          boolean canReplace = this.canReplaceCurrentItem(itemStack, current, slot);
          if (slot.isArmor() && !canReplace) {
-@@ -540,13 +616,11 @@
+@@ -558,13 +634,11 @@
              current = this.getItemBySlot(slot);
              canReplace = current.isEmpty();
          }
@@ -537,32 +410,17 @@
              ItemStack toEquip = slot.limit(itemStack);
              this.setItemSlotAndDropWhenKilled(slot, toEquip);
              this.persistenceRequired = true;
-@@ -556,49 +630,44 @@
-         }
-     }
- 
--    protected void setItemSlotAndDropWhenKilled(final EquipmentSlot slot, final ItemStack itemStack) {
-+    protected void setItemSlotAndDropWhenKilled(EquipmentSlot slot, ItemStack itemStack) {
-         this.setItemSlot(slot, itemStack);
-         this.setGuaranteedDrop(slot);
-     }
- 
--    protected boolean canShearEquipment(final Player player) {
-+    protected boolean canShearEquipment(Player player) {
-         return !this.isVehicle();
-     }
- 
--    protected boolean attemptToShearEquipment(final Player player, final InteractionHand hand, final ItemStack heldItem) {
-+    protected boolean attemptToShearEquipment(Player player, InteractionHand hand, ItemStack heldItem) {
+@@ -587,16 +661,12 @@
          for (EquipmentSlot slot : EquipmentSlot.VALUES) {
              ItemStack itemStack = this.getItemBySlot(slot);
              Equippable equippable = itemStack.get(DataComponents.EQUIPPABLE);
 -            if (equippable != null
 -                && equippable.canBeSheared()
+-                && equippable.slot() == slot
 -                && (!EnchantmentHelper.has(itemStack, EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE) || player.isCreative())) {
-+            if (equippable != null && equippable.canBeSheared() && (!EnchantmentHelper.has(itemStack, EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE) || player.isCreative())) {
++            if (equippable != null && equippable.canBeSheared() && equippable.slot() == slot && (!EnchantmentHelper.has(itemStack, EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE) || player.isCreative())) {
                  this.shearItem(player, hand, heldItem, slot, itemStack);
-                 this.playSound(equippable.shearingSound().value());
+                 equippable.shearingSound().ifPresent(this::playSound);
                  return true;
              }
          }
@@ -570,48 +428,16 @@
          return false;
      }
  
--    protected void shearItem(
--        final Player player, final InteractionHand hand, final ItemStack heldItem, final EquipmentSlot slot, final ItemStack itemStackToShear
--    ) {
-+    protected void shearItem(Player player, InteractionHand hand, ItemStack heldItem, EquipmentSlot slot, ItemStack itemStackToShear) {
-         heldItem.hurtAndBreak(1, player, hand.asEquipmentSlot());
-         Vec3 equipmentSpawnOffset = this.getAttachments().getAverage(EntityAttachment.PASSENGER);
+@@ -606,7 +676,7 @@
          this.setItemSlot(slot, ItemStack.EMPTY);
          this.gameEvent(GameEvent.SHEAR, player);
-         if (this.level() instanceof ServerLevel serverLevel) {
-             this.spawnAtLocation(serverLevel, itemStackToShear, equipmentSpawnOffset);
+         if (this.level() instanceof ServerLevel serverLevel && this.spawnAtLocation(serverLevel, itemStackToShear, equipmentSpawnOffset) != null) {
 -            CriteriaTriggers.PLAYER_SHEARED_EQUIPMENT.trigger((ServerPlayer)player, itemStackToShear, this);
 +            CriteriaTriggers.PLAYER_SHEARED_EQUIPMENT.trigger((ServerPlayer) player, itemStackToShear, this);
          }
      }
  
--    public void setGuaranteedDrop(final EquipmentSlot slot) {
-+    public void setGuaranteedDrop(EquipmentSlot slot) {
-         this.dropChances = this.dropChances.withGuaranteedDrop(slot);
-     }
- 
--    protected boolean canReplaceCurrentItem(final ItemStack newItemStack, final ItemStack currentItemStack, final EquipmentSlot slot) {
-+    protected boolean canReplaceCurrentItem(ItemStack newItemStack, ItemStack currentItemStack, EquipmentSlot slot) {
-         if (currentItemStack.isEmpty()) {
-             return true;
-         } else if (slot.isArmor()) {
-@@ -608,7 +677,7 @@
-         }
-     }
- 
--    private boolean compareArmor(final ItemStack newItemStack, final ItemStack currentItemStack, final EquipmentSlot slot) {
-+    private boolean compareArmor(ItemStack newItemStack, ItemStack currentItemStack, EquipmentSlot slot) {
-         if (EnchantmentHelper.has(currentItemStack, EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE)) {
-             return false;
-         } else {
-@@ -624,56 +693,52 @@
-         }
-     }
- 
--    private boolean compareWeapons(final ItemStack newItemStack, final ItemStack currentItemStack, final EquipmentSlot slot) {
-+    private boolean compareWeapons(ItemStack newItemStack, ItemStack currentItemStack, EquipmentSlot slot) {
-         TagKey<Item> preferredWeaponType = this.getPreferredWeaponType();
-         if (preferredWeaponType != null) {
+@@ -646,12 +716,10 @@
              if (currentItemStack.is(preferredWeaponType) && !newItemStack.is(preferredWeaponType)) {
                  return false;
              }
@@ -624,19 +450,7 @@
          double newAttackDamage = this.getApproximateAttributeWith(newItemStack, Attributes.ATTACK_DAMAGE, slot);
          double oldAttackDamage = this.getApproximateAttributeWith(currentItemStack, Attributes.ATTACK_DAMAGE, slot);
          return newAttackDamage != oldAttackDamage ? newAttackDamage > oldAttackDamage : this.canReplaceEqualItem(newItemStack, currentItemStack);
-     }
- 
--    private double getApproximateAttributeWith(final ItemStack itemStack, final Holder<Attribute> attribute, final EquipmentSlot slot) {
-+    private double getApproximateAttributeWith(ItemStack itemStack, Holder<Attribute> attribute, EquipmentSlot slot) {
-         double baseValue = this.getAttributes().hasAttribute(attribute) ? this.getAttributeBaseValue(attribute) : 0.0;
-         ItemAttributeModifiers attributeModifiers = itemStack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
-         return attributeModifiers.compute(attribute, baseValue, slot);
-     }
- 
--    public boolean canReplaceEqualItem(final ItemStack newItemStack, final ItemStack currentItemStack) {
-+    public boolean canReplaceEqualItem(ItemStack newItemStack, ItemStack currentItemStack) {
-         Set<Entry<Holder<Enchantment>>> currentEnchantments = currentItemStack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY).entrySet();
-         Set<Entry<Holder<Enchantment>>> newEnchantments = newItemStack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY).entrySet();
+@@ -669,12 +737,9 @@
          if (newEnchantments.size() != currentEnchantments.size()) {
              return newEnchantments.size() > currentEnchantments.size();
          }
@@ -649,13 +463,8 @@
 +        return newDamageValue != currentDamageValue ? newDamageValue < currentDamageValue : newItemStack.has(DataComponents.CUSTOM_NAME) && !currentItemStack.has(DataComponents.CUSTOM_NAME);
      }
  
--    public boolean canHoldItem(final ItemStack itemStack) {
-+    public boolean canHoldItem(ItemStack itemStack) {
-         return true;
-     }
- 
--    public boolean wantsToPickUp(final ServerLevel level, final ItemStack itemStack) {
-+    public boolean wantsToPickUp(ServerLevel level, ItemStack itemStack) {
+     public boolean canHoldItem(ItemStack itemStack) {
+@@ -685,7 +750,8 @@
          return this.canHoldItem(itemStack);
      }
  
@@ -665,12 +474,7 @@
          return null;
      }
  
--    public boolean removeWhenFarAway(final double distSqr) {
-+    public boolean removeWhenFarAway(double distSqr) {
-         return true;
-     }
- 
-@@ -688,6 +753,16 @@
+@@ -704,6 +770,16 @@
          } else {
              boolean isPersistent = this.isPersistenceRequired() || this.requiresCustomPersistence();
              Entity player = this.level().getNearestPlayer(this, -1.0);
@@ -687,7 +491,7 @@
              if (player != null) {
                  double distSqr = player.distanceToSqr(this);
                  int instantDespawnDistance = this.getType().getCategory().getDespawnDistance();
-@@ -695,14 +770,9 @@
+@@ -711,14 +787,9 @@
                  if (!isPersistent && distSqr > despawnDistanceSqr && this.removeWhenFarAway(distSqr)) {
                      this.discard();
                  }
@@ -703,7 +507,7 @@
                      this.discard();
                  } else if (distSqr < noDespawnDistanceSqr) {
                      this.noActionTime = 0;
-@@ -734,12 +804,11 @@
+@@ -750,12 +821,11 @@
              this.goalSelector.tick();
              profiler.pop();
          }
@@ -717,25 +521,15 @@
          profiler.pop();
          profiler.push("controls");
          profiler.push("move");
-@@ -752,7 +821,7 @@
+@@ -764,7 +834,6 @@
+             profiler.popPush("look");
+             this.lookControl.tick();
+         }
+-
+         profiler.popPush("jump");
+         this.jumpControl.tick();
          profiler.pop();
-     }
- 
--    protected void customServerAiStep(final ServerLevel level) {
-+    protected void customServerAiStep(ServerLevel level) {
-     }
- 
-     public int getMaxHeadXRot() {
-@@ -776,7 +845,7 @@
-         return 10;
-     }
- 
--    public void lookAt(final Entity entity, final float yMax, final float xMax) {
-+    public void lookAt(Entity entity, float yMax, float xMax) {
-         double xd = entity.getX() - this.getX();
-         double zd = entity.getZ() - this.getZ();
-         double yd;
-@@ -785,39 +854,34 @@
+@@ -804,10 +873,9 @@
          } else {
              yd = (entity.getBoundingBox().minY + entity.getBoundingBox().maxY) / 2.0 - this.getEyeY();
          }
@@ -748,10 +542,7 @@
          this.setXRot(this.rotlerp(this.getXRot(), xRotD, xMax));
          this.setYRot(this.rotlerp(this.getYRot(), yRotD, yMax));
      }
- 
--    private float rotlerp(final float a, final float b, final float max) {
-+    private float rotlerp(float a, float b, float max) {
-         float diff = Mth.wrapDegrees(b - a);
+@@ -817,17 +885,13 @@
          if (diff > max) {
              diff = max;
          }
@@ -764,33 +555,13 @@
      }
  
 -    public static boolean checkMobSpawnRules(
--        final EntityType<? extends Mob> type, final LevelAccessor level, final EntitySpawnReason spawnReason, final BlockPos pos, final RandomSource random
+-        EntityType<? extends Mob> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random
 -    ) {
 +    public static boolean checkMobSpawnRules(EntityType<? extends Mob> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
          BlockPos below = pos.below();
          return EntitySpawnReason.isSpawner(spawnReason) || level.getBlockState(below).isValidSpawn(level, below, type);
      }
- 
--    public boolean checkSpawnRules(final LevelAccessor level, final EntitySpawnReason spawnReason) {
-+    public boolean checkSpawnRules(LevelAccessor level, EntitySpawnReason spawnReason) {
-         return true;
-     }
- 
--    public boolean checkSpawnObstruction(final LevelReader level) {
-+    public boolean checkSpawnObstruction(LevelReader level) {
-         return !level.containsAnyLiquid(this.getBoundingBox()) && level.isUnobstructed(this);
-     }
- 
-@@ -825,7 +889,7 @@
-         return 4;
-     }
- 
--    public boolean isMaxGroupSizeReached(final int groupSize) {
-+    public boolean isMaxGroupSizeReached(int groupSize) {
-         return false;
-     }
- 
-@@ -834,13 +898,11 @@
+@@ -853,13 +917,11 @@
          if (this.getTarget() == null) {
              return this.getComfortableFallDistance(0.0F);
          }
@@ -805,50 +576,23 @@
          return this.getComfortableFallDistance(sacrifice);
      }
  
-@@ -856,19 +918,20 @@
-         return this.hasValidEquippableItemForSlot(EquipmentSlot.BODY);
-     }
+@@ -881,6 +943,7 @@
  
--    private boolean hasValidEquippableItemForSlot(final EquipmentSlot slot) {
-+    private boolean hasValidEquippableItemForSlot(EquipmentSlot slot) {
-         return this.hasItemInSlot(slot) && this.isEquippableInSlot(this.getItemBySlot(slot), slot);
-     }
- 
--    public Container createEquipmentSlotContainer(final EquipmentSlot slot) {
-+    public Container createEquipmentSlotContainer(EquipmentSlot slot) {
+     public Container createEquipmentSlotContainer(EquipmentSlot slot) {
          return new ContainerSingleItem() {
 +
              @Override
              public ItemStack getTheItem() {
                  return Mob.this.getItemBySlot(slot);
-             }
- 
-             @Override
--            public void setTheItem(final ItemStack itemStack) {
-+            public void setTheItem(ItemStack itemStack) {
-                 Mob.this.setItemSlot(slot, itemStack);
-                 if (!itemStack.isEmpty()) {
-                     Mob.this.setGuaranteedDrop(slot);
-@@ -881,16 +944,15 @@
-             }
- 
-             @Override
--            public boolean stillValid(final Player player) {
-+            public boolean stillValid(Player player) {
-                 return player.getVehicle() == Mob.this || player.isWithinEntityInteractionRange(Mob.this, 4.0);
-             }
-         };
-     }
- 
+@@ -909,7 +972,6 @@
      @Override
--    protected void dropCustomDeathLoot(final ServerLevel level, final DamageSource source, final boolean killedByPlayer) {
-+    protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean killedByPlayer) {
+     protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean killedByPlayer) {
          super.dropCustomDeathLoot(level, source, killedByPlayer);
 -
          for (EquipmentSlot slot : EquipmentSlot.VALUES) {
              ItemStack itemStack = this.getItemBySlot(slot);
              float dropChance = this.dropChances.byEquipment(slot);
-@@ -899,17 +961,10 @@
+@@ -918,17 +980,10 @@
                  if (source.getEntity() instanceof LivingEntity livingSource && this.level() instanceof ServerLevel serverLevel) {
                      dropChance = EnchantmentHelper.processEquipmentDropChance(serverLevel, livingSource, source, dropChance);
                  }
@@ -868,23 +612,15 @@
                      this.spawnAtLocation(level, itemStack);
                      this.setItemSlot(slot, ItemStack.EMPTY);
                  }
-@@ -921,13 +976,12 @@
-         return this.dropChances;
-     }
+@@ -946,7 +1001,6 @@
  
--    public void dropPreservedEquipment(final ServerLevel level) {
-+    public void dropPreservedEquipment(ServerLevel level) {
-         this.dropPreservedEquipment(level, stack -> true);
-     }
- 
--    public Set<EquipmentSlot> dropPreservedEquipment(final ServerLevel level, final Predicate<ItemStack> shouldDrop) {
-+    public Set<EquipmentSlot> dropPreservedEquipment(ServerLevel level, Predicate<ItemStack> shouldDrop) {
+     public Set<EquipmentSlot> dropPreservedEquipment(ServerLevel level, Predicate<ItemStack> shouldDrop) {
          Set<EquipmentSlot> slotsPreventedFromDropping = new HashSet<>();
 -
          for (EquipmentSlot slot : EquipmentSlot.VALUES) {
              ItemStack itemStack = this.getItemBySlot(slot);
              if (!itemStack.isEmpty()) {
-@@ -939,46 +993,38 @@
+@@ -958,15 +1012,11 @@
                  }
              }
          }
@@ -892,29 +628,17 @@
          return slotsPreventedFromDropping;
      }
  
--    private LootParams createEquipmentParams(final ServerLevel serverLevel) {
+     private LootParams createEquipmentParams(ServerLevel serverLevel) {
 -        return new LootParams.Builder(serverLevel)
 -            .withParameter(LootContextParams.ORIGIN, this.position())
 -            .withParameter(LootContextParams.THIS_ENTITY, this)
 -            .create(LootContextParamSets.EQUIPMENT);
-+    private LootParams createEquipmentParams(ServerLevel serverLevel) {
 +        return new net.minecraft.world.level.storage.loot.LootParams.Builder(serverLevel).withParameter(LootContextParams.ORIGIN, this.position()).withParameter(LootContextParams.THIS_ENTITY, this).create(LootContextParamSets.EQUIPMENT);
      }
  
--    public void equip(final EquipmentTable equipment) {
-+    public void equip(EquipmentTable equipment) {
-         this.equip(equipment.lootTable(), equipment.slotDropChances());
-     }
- 
--    public void equip(final ResourceKey<LootTable> lootTable, final Map<EquipmentSlot, Float> dropChances) {
-+    public void equip(ResourceKey<LootTable> lootTable, Map<EquipmentSlot, Float> dropChances) {
-         if (this.level() instanceof ServerLevel serverLevel) {
-             this.equip(lootTable, this.createEquipmentParams(serverLevel), dropChances);
-         }
-     }
- 
--    protected void populateDefaultEquipmentSlots(final RandomSource random, final DifficultyInstance difficulty) {
-+    protected void populateDefaultEquipmentSlots(RandomSource random, DifficultyInstance difficulty) {
+     public void equip(EquipmentTable equipment) {
+@@ -982,22 +1032,18 @@
+     protected void populateDefaultEquipmentSlots(RandomSource random, DifficultyInstance difficulty) {
          if (random.nextFloat() < 0.15F * difficulty.getSpecialMultiplier()) {
              int armorType = random.nextInt(3);
 -
@@ -936,11 +660,11 @@
                  first = false;
                  if (itemStack.isEmpty()) {
                      Item equip = getEquipmentForSlot(slot, armorType);
-@@ -990,8 +1036,9 @@
+@@ -1009,8 +1055,9 @@
          }
      }
  
--    public static @Nullable Item getEquipmentForSlot(final EquipmentSlot slot, final int type) {
+-    public static @Nullable Item getEquipmentForSlot(EquipmentSlot slot, int type) {
 -        switch (slot) {
 +    @Nullable
 +    public static Item getEquipmentForSlot(EquipmentSlot slot, int type) {
@@ -948,12 +672,9 @@
              case HEAD:
                  if (type == 0) {
                      return Items.LEATHER_HELMET;
-@@ -1053,29 +1100,24 @@
-         }
-     }
+@@ -1074,9 +1121,8 @@
  
--    protected void populateDefaultEquipmentEnchantments(final ServerLevelAccessor level, final RandomSource random, final DifficultyInstance localDifficulty) {
-+    protected void populateDefaultEquipmentEnchantments(ServerLevelAccessor level, RandomSource random, DifficultyInstance localDifficulty) {
+     protected void populateDefaultEquipmentEnchantments(ServerLevelAccessor level, RandomSource random, DifficultyInstance localDifficulty) {
          this.enchantSpawnedWeapon(level, random, localDifficulty);
 -
          for (EquipmentSlot slot : EquipmentSlot.VALUES) {
@@ -962,33 +683,12 @@
                  this.enchantSpawnedArmor(level, random, slot, localDifficulty);
              }
          }
-     }
- 
--    protected void enchantSpawnedWeapon(final ServerLevelAccessor level, final RandomSource random, final DifficultyInstance difficulty) {
-+    protected void enchantSpawnedWeapon(ServerLevelAccessor level, RandomSource random, DifficultyInstance difficulty) {
-         this.enchantSpawnedEquipment(level, EquipmentSlot.MAINHAND, random, 0.25F, difficulty);
-     }
- 
--    protected void enchantSpawnedArmor(
--        final ServerLevelAccessor level, final RandomSource random, final EquipmentSlot slot, final DifficultyInstance difficulty
--    ) {
-+    protected void enchantSpawnedArmor(ServerLevelAccessor level, RandomSource random, EquipmentSlot slot, DifficultyInstance difficulty) {
-         this.enchantSpawnedEquipment(level, slot, random, 0.5F, difficulty);
-     }
- 
--    private void enchantSpawnedEquipment(
--        final ServerLevelAccessor level, final EquipmentSlot slot, final RandomSource random, final float chance, final DifficultyInstance difficulty
--    ) {
-+    private void enchantSpawnedEquipment(ServerLevelAccessor level, EquipmentSlot slot, RandomSource random, float chance, DifficultyInstance difficulty) {
-         ItemStack itemStack = this.getItemBySlot(slot);
-         if (!itemStack.isEmpty() && random.nextFloat() < chance * difficulty.getSpecialMultiplier()) {
-             EnchantmentHelper.enchantItemFromProvider(itemStack, level.registryAccess(), VanillaEnchantmentProviders.MOB_SPAWN_EQUIPMENT, difficulty, random);
-@@ -1083,18 +1125,15 @@
+@@ -1098,18 +1144,15 @@
          }
      }
  
 -    public @Nullable SpawnGroupData finalizeSpawn(
--        final ServerLevelAccessor level, final DifficultyInstance difficulty, final EntitySpawnReason spawnReason, final @Nullable SpawnGroupData groupData
+-        ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData groupData
 -    ) {
 +    @Nullable
 +    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData groupData) {
@@ -1006,49 +706,7 @@
          return groupData;
      }
  
-@@ -1103,7 +1142,7 @@
-     }
- 
-     @Override
--    public void setDropChance(final EquipmentSlot slot, final float percent) {
-+    public void setDropChance(EquipmentSlot slot, float percent) {
-         this.dropChances = this.dropChances.withEquipmentChance(slot, percent);
-     }
- 
-@@ -1112,12 +1151,12 @@
-         return this.canPickUpLoot;
-     }
- 
--    public void setCanPickUpLoot(final boolean canPickUpLoot) {
-+    public void setCanPickUpLoot(boolean canPickUpLoot) {
-         this.canPickUpLoot = canPickUpLoot;
-     }
- 
-     @Override
--    protected boolean canDispenserEquipIntoSlot(final EquipmentSlot slot) {
-+    protected boolean canDispenserEquipIntoSlot(EquipmentSlot slot) {
-         return this.canPickUpLoot();
-     }
- 
-@@ -1126,7 +1165,7 @@
-     }
- 
-     @Override
--    public InteractionResult interact(final Player player, final InteractionHand hand, final Vec3 location) {
-+    public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
-         if (!this.isAlive()) {
-             return InteractionResult.PASS;
-         } else {
-@@ -1151,7 +1190,7 @@
-         }
-     }
- 
--    private InteractionResult checkAndHandleImportantInteractions(final Player player, final InteractionHand hand) {
-+    private InteractionResult checkAndHandleImportantInteractions(Player player, InteractionHand hand) {
-         ItemStack itemStack = player.getItemInHand(hand);
-         if (itemStack.is(Items.NAME_TAG)) {
-             InteractionResult nameTagInteractionResult = itemStack.interactLivingEntity(player, this, hand);
-@@ -1159,39 +1198,33 @@
+@@ -1174,18 +1217,14 @@
                  return nameTagInteractionResult;
              }
          }
@@ -1068,21 +726,7 @@
              return InteractionResult.SUCCESS_SERVER;
          } else {
              return InteractionResult.PASS;
-         }
-     }
- 
--    protected void onOffspringSpawnedFromEgg(final Player spawner, final Mob offspring) {
-+    protected void onOffspringSpawnedFromEgg(Player spawner, Mob offspring) {
-     }
- 
--    protected InteractionResult mobInteract(final Player player, final InteractionHand hand) {
-+    protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-         return InteractionResult.PASS;
-     }
- 
--    protected void usePlayerItem(final Player player, final InteractionHand hand, final ItemStack itemStack) {
-+    protected void usePlayerItem(Player player, InteractionHand hand, ItemStack itemStack) {
-         int beforeUseCount = itemStack.getCount();
+@@ -1204,9 +1243,7 @@
          UseRemainder useRemainder = itemStack.get(DataComponents.USE_REMAINDER);
          itemStack.consume(1, player);
          if (useRemainder != null) {
@@ -1093,34 +737,12 @@
              player.setItemInHand(hand, newHandStack);
          }
      }
-@@ -1200,15 +1233,15 @@
-         return this.isWithinHome(this.blockPosition());
-     }
- 
--    public boolean isWithinHome(final BlockPos pos) {
-+    public boolean isWithinHome(BlockPos pos) {
-         return this.homeRadius == -1 ? true : this.homePosition.distSqr(pos) < this.homeRadius * this.homeRadius;
-     }
- 
--    public boolean isWithinHome(final Vec3 pos) {
-+    public boolean isWithinHome(Vec3 pos) {
-         return this.homeRadius == -1 ? true : this.homePosition.distToCenterSqr(pos) < this.homeRadius * this.homeRadius;
-     }
- 
--    public void setHomeTo(final BlockPos newCenter, final int radius) {
-+    public void setHomeTo(BlockPos newCenter, int radius) {
-         this.homePosition = newCenter;
-         this.homeRadius = radius;
-     }
-@@ -1229,42 +1262,34 @@
+@@ -1244,37 +1281,34 @@
          return this.homeRadius != -1;
      }
  
 -    public <T extends Mob> @Nullable T convertTo(
--        final EntityType<T> entityType,
--        final ConversionParams params,
--        final EntitySpawnReason spawnReason,
--        final ConversionParams.AfterConversion<T> afterConversion
+-        EntityType<T> entityType, ConversionParams params, EntitySpawnReason spawnReason, ConversionParams.AfterConversion<T> afterConversion
 -    ) {
 +    @Nullable
 +    public <T extends Mob> T convertTo(EntityType<T> entityType, ConversionParams params, EntitySpawnReason spawnReason, AfterConversion<T> afterConversion) {
@@ -1147,9 +769,7 @@
          return newMob;
      }
  
--    public <T extends Mob> @Nullable T convertTo(
--        final EntityType<T> entityType, final ConversionParams params, final ConversionParams.AfterConversion<T> afterConversion
--    ) {
+-    public <T extends Mob> @Nullable T convertTo(EntityType<T> entityType, ConversionParams params, ConversionParams.AfterConversion<T> afterConversion) {
 +    @Nullable
 +    public <T extends Mob> T convertTo(EntityType<T> entityType, ConversionParams params, AfterConversion<T> afterConversion) {
          return this.convertTo(entityType, params, EntitySpawnReason.CONVERSION, afterConversion);
@@ -1162,16 +782,16 @@
          return this.leashData;
      }
  
-@@ -1275,7 +1300,7 @@
+@@ -1285,7 +1319,7 @@
      }
  
      @Override
--    public void setLeashData(final Leashable.@Nullable LeashData leashData) {
+-    public void setLeashData(Leashable.@Nullable LeashData leashData) {
 +    public void setLeashData(@Nullable LeashData leashData) {
          this.leashData = leashData;
      }
  
-@@ -1289,7 +1314,7 @@
+@@ -1299,7 +1333,7 @@
      @Override
      public void leashTooFarBehaviour() {
          Leashable.super.leashTooFarBehaviour();
@@ -1180,13 +800,7 @@
      }
  
      @Override
-@@ -1298,12 +1323,11 @@
-     }
- 
-     @Override
--    public boolean startRiding(final Entity entity, final boolean force, final boolean sendEventAndTriggers) {
-+    public boolean startRiding(Entity entity, boolean force, boolean sendEventAndTriggers) {
-         boolean result = super.startRiding(entity, force, sendEventAndTriggers);
+@@ -1313,7 +1347,6 @@
          if (result && this.isLeashed()) {
              this.dropLeash();
          }
@@ -1194,51 +808,28 @@
          return result;
      }
  
-@@ -1312,19 +1336,19 @@
-         return super.isEffectiveAi() && !this.isNoAi();
-     }
+@@ -1324,17 +1357,17 @@
  
--    public void setNoAi(final boolean flag) {
-+    public void setNoAi(boolean flag) {
+     public void setNoAi(boolean flag) {
          byte val = this.entityData.get(DATA_MOB_FLAGS_ID);
 -        this.entityData.set(DATA_MOB_FLAGS_ID, flag ? (byte)(val | 1) : (byte)(val & -2));
 +        this.entityData.set(DATA_MOB_FLAGS_ID, flag ? (byte) (val | 1) : (byte) (val & -2));
      }
  
--    public void setLeftHanded(final boolean flag) {
-+    public void setLeftHanded(boolean flag) {
+     public void setLeftHanded(boolean flag) {
          byte val = this.entityData.get(DATA_MOB_FLAGS_ID);
 -        this.entityData.set(DATA_MOB_FLAGS_ID, flag ? (byte)(val | 2) : (byte)(val & -3));
 +        this.entityData.set(DATA_MOB_FLAGS_ID, flag ? (byte) (val | 2) : (byte) (val & -3));
      }
  
--    public void setAggressive(final boolean flag) {
-+    public void setAggressive(boolean flag) {
+     public void setAggressive(boolean flag) {
          byte val = this.entityData.get(DATA_MOB_FLAGS_ID);
 -        this.entityData.set(DATA_MOB_FLAGS_ID, flag ? (byte)(val | 4) : (byte)(val & -5));
 +        this.entityData.set(DATA_MOB_FLAGS_ID, flag ? (byte) (val | 4) : (byte) (val & -5));
      }
  
      public boolean isNoAi() {
-@@ -1339,7 +1363,7 @@
-         return (this.entityData.get(DATA_MOB_FLAGS_ID) & 4) != 0;
-     }
- 
--    public void setBaby(final boolean baby) {
-+    public void setBaby(boolean baby) {
-     }
- 
-     @Override
-@@ -1347,7 +1371,7 @@
-         return this.isLeftHanded() ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
-     }
- 
--    public boolean isWithinMeleeAttackRange(final LivingEntity target) {
-+    public boolean isWithinMeleeAttackRange(LivingEntity target) {
-         AttackRange attackRange = this.getActiveItem().get(DataComponents.ATTACK_RANGE);
-         double maxRange;
-         double minRange;
-@@ -1358,35 +1382,26 @@
+@@ -1368,7 +1401,6 @@
              maxRange = attackRange.effectiveMaxRange(this);
              minRange = attackRange.effectiveMinRange(this);
          }
@@ -1246,11 +837,7 @@
          AABB hitbox = target.getHitbox();
          return this.getAttackBoundingBox(maxRange).intersects(hitbox) && (minRange <= 0.0 || !this.getAttackBoundingBox(minRange).intersects(hitbox));
      }
- 
--    protected AABB getAttackBoundingBox(final double horizontalExpansion) {
-+    protected AABB getAttackBoundingBox(double horizontalExpansion) {
-         Entity vehicle = this.getVehicle();
-         AABB aabb;
+@@ -1379,24 +1411,16 @@
          if (vehicle != null) {
              AABB mountAabb = vehicle.getBoundingBox();
              AABB ownAabb = this.getBoundingBox();
@@ -1271,14 +858,13 @@
      }
  
      @Override
--    public boolean doHurtTarget(final ServerLevel level, final Entity target) {
+     public boolean doHurtTarget(ServerLevel level, Entity target) {
 -        float dmg = (float)this.getAttributeValue(Attributes.ATTACK_DAMAGE);
-+    public boolean doHurtTarget(ServerLevel level, Entity target) {
 +        float dmg = (float) this.getAttributeValue(Attributes.ATTACK_DAMAGE);
          ItemStack weaponItem = this.getWeaponItem();
          DamageSource damageSource = weaponItem.getDamageSource(this);
          dmg = EnchantmentHelper.modifyDamage(level, weaponItem, target, damageSource, dmg);
-@@ -1398,25 +1413,47 @@
+@@ -1408,12 +1432,10 @@
              if (target instanceof LivingEntity livingTarget) {
                  weaponItem.hurtEnemy(livingTarget, this);
              }
@@ -1291,22 +877,18 @@
          this.postPiercingAttack();
          return wasHurt;
      }
- 
-     @Override
--    protected void jumpInLiquid(final TagKey<Fluid> type) {
-+    protected void jumpInLiquid(TagKey<Fluid> type) {
-+        this.jumpInLiquidInternal(() -> super.jumpInLiquid(type));
-+    }
-+
-+    private void jumpInLiquidInternal(Runnable onSuper) {
-         if (this.getNavigation().canFloat()) {
--            super.jumpInLiquid(type);
-+            onSuper.run();
-         } else {
-             this.setDeltaMovement(this.getDeltaMovement().add(0.0, 0.3, 0.0));
+@@ -1427,6 +1449,34 @@
          }
      }
  
++    private void jumpInLiquidInternal(Runnable onSuper) {
++        if (this.getNavigation().canFloat()) {
++            onSuper.run();
++        } else {
++            this.setDeltaMovement(this.getDeltaMovement().add(0.0, 0.3, 0.0));
++        }
++    }
++
 +    @Override
 +    public void jumpInFluid(FluidType type) {
 +        this.jumpInLiquidInternal(() -> IForgeLivingEntity.super.jumpInFluid(type));
@@ -1330,15 +912,7 @@
      @VisibleForTesting
      public void removeFreeWill() {
          this.removeAllGoals(goal -> true);
-@@ -1429,14 +1466,13 @@
-         return this.goalSelector;
-     }
- 
--    public void removeAllGoals(final Predicate<Goal> predicate) {
-+    public void removeAllGoals(Predicate<Goal> predicate) {
-         this.goalSelector.removeAllGoals(predicate);
-     }
- 
+@@ -1446,7 +1496,6 @@
      @Override
      protected void removeAfterChangingDimensions() {
          super.removeAfterChangingDimensions();
@@ -1346,7 +920,7 @@
          for (EquipmentSlot slot : EquipmentSlot.VALUES) {
              ItemStack itemStack = this.getItemBySlot(slot);
              if (!itemStack.isEmpty()) {
-@@ -1446,12 +1482,13 @@
+@@ -1456,7 +1505,8 @@
      }
  
      @Override
@@ -1356,25 +930,27 @@
          return SpawnEggItem.byId(this.getType()).map(ItemStack::new).orElse(null);
      }
  
-     @Override
--    protected void onAttributeUpdated(final Holder<Attribute> attribute) {
-+    protected void onAttributeUpdated(Holder<Attribute> attribute) {
-         super.onAttributeUpdated(attribute);
-         if (attribute.is(Attributes.FOLLOW_RANGE) || attribute.is(Attributes.TEMPT_RANGE)) {
-             this.getNavigation().updatePathfinderMaxVisitedNodes();
-@@ -1459,22 +1496,17 @@
+@@ -1469,27 +1519,17 @@
      }
  
      @Override
--    public void registerDebugValues(final ServerLevel level, final DebugValueSource.Registration registration) {
+-    public void registerDebugValues(ServerLevel level, DebugValueSource.Registration registration) {
+-        registration.register(
+-            DebugSubscriptions.ENTITY_PATHS,
+-            () -> {
 +    public void registerDebugValues(ServerLevel level, Registration registration) {
-         registration.register(DebugSubscriptions.ENTITY_PATHS, () -> {
-             Path path = this.getNavigation().getPath();
-             return path != null && path.debugData() != null ? new DebugPathInfo(path.copy(), this.getNavigation().getMaxDistanceToWaypoint()) : null;
-         });
++        registration.register(DebugSubscriptions.ENTITY_PATHS, () -> {
+                 Path path = this.getNavigation().getPath();
+-                return path != null && path.debugData() != null
+-                    ? new DebugPathInfo(path.copy(), this.getNavigation().getMaxDistanceToWaypoint(), this.getNavigation().getStuckCountdown())
+-                    : null;
+-            }
+-        );
 -        registration.register(
 -            DebugSubscriptions.GOAL_SELECTORS,
 -            () -> {
++            return path != null && path.debugData() != null ? new DebugPathInfo(path.copy(), this.getNavigation().getMaxDistanceToWaypoint(), this.getNavigation().getStuckCountdown()) : null;
++        });
 +        registration.register(DebugSubscriptions.GOAL_SELECTORS, () -> {
                  Set<WrappedGoal> availableGoals = this.goalSelector.getAvailableGoals();
 -                List<DebugGoalInfo.DebugGoal> goalInfo = new ArrayList<>(availableGoals.size());
@@ -1390,11 +966,10 @@
          if (!this.brain.isBrainDead()) {
              registration.register(DebugSubscriptions.BRAINS, () -> DebugBrainDump.takeBrainDump(level, this));
          }
-@@ -1484,12 +1516,56 @@
+@@ -1499,6 +1539,50 @@
          return 1.0F;
      }
  
--    public void swingForAttack(final InteractionHand hand) {
 +    private boolean canSkipUpdate() {
 +        if (this.isBaby()) {
 +            return false;
@@ -1439,15 +1014,11 @@
 +        }
 +    }
 +
-+    public void swingForAttack(InteractionHand hand) {
+     public void swingForAttack(InteractionHand hand) {
          SwingAnimation swingAnimation = this.getItemInHand(hand).getAttackAnimation();
          this.swing(hand, swingAnimation, false);
-     }
- 
--    public void swing(final InteractionHand hand, final SwingAnimation animation) {
-+    public void swing(InteractionHand hand, SwingAnimation animation) {
+@@ -1508,3 +1592,4 @@
          this.swing(hand, animation, false);
      }
--}
-\ No newline at end of file
-+}
+ }
++

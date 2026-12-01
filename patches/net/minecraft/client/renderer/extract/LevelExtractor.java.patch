@@ -1,45 +1,30 @@
 --- a/net/minecraft/client/renderer/extract/LevelExtractor.java
 +++ b/net/minecraft/client/renderer/extract/LevelExtractor.java
-@@ -1,8 +1,10 @@
- package net.minecraft.client.renderer.extract;
- 
- import com.mojang.blaze3d.vertex.PoseStack;
--import it.unimi.dsi.fastutil.longs.LongCollection;
- import it.unimi.dsi.fastutil.longs.Long2ObjectMap.Entry;
-+import it.unimi.dsi.fastutil.longs.LongCollection;
-+import it.unimi.dsi.fastutil.longs.LongIterator;
-+import it.unimi.dsi.fastutil.longs.LongSet;
- import java.util.ArrayDeque;
- import java.util.Deque;
- import java.util.Iterator;
-@@ -46,6 +48,7 @@
- import net.minecraft.client.server.IntegratedServer;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.SectionPos;
-+import net.minecraft.gizmos.Gizmos.TemporaryCollection;
- import net.minecraft.gizmos.Gizmos;
- import net.minecraft.gizmos.SimpleGizmoCollector;
- import net.minecraft.server.level.BlockDestructionProgress;
-@@ -65,90 +68,130 @@
+@@ -68,13 +68,11 @@
  import net.minecraft.world.entity.LivingEntity;
  import net.minecraft.world.item.ItemDisplayContext;
  import net.minecraft.world.level.ChunkPos;
 -import net.minecraft.world.level.block.Block;
-+import net.minecraft.world.level.block.Block.UpdateFlags;
  import net.minecraft.world.level.block.RenderShape;
  import net.minecraft.world.level.block.entity.BlockEntity;
  import net.minecraft.world.level.block.state.BlockState;
-+import net.minecraft.world.level.entity.EntitySectionStorage;
  import net.minecraft.world.phys.AABB;
  import net.minecraft.world.phys.BlockHitResult;
 -import net.minecraft.world.phys.HitResult;
-+import net.minecraft.world.phys.HitResult.Type;
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.phys.shapes.CollisionContext;
-+import net.minecraft.world.phys.shapes.Shapes;
  import net.minecraft.world.phys.shapes.VoxelShape;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -83,27 +81,67 @@
+ import org.apache.commons.lang3.mutable.MutableObject;
+ import org.joml.Vector4fc;
+ import org.jspecify.annotations.Nullable;
++import it.unimi.dsi.fastutil.longs.LongIterator;
++import it.unimi.dsi.fastutil.longs.LongSet;
++import net.minecraft.gizmos.Gizmos.TemporaryCollection;
++import net.minecraft.world.level.block.Block.UpdateFlags;
++import net.minecraft.world.level.entity.EntitySectionStorage;
++import net.minecraft.world.phys.HitResult.Type;
++import net.minecraft.world.phys.shapes.Shapes;
 +import net.minecraftforge.client.event.RenderHighlightEvent;
 +import net.optifine.BlockPosM;
 +import net.optifine.Config;
@@ -48,8 +33,6 @@
 +import net.optifine.shaders.FrustumDummy;
 +import net.optifine.shaders.Shaders;
 +import net.optifine.shaders.ShadersRender;
- import org.joml.Vector4fc;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
  public class LevelExtractor implements ResourceManagerReloadListener {
@@ -78,9 +61,9 @@
 +
      private final SimpleGizmoCollector mainThreadGizmos = new SimpleGizmoCollector();
 +
-     private double prevCamRotX = Double.MIN_VALUE;
+     private double prevCamRotX = Double.NaN;
 +
-     private double prevCamRotY = Double.MIN_VALUE;
+     private double prevCamRotY = Double.NaN;
 +
      private int lastViewDistance = -1;
 +
@@ -92,21 +75,19 @@
 +
      private boolean shouldResetSkyRenderer;
  
--    public LevelExtractor(final Minecraft minecraft, final LevelRenderState levelRenderState, final LevelRenderer levelRenderer) {
 +    public int renderDistance = 0;
 +
 +    public int renderDistanceSq = 0;
 +
 +    public int renderDistanceXZSq = 0;
 +
-+    public LevelExtractor(Minecraft minecraft, LevelRenderState levelRenderState, LevelRenderer levelRenderer) {
+     public LevelExtractor(Minecraft minecraft, LevelRenderState levelRenderState, LevelRenderer levelRenderer) {
          this.minecraft = minecraft;
          this.levelRenderer = levelRenderer;
-         this.levelRenderState = levelRenderState;
+@@ -111,48 +149,53 @@
      }
  
--    public void extract(final DeltaTracker deltaTracker, final Camera camera, final float worldPartialTicks) {
-+    public void extract(DeltaTracker deltaTracker, Camera camera, float worldPartialTicks) {
+     public void extract(DeltaTracker deltaTracker, Camera camera, float worldPartialTicks) {
 +        if (net.optifine.Config.isDynamicLights())
 +            net.optifine.DynamicLights.update(this.levelRenderer);
          this.levelRenderState.worldPartialTicks = worldPartialTicks;
@@ -162,7 +143,7 @@
          if (this.sectionUpdateTracker != null && this.level != null) {
              ClientChunkCache chunkCache = this.level.getChunkSource();
              this.levelRenderState.chunkLoadingRenderState.addedEmptySections = chunkCache.addedEmptySections();
-@@ -164,27 +207,16 @@
+@@ -168,27 +211,16 @@
              });
              profiler.popPush("sectionUpdates");
              RenderRegionCache cache = new RenderRegionCache();
@@ -194,7 +175,7 @@
          profiler.popPush("entities");
          this.extractVisibleEntities(camera, cullFrustum, deltaTracker, this.levelRenderState);
          profiler.popPush("blockEntities");
-@@ -202,17 +234,8 @@
+@@ -206,17 +238,8 @@
              profiler.popPush("sky");
              skyRenderer.extractRenderState(this.level, worldPartialTicks, camera, this.levelRenderState.skyRenderState);
          }
@@ -213,7 +194,7 @@
          profiler.popPush("particles");
          this.minecraft.particleEngine.extract(this.levelRenderState.particlesRenderState, new Frustum(cullFrustum).offset(-3.0F), camera, worldPartialTicks);
          profiler.popPush("cloud");
-@@ -221,7 +244,6 @@
+@@ -225,7 +248,6 @@
          if (ARGB.alpha(this.levelRenderState.cloudColor) > 0) {
              this.levelRenderState.cloudHeight = camera.attributeProbe().getValue(EnvironmentAttributes.CLOUD_HEIGHT, worldPartialTicks);
          }
@@ -221,7 +202,7 @@
          profiler.popPush("debug");
          this.debugRenderer.emitGizmos(cullFrustum, cameraPos.x, cameraPos.y, cameraPos.z, deltaTracker.getGameTimeDeltaPartialTick(false));
          this.gameTestBlockHighlightRenderer.emitGizmos();
-@@ -232,16 +254,14 @@
+@@ -236,16 +258,14 @@
          if (connection != null) {
              this.levelRenderState.playerCompiledSectionCallback = connection.getPlayerCompiledSectionCallback();
          }
@@ -239,7 +220,7 @@
          TransientBlock transientBlock;
          while ((transientBlock = this.transientBlockQueue.poll()) != null) {
              TransientBlockRenderState state = new TransientBlockRenderState();
-@@ -252,54 +272,41 @@
+@@ -256,46 +276,41 @@
              state.movingBlockRenderState.cardinalLighting = this.level.cardinalLighting();
              state.movingBlockRenderState.lightEngine = this.level.getLightEngine();
              state.createTimeNs = transientBlock.createTimeNs();
@@ -249,7 +230,7 @@
          }
      }
  
--    private void extractVisibleEntities(final Camera camera, final Frustum frustum, final DeltaTracker deltaTracker, final LevelRenderState output) {
+-    private void extractVisibleEntities(Camera camera, Frustum frustum, DeltaTracker deltaTracker, LevelRenderState output) {
 +    public void extractVisibleEntities(Camera camera, Frustum frustum, DeltaTracker deltaTracker, LevelRenderState output) {
          Vec3 cameraPos = camera.position();
          double camX = cameraPos.x();
@@ -257,9 +238,9 @@
          double camZ = cameraPos.z();
          TickRateManager tickRateManager = this.minecraft.level.tickRateManager();
 -        Entity.setViewScale(
--            Mth.clamp(this.minecraft.options.getEffectiveRenderDistance() / 8.0, 1.0, 2.5) * this.minecraft.options.entityDistanceScaling().get()
+-            Math.clamp(this.minecraft.options.getEffectiveRenderDistance() / 8.0, 1.0, 2.5) * this.minecraft.options.entityDistanceScaling().get()
 -        );
-+        Entity.setViewScale(Mth.clamp(this.minecraft.options.getEffectiveRenderDistance() / 8.0, 1.0, 2.5) * this.minecraft.options.entityDistanceScaling().get());
++        Entity.setViewScale(Math.clamp(this.minecraft.options.getEffectiveRenderDistance() / 8.0, 1.0, 2.5) * this.minecraft.options.entityDistanceScaling().get());
          long chunkFadeDuration = Util.toMillis(this.minecraft.options.chunkSectionFadeInTime().get());
 -
 +        int minWorldY = this.level.getMinY();
@@ -285,16 +266,7 @@
          output.lastEntityRenderStateCount = output.entityRenderStates.size();
      }
  
--    public boolean isEntityVisible(
--        final Entity entity,
--        final Frustum frustum,
--        final double camX,
--        final double camY,
--        final double camZ,
--        final float partialTicks,
--        final long chunkFadeDuration
--    ) {
-+    public boolean isEntityVisible(Entity entity, Frustum frustum, double camX, double camY, double camZ, float partialTicks, long chunkFadeDuration) {
+     public boolean isEntityVisible(Entity entity, Frustum frustum, double camX, double camY, double camZ, float partialTicks, long chunkFadeDuration) {
          if (this.level == null) {
              return false;
 -        } else if (this.levelRenderer.entityRenderDispatcher().shouldRender(entity, frustum, camX, camY, camZ, partialTicks)
@@ -303,17 +275,16 @@
              BlockPos blockPos = entity.blockPosition();
              return this.level.isOutsideBuildHeight(blockPos.getY()) || this.levelRenderer.isSectionCompiledAndVisible(blockPos, chunkFadeDuration);
          } else {
-@@ -307,22 +314,32 @@
+@@ -303,22 +318,32 @@
          }
      }
  
--    private EntityRenderState extractEntity(final Entity entity, final float partialTickTime) {
+-    private EntityRenderState extractEntity(Entity entity, float partialTickTime) {
 +    public EntityRenderState extractEntity(Entity entity, float partialTickTime) {
          return this.levelRenderer.entityRenderDispatcher().extractEntity(entity, partialTickTime);
      }
  
--    private void extractVisibleBlockEntities(final Camera camera, final float deltaPartialTick, final LevelRenderState levelRenderState) {
-+    private void extractVisibleBlockEntities(Camera camera, float deltaPartialTick, LevelRenderState levelRenderState) {
+     private void extractVisibleBlockEntities(Camera camera, float deltaPartialTick, LevelRenderState levelRenderState) {
 +        this.extractVisibleBlockEntities(camera, deltaPartialTick, levelRenderState, FrustumDummy.INSTANCE);
 +    }
 +
@@ -340,7 +311,7 @@
                      BlockPos blockPos = blockEntity.getBlockPos();
                      SortedSet<BlockDestructionProgress> progresses = this.level.destructionProgress().get(blockPos.asLong());
                      ModelFeatureRenderer.CrumblingOverlay breakProgress;
-@@ -334,27 +351,26 @@
+@@ -330,27 +355,26 @@
                      } else {
                          breakProgress = null;
                      }
@@ -376,14 +347,7 @@
                  if (state != null) {
                      levelRenderState.blockEntityRenderStates.add(state);
                  }
-@@ -362,13 +378,12 @@
-         }
-     }
- 
--    private void extractBlockDestroyAnimation(final Camera camera, final LevelRenderState levelRenderState) {
-+    private void extractBlockDestroyAnimation(Camera camera, LevelRenderState levelRenderState) {
-         Vec3 cameraPos = camera.position();
-         double camX = cameraPos.x();
+@@ -364,7 +388,6 @@
          double camY = cameraPos.y();
          double camZ = cameraPos.z();
          levelRenderState.blockBreakingRenderStates.clear();
@@ -391,12 +355,10 @@
          for (Entry<SortedSet<BlockDestructionProgress>> entry : this.level.destructionProgress().long2ObjectEntrySet()) {
              BlockPos pos = BlockPos.of(entry.getLongKey());
              if (!(pos.distToCenterSqr(camX, camY, camZ) > 1024.0)) {
-@@ -381,10 +396,23 @@
-         }
+@@ -378,9 +401,22 @@
      }
  
--    private void extractBlockOutline(final Camera camera, final LevelRenderState levelRenderState) {
-+    private void extractBlockOutline(Camera camera, LevelRenderState levelRenderState) {
+     private void extractBlockOutline(Camera camera, LevelRenderState levelRenderState) {
 +        this.extractBlockOutline(camera, levelRenderState, true);
 +    }
 +
@@ -418,7 +380,7 @@
                  BlockPos pos = blockHitResult.getBlockPos();
                  BlockState state = this.level.getBlockState(pos);
                  if (!state.isAir() && this.level.getWorldBorder().isWithinBounds(pos)) {
-@@ -397,16 +425,13 @@
+@@ -393,16 +429,13 @@
                          VoxelShape collisionShape = state.getCollisionShape(this.level, pos, context);
                          VoxelShape occlusionShape = state.getOcclusionShape();
                          VoxelShape interactionShape = state.getInteractionShape(this.level, pos);
@@ -437,20 +399,15 @@
  
      private void extractGizmos() {
          this.mainThreadGizmos.addTemporaryGizmos(Minecraft.getInstance().getPerTickGizmos());
-@@ -414,11 +439,10 @@
+@@ -410,7 +443,6 @@
          if (server != null) {
              this.mainThreadGizmos.addTemporaryGizmos(server.getPerTickGizmos());
          }
 -
-         this.levelRenderer.addMainThreadGizmos(this.mainThreadGizmos.drainGizmos());
+         boolean showEntityHitboxes = this.minecraft.debugEntries.isCurrentlyEnabled(DebugScreenEntries.ENTITY_HITBOXES);
+         this.levelRenderer.addMainThreadGizmos(filterGizmos(this.mainThreadGizmos.drainGizmos(), showEntityHitboxes));
      }
- 
--    private void extractPlayerState(final Camera camera, final DeltaTracker deltaTracker, final float worldPartialTicks, final PlayerRenderState state) {
-+    private void extractPlayerState(Camera camera, DeltaTracker deltaTracker, float worldPartialTicks, PlayerRenderState state) {
-         state.reset();
-         LocalPlayer player = this.minecraft.player;
-         if (player != null && this.level != null) {
-@@ -434,33 +458,23 @@
+@@ -435,33 +467,23 @@
                  state.eyePositionY = player.getEyePosition(worldPartialTicks).y;
                  if (player.itemActivation().isActive()) {
                      ItemActivation activation = player.itemActivation();
@@ -488,38 +445,24 @@
                          }
                      }
                  }
-@@ -470,50 +484,48 @@
+@@ -471,11 +493,11 @@
          }
      }
  
--    private static @Nullable BlockState getViewBlockingState(final LocalPlayer player, final Frustum frustum) {
+-    private static @Nullable BlockState getViewBlockingState(LocalPlayer player, Frustum frustum) {
 +    @Nullable
 +    private static BlockState getViewBlockingState(LocalPlayer player, Frustum frustum) {
          if (player.noPhysics) {
              return null;
          }
 -
-         AABB nearPlaneBB = frustum.getNearPlaneBounds().move(player.getEyePosition());
-         BlockPos.MutableBlockPos testPos = new BlockPos.MutableBlockPos();
--
-         for (int i = 0; i < 8; i++) {
--            testPos.set(
--                player.getX() + ((i >> 0) % 2 - 0.5F) * player.getBbWidth() * 0.8F,
--                player.getEyeY() + ((i >> 1) % 2 - 0.5F) * 0.1F * player.getScale(),
--                player.getZ() + ((i >> 2) % 2 - 0.5F) * player.getBbWidth() * 0.8F
--            );
-+            testPos.set(player.getX() + ((i >> 0) % 2 - 0.5F) * player.getBbWidth() * 0.8F, player.getEyeY() + ((i >> 1) % 2 - 0.5F) * 0.1F * player.getScale(), player.getZ() + ((i >> 2) % 2 - 0.5F) * player.getBbWidth() * 0.8F);
-             BlockState blockState = player.level().getBlockState(testPos);
-             if (blockState.getRenderShape() != RenderShape.INVISIBLE && blockState.isViewBlocking(player.level(), testPos, nearPlaneBB)) {
-                 return blockState;
-             }
-         }
--
-         return null;
+         AABB nearPlaneBB = frustum.getNearPlaneBounds().move(frustum.getCamX(), frustum.getCamY(), frustum.getCamZ());
+         MutableObject<BlockState> outState = new MutableObject<>();
+         player.level().findBlocksIn(nearPlaneBB).filterState(state -> state.getRenderShape() != RenderShape.INVISIBLE).forEachUntil((pos, state) -> {
+@@ -490,18 +512,22 @@
      }
  
--    private void applyFrustum(final Frustum frustum) {
-+    private void applyFrustum(Frustum frustum) {
+     private void applyFrustum(Frustum frustum) {
 +        this.applyFrustum(frustum, true, -1);
 +    }
 +
@@ -538,24 +481,14 @@
 +        this.levelRenderer.sectionOcclusionGraph().addSectionsInFrustum(frustum, this.levelRenderer.visibleSections(), this.levelRenderer.nearbyVisibleSections(), updateRenderInfos, maxChunkDistance);
 +    }
  
--    private static boolean shouldShowEntityOutlines(final Camera camera, final PlayerRenderState playerRenderState) {
+-    private static boolean shouldShowEntityOutlines(Camera camera, PlayerRenderState playerRenderState) {
 -        return !camera.isPanoramicMode() && playerRenderState.hasPlayer;
 +    public static boolean shouldShowEntityOutlines(Camera camera, PlayerRenderState playerRenderState) {
 +        return !Config.isShaders() && Config.isMainFramebufferEnabled() && !camera.isPanoramicMode() && playerRenderState.hasPlayer;
      }
  
      @Override
--    public void onResourceManagerReload(final ResourceManager resourceManager) {
-+    public void onResourceManagerReload(ResourceManager resourceManager) {
-         this.shouldResetSkyRenderer = true;
-     }
- 
--    public void setLevel(final @Nullable ClientLevel level) {
-+    public void setLevel(@Nullable ClientLevel level) {
-         this.level = level;
-         if (level != null) {
-             this.allChanged();
-@@ -521,9 +533,9 @@
+@@ -517,9 +543,9 @@
              this.levelRenderer.entityRenderDispatcher().resetCamera();
              this.sectionUpdateTracker = null;
          }
@@ -566,7 +499,7 @@
      }
  
      public void allChanged() {
-@@ -531,6 +543,10 @@
+@@ -527,6 +553,10 @@
              this.level.clearTintCaches();
              Options options = this.minecraft.options;
              this.lastViewDistance = options.getEffectiveRenderDistance();
@@ -577,72 +510,16 @@
              this.sectionUpdateTracker = new SectionUpdateTracker(this.level, this.lastViewDistance);
              Camera camera = this.minecraft.gameRenderer.mainCamera();
              SectionPos cameraSectionPos = SectionPos.of(camera.position());
-@@ -543,11 +559,11 @@
+@@ -539,7 +569,7 @@
          this.shouldResetChunkLayerSampler = true;
      }
  
--    public void blockChanged(final BlockPos pos, final @Block.UpdateFlags int updateFlags) {
+-    public void blockChanged(BlockPos pos, @Block.UpdateFlags int updateFlags) {
 +    public void blockChanged(BlockPos pos, @UpdateFlags int updateFlags) {
          this.setBlockDirty(pos, (updateFlags & 8) != 0);
      }
  
--    private void setBlockDirty(final BlockPos pos, final boolean playerChanged) {
-+    private void setBlockDirty(BlockPos pos, boolean playerChanged) {
-         for (int z = pos.getZ() - 1; z <= pos.getZ() + 1; z++) {
-             for (int x = pos.getX() - 1; x <= pos.getX() + 1; x++) {
-                 for (int y = pos.getY() - 1; y <= pos.getY() + 1; y++) {
-@@ -557,7 +573,7 @@
-         }
-     }
- 
--    public void setBlocksDirty(final int x0, final int y0, final int z0, final int x1, final int y1, final int z1) {
-+    public void setBlocksDirty(int x0, int y0, int z0, int x1, int y1, int z1) {
-         for (int z = z0 - 1; z <= z1 + 1; z++) {
-             for (int x = x0 - 1; x <= x1 + 1; x++) {
-                 for (int y = y0 - 1; y <= y1 + 1; y++) {
-@@ -567,19 +583,17 @@
-         }
-     }
- 
--    public void setBlockDirty(final BlockPos pos, final BlockState oldState, final BlockState newState) {
-+    public void setBlockDirty(BlockPos pos, BlockState oldState, BlockState newState) {
-         if (this.minecraft.getModelManager().requiresRender(oldState, newState)) {
-             this.setBlocksDirty(pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY(), pos.getZ());
-         }
-     }
- 
--    public void setSectionDirtyWithNeighbors(final int sectionX, final int sectionY, final int sectionZ) {
-+    public void setSectionDirtyWithNeighbors(int sectionX, int sectionY, int sectionZ) {
-         this.setSectionRangeDirty(sectionX - 1, sectionY - 1, sectionZ - 1, sectionX + 1, sectionY + 1, sectionZ + 1);
-     }
- 
--    public void setSectionRangeDirty(
--        final int minSectionX, final int minSectionY, final int minSectionZ, final int maxSectionX, final int maxSectionY, final int maxSectionZ
--    ) {
-+    public void setSectionRangeDirty(int minSectionX, int minSectionY, int minSectionZ, int maxSectionX, int maxSectionY, int maxSectionZ) {
-         for (int z = minSectionZ; z <= maxSectionZ; z++) {
-             for (int x = minSectionX; x <= maxSectionX; x++) {
-                 for (int y = minSectionY; y <= maxSectionY; y++) {
-@@ -589,15 +603,15 @@
-         }
-     }
- 
--    public void setSectionDirty(final int sectionX, final int sectionY, final int sectionZ) {
-+    public void setSectionDirty(int sectionX, int sectionY, int sectionZ) {
-         this.setSectionDirty(sectionX, sectionY, sectionZ, false);
-     }
- 
--    private void setSectionDirty(final int sectionX, final int sectionY, final int sectionZ, final boolean playerChanged) {
-+    private void setSectionDirty(int sectionX, int sectionY, int sectionZ, boolean playerChanged) {
-         this.sectionUpdateTracker.setDirty(sectionX, sectionY, sectionZ, playerChanged);
-     }
- 
--    public void queueTransientBlock(final TransientBlock transientBlock) {
-+    public void queueTransientBlock(TransientBlock transientBlock) {
-         this.transientBlockQueue.add(transientBlock);
-     }
- 
-@@ -606,48 +620,26 @@
+@@ -600,17 +630,9 @@
      }
  
      public int countRenderedSections() {
@@ -659,51 +536,20 @@
 -    }
 -
      @VisibleForDebug
--    public @Nullable String sectionStatistics() {
-+    @Nullable
-+    public String sectionStatistics() {
+     public void sectionStatistics(BiConsumer<String, Consumer<DebugFact>> addFact) {
          ViewArea viewArea = this.levelRenderer.viewArea();
-         if (viewArea == null) {
-             return null;
-         }
+@@ -622,7 +644,6 @@
+             if (!this.minecraft.smartCull) {
+                 addFact.accept("Culling", fact -> fact.value("off"));
+             }
 -
-         int totalSections = viewArea.size();
-         int rendered = this.countRenderedSections();
-         SectionRenderDispatcher sectionRenderDispatcher = this.levelRenderer.sectionRenderDispatcher();
--        return String.format(
--            Locale.ROOT,
--            "C: %d/%d %sD: %d, %s",
--            rendered,
--            totalSections,
--            this.minecraft.smartCull ? "(s) " : "",
--            this.lastViewDistance,
--            sectionRenderDispatcher == null ? "null" : sectionRenderDispatcher.getStats()
--        );
-+        return String.format(Locale.ROOT, "C: %d/%d %sD: %d, %s", rendered, totalSections, this.minecraft.smartCull ? "(s) " : "", this.lastViewDistance, sectionRenderDispatcher == null ? "null" : sectionRenderDispatcher.getStats());
-     }
- 
-     @VisibleForDebug
--    public @Nullable String entityStatistics() {
--        return this.level == null
--            ? null
--            : "E: "
--                + this.levelRenderState.lastEntityRenderStateCount
--                + "/"
--                + this.level.getEntityCount()
--                + ", SD: "
--                + this.level.getServerSimulationDistance();
-+    @Nullable
-+    public String entityStatistics() {
-+        return this.level == null ? null : "E: " + this.levelRenderState.lastEntityRenderStateCount + "/" + this.level.getEntityCount() + ", SD: " + this.level.getServerSimulationDistance();
-     }
- 
-     @VisibleForDebug
-@@ -659,4 +651,38 @@
+             addFact.accept("View Distance", fact -> fact.value(this.lastViewDistance));
+             if (sectionRenderDispatcher != null) {
+                 addFact.accept("Queued", fact -> fact.value(sectionRenderDispatcher.getCompileQueueSize()));
+@@ -648,4 +669,39 @@
      public double lastViewDistance() {
          return this.lastViewDistance;
      }
--}
-\ No newline at end of file
 +
 +    public void applyFrustumEntities(Frustum camera, int maxChunkDistance) {
 +        this.levelRenderer.getRenderInfosEntities().clear();
@@ -728,7 +574,7 @@
 +                    int chunkDistSq = dx * dx + dy * dy + dz * dz;
 +                    if (chunkDistSq > maxChunkDistSq) {
 +                        continue;
-+                    }
+ }
 +                }
 +                this.levelRenderer.getRenderInfosEntities().add(posLong);
 +            }
@@ -739,3 +585,4 @@
 +        this.shouldResetSkyRenderer = flag;
 +    }
 +}
++

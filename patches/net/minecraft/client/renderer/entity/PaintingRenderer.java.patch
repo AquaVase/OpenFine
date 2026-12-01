@@ -1,20 +1,12 @@
 --- a/net/minecraft/client/renderer/entity/PaintingRenderer.java
 +++ b/net/minecraft/client/renderer/entity/PaintingRenderer.java
-@@ -3,7 +3,10 @@
- import com.mojang.blaze3d.vertex.PoseStack;
- import com.mojang.blaze3d.vertex.VertexConsumer;
- import com.mojang.math.Axis;
+@@ -22,13 +22,22 @@
+ import net.minecraft.world.level.Level;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import java.util.Arrays;
 +import net.minecraft.client.renderer.Lightmap;
- import net.minecraft.client.renderer.SubmitNodeCollector;
 +import net.minecraft.client.renderer.entity.EntityRendererProvider.Context;
- import net.minecraft.client.renderer.entity.state.PaintingRenderState;
- import net.minecraft.client.renderer.rendertype.RenderType;
- import net.minecraft.client.renderer.rendertype.RenderTypes;
-@@ -22,36 +25,44 @@
- import net.minecraft.world.level.Level;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.EmissiveTextures;
 +import net.optifine.util.TextureUtils;
  
@@ -25,20 +17,14 @@
 +
      private final TextureAtlas paintingsAtlas;
  
--    public PaintingRenderer(final EntityRendererProvider.Context context) {
+-    public PaintingRenderer(EntityRendererProvider.Context context) {
 +    int[] maxBrightnessArray = new int[0];
 +
 +    public PaintingRenderer(Context context) {
          super(context);
          this.paintingsAtlas = context.getAtlas(AtlasIds.PAINTINGS);
      }
- 
--    public void submit(
--        final PaintingRenderState state, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final CameraRenderState camera
--    ) {
-+    public void submit(PaintingRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
-         PaintingVariant variant = state.variant;
-         if (variant != null) {
+@@ -39,17 +48,21 @@
              poseStack.pushPose();
              poseStack.rotateDegrees(Axis.YP, 180 - state.direction.get2DDataValue() * 90);
              TextureAtlasSprite frontSprite = this.paintingsAtlas.getSprite(variant.assetId());
@@ -70,16 +56,7 @@
              poseStack.popPose();
              super.submit(state, poseStack, submitNodeCollector, camera);
          }
-@@ -61,7 +72,7 @@
-         return new PaintingRenderState();
-     }
- 
--    public void extractRenderState(final Painting entity, final PaintingRenderState state, final float partialTicks) {
-+    public void extractRenderState(Painting entity, PaintingRenderState state, float partialTicks) {
-         super.extractRenderState(entity, state, partialTicks);
-         Direction direction = entity.getDirection();
-         PaintingVariant variant = entity.getVariant().value();
-@@ -72,11 +83,9 @@
+@@ -70,11 +83,9 @@
          if (state.lightCoordsPerBlock.length != width * height) {
              state.lightCoordsPerBlock = new int[width * height];
          }
@@ -91,7 +68,7 @@
          for (int segmentY = 0; segmentY < height; segmentY++) {
              for (int segmentX = 0; segmentX < width; segmentX++) {
                  float segmentOffsetX = segmentX + offsetX + 0.5F;
-@@ -84,7 +93,7 @@
+@@ -82,7 +93,7 @@
                  int x = entity.getBlockX();
                  int y = Mth.floor(entity.getY() + segmentOffsetY);
                  int z = entity.getBlockZ();
@@ -100,7 +77,7 @@
                      case NORTH:
                          x = Mth.floor(entity.getX() + segmentOffsetX);
                          break;
-@@ -97,22 +106,12 @@
+@@ -95,22 +106,12 @@
                      case EAST:
                          z = Mth.floor(entity.getZ() + segmentOffsetX);
                  }
@@ -111,20 +88,20 @@
      }
  
 -    private void renderPainting(
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final RenderType renderType,
--        final int[] lightCoordsMap,
--        final int width,
--        final int height,
--        final TextureAtlasSprite front,
--        final TextureAtlasSprite back
+-        PoseStack poseStack,
+-        SubmitNodeCollector submitNodeCollector,
+-        RenderType renderType,
+-        int[] lightCoordsMap,
+-        int width,
+-        int height,
+-        TextureAtlasSprite front,
+-        TextureAtlasSprite back
 -    ) {
 +    private void renderPainting(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, RenderType renderType, int[] lightCoordsMap, int width, int height, TextureAtlasSprite front, TextureAtlasSprite back) {
          submitNodeCollector.submitCustomGeometry(poseStack, renderType, (pose, buffer) -> {
              float offsetX = -width / 2.0F;
              float offsetY = -height / 2.0F;
-@@ -131,7 +130,6 @@
+@@ -129,7 +130,6 @@
              float leftRightV1 = back.getV1();
              double deltaU = 1.0 / width;
              double deltaV = 1.0 / height;
@@ -132,7 +109,7 @@
              for (int segmentX = 0; segmentX < width; segmentX++) {
                  for (int segmentY = 0; segmentY < height; segmentY++) {
                      float x0 = offsetX + (segmentX + 1);
-@@ -139,10 +137,10 @@
+@@ -137,10 +137,10 @@
                      float y0 = offsetY + (segmentY + 1);
                      float y1 = offsetY + segmentY;
                      int lightCoords = lightCoordsMap[segmentX + segmentY * width];
@@ -147,7 +124,7 @@
                      vertex(pose, buffer, x0, y1, frontU1, frontV0, -0.03125F, 0, 0, -1, lightCoords);
                      vertex(pose, buffer, x1, y1, frontU0, frontV0, -0.03125F, 0, 0, -1, lightCoords);
                      vertex(pose, buffer, x1, y0, frontU0, frontV1, -0.03125F, 0, 0, -1, lightCoords);
-@@ -157,21 +155,18 @@
+@@ -155,21 +155,18 @@
                          vertex(pose, buffer, x1, y0, topBottomU1, topBottomV1, 0.03125F, 0, 1, 0, lightCoords);
                          vertex(pose, buffer, x0, y0, topBottomU0, topBottomV1, 0.03125F, 0, 1, 0, lightCoords);
                      }
@@ -169,34 +146,17 @@
                      if (segmentX == 0) {
                          vertex(pose, buffer, x1, y0, leftRightU1, leftRightV0, -0.03125F, 1, 0, 0, lightCoords);
                          vertex(pose, buffer, x1, y1, leftRightU1, leftRightV1, -0.03125F, 1, 0, 0, lightCoords);
-@@ -183,19 +178,15 @@
-         });
-     }
- 
--    private static void vertex(
--        final PoseStack.Pose pose,
--        final VertexConsumer buffer,
--        final float x,
--        final float y,
--        final float u,
--        final float v,
--        final float z,
--        final int nx,
--        final int ny,
--        final int nz,
--        final int lightCoords
--    ) {
-+    private static void vertex(PoseStack.Pose pose, VertexConsumer buffer, float x, float y, float u, float v, float z, int nx, int ny, int nz, int lightCoords) {
+@@ -184,4 +181,13 @@
+     private static void vertex(PoseStack.Pose pose, VertexConsumer buffer, float x, float y, float u, float v, float z, int nx, int ny, int nz, int lightCoords) {
          buffer.addVertex(pose, x, y, z).setColor(-1).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(lightCoords).setNormal(pose, nx, ny, nz);
      }
--}
-\ No newline at end of file
 +
 +    private int[] getMaxBrightness(int[] arr) {
 +        if (this.maxBrightnessArray.length < arr.length) {
 +            this.maxBrightnessArray = new int[arr.length];
 +            Arrays.fill(this.maxBrightnessArray, Lightmap.MAX_BRIGHTNESS);
-+        }
+ }
 +        return this.maxBrightnessArray;
 +    }
 +}
++

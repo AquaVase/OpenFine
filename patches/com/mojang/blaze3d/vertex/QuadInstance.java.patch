@@ -1,25 +1,23 @@
 --- a/com/mojang/blaze3d/vertex/QuadInstance.java
 +++ b/com/mojang/blaze3d/vertex/QuadInstance.java
-@@ -3,42 +3,68 @@
- import net.minecraft.client.renderer.texture.OverlayTexture;
- import net.minecraft.util.ARGB;
+@@ -4,41 +4,72 @@
  import net.minecraft.util.LightCoordsUtil;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import net.minecraft.world.level.block.Blocks;
 +import net.minecraft.world.level.block.state.BlockState;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import org.joml.Vector3f;
  
  @OnlyIn(Dist.CLIENT)
  public class QuadInstance {
 +
-     private int color0 = -1;
+     private short brightness0 = 255;
 +
-     private int color1 = -1;
+     private short brightness1 = 255;
 +
-     private int color2 = -1;
+     private short brightness2 = 255;
 +
-     private int color3 = -1;
+     private short brightness3 = 255;
 +
      private int lightCoords0 = 15728880;
 +
@@ -30,41 +28,49 @@
      private int lightCoords3 = 15728880;
 +
      private int overlayCoords = OverlayTexture.NO_OVERLAY;
++
+     private int color = -1;
  
--    public int getColor(final int vertex) {
+     public int getColor() {
+         return this.color;
+     }
+ 
++    public void multiplyColor(int multiplier) {
++        this.color = net.minecraft.util.ARGB.multiply(this.color, multiplier);
++    }
++
+     public short getBrightness(int vertex) {
 -        return switch (vertex) {
--            case 0 -> this.color0;
--            case 1 -> this.color1;
--            case 2 -> this.color2;
--            case 3 -> this.color3;
+-            case 0 -> this.brightness0;
+-            case 1 -> this.brightness1;
+-            case 2 -> this.brightness2;
+-            case 3 -> this.brightness3;
 -            default -> throw new IndexOutOfBoundsException();
-+    private BlockState blockState = Blocks.AIR.defaultBlockState();
-+
-+    private Vector3f midBlock = new Vector3f();
-+
-+    public int getColor(int vertex) {
 +        return switch(vertex) {
 +            case 0 ->
-+                this.color0;
++                this.brightness0;
 +            case 1 ->
-+                this.color1;
++                this.brightness1;
 +            case 2 ->
-+                this.color2;
++                this.brightness2;
 +            case 3 ->
-+                this.color3;
++                this.brightness3;
 +            default ->
 +                throw new IndexOutOfBoundsException();
          };
      }
  
--    public int getLightCoords(final int vertex) {
++    private BlockState blockState = Blocks.AIR.defaultBlockState();
++
++    private Vector3f midBlock = new Vector3f();
++
+     public int getLightCoords(int vertex) {
 -        return switch (vertex) {
 -            case 0 -> this.lightCoords0;
 -            case 1 -> this.lightCoords1;
 -            case 2 -> this.lightCoords2;
 -            case 3 -> this.lightCoords3;
 -            default -> throw new IndexOutOfBoundsException();
-+    public int getLightCoords(int vertex) {
 +        return switch(vertex) {
 +            case 0 ->
 +                this.lightCoords0;
@@ -79,79 +85,41 @@
          };
      }
  
--    public int getLightCoordsWithEmission(final int vertex, final int lightEmission) {
-+    public int getLightCoordsWithEmission(int vertex, int lightEmission) {
-         return LightCoordsUtil.lightCoordsWithEmission(this.getLightCoords(vertex), lightEmission);
+@@ -51,7 +82,7 @@
      }
  
-@@ -46,8 +72,8 @@
-         return this.overlayCoords;
-     }
- 
--    public void setColor(final int vertex, final int color) {
+     public void setBrightness(int vertex, short brightness) {
 -        switch (vertex) {
-+    public void setColor(int vertex, int color) {
 +        switch(vertex) {
              case 0:
-                 this.color0 = color;
+                 this.brightness0 = brightness;
                  break;
-@@ -65,8 +91,8 @@
-         }
+@@ -70,7 +101,7 @@
      }
  
--    public void setLightCoords(final int vertex, final int lightCoords) {
+     public void setLightCoords(int vertex, int lightCoords) {
 -        switch (vertex) {
-+    public void setLightCoords(int vertex, int lightCoords) {
 +        switch(vertex) {
              case 0:
                  this.lightCoords0 = lightCoords;
                  break;
-@@ -84,35 +110,47 @@
-         }
+@@ -111,9 +142,22 @@
      }
  
--    public void setColor(final int color) {
-+    public void setColor(int color) {
-         this.color0 = color;
-         this.color1 = color;
-         this.color2 = color;
-         this.color3 = color;
+     public void scaleBrightness(float scale) {
+-        this.brightness0 = (short)Math.clamp((int)(this.brightness0 * scale), 0, 255);
+-        this.brightness1 = (short)Math.clamp((int)(this.brightness1 * scale), 0, 255);
+-        this.brightness2 = (short)Math.clamp((int)(this.brightness2 * scale), 0, 255);
+-        this.brightness3 = (short)Math.clamp((int)(this.brightness3 * scale), 0, 255);
++        this.brightness0 = (short) Math.clamp((int) (this.brightness0 * scale), 0, 255);
++        this.brightness1 = (short) Math.clamp((int) (this.brightness1 * scale), 0, 255);
++        this.brightness2 = (short) Math.clamp((int) (this.brightness2 * scale), 0, 255);
++        this.brightness3 = (short) Math.clamp((int) (this.brightness3 * scale), 0, 255);
      }
- 
--    public void setLightCoords(final int lightCoords) {
-+    public void setLightCoords(int lightCoords) {
-         this.lightCoords0 = lightCoords;
-         this.lightCoords1 = lightCoords;
-         this.lightCoords2 = lightCoords;
-         this.lightCoords3 = lightCoords;
-     }
- 
--    public void setOverlayCoords(final int overlayCoords) {
-+    public void setOverlayCoords(int overlayCoords) {
-         this.overlayCoords = overlayCoords;
-     }
- 
--    public void multiplyColor(final int color) {
-+    public void multiplyColor(int color) {
-         this.color0 = ARGB.multiply(this.color0, color);
-         this.color1 = ARGB.multiply(this.color1, color);
-         this.color2 = ARGB.multiply(this.color2, color);
-         this.color3 = ARGB.multiply(this.color3, color);
-     }
- 
--    public void scaleColor(final float scale) {
-+    public void scaleColor(float scale) {
-         this.color0 = ARGB.scaleRGB(this.color0, scale);
-         this.color1 = ARGB.scaleRGB(this.color1, scale);
-         this.color2 = ARGB.scaleRGB(this.color2, scale);
-         this.color3 = ARGB.scaleRGB(this.color3, scale);
-     }
--}
-\ No newline at end of file
 +
 +    public BlockState getBlockState() {
 +        return this.blockState;
-+    }
+ }
 +
 +    public void setBlockState(BlockState blockState) {
 +        this.blockState = blockState;
@@ -161,3 +129,4 @@
 +        return this.midBlock;
 +    }
 +}
++

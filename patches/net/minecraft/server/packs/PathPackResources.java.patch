@@ -1,18 +1,19 @@
 --- a/net/minecraft/server/packs/PathPackResources.java
 +++ b/net/minecraft/server/packs/PathPackResources.java
-@@ -19,7 +19,9 @@
+@@ -19,26 +19,32 @@
  import java.util.stream.Stream;
  import net.minecraft.SharedConstants;
  import net.minecraft.resources.Identifier;
 -import net.minecraft.server.packs.repository.Pack;
+ import net.minecraft.server.packs.resources.IoSupplier;
+ import net.minecraft.util.DevUtil;
+ import net.minecraft.util.FileUtil;
+ import org.apache.commons.lang3.StringUtils;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
 +import net.minecraft.server.packs.PackResources.ResourceOutput;
 +import net.minecraft.server.packs.repository.Pack.Metadata;
 +import net.minecraft.server.packs.repository.Pack.ResourcesSupplier;
- import net.minecraft.server.packs.resources.IoSupplier;
- import net.minecraft.util.FileUtil;
- import net.minecraft.util.Util;
-@@ -28,31 +30,33 @@
- import org.slf4j.Logger;
  
  public class PathPackResources extends AbstractPackMetadataResources implements PackResources {
 +
@@ -21,25 +22,21 @@
      private static final Joiner PATH_JOINER = Joiner.on("/");
 -    private final Path root;
  
--    public PathPackResources(final PackLocationInfo location, final Path root) {
 +    public final Path root;
 +
-+    public PathPackResources(PackLocationInfo location, Path root) {
+     public PathPackResources(PackLocationInfo location, Path root) {
          super(location);
          this.root = root;
      }
  
      @Override
--    public @Nullable IoSupplier<InputStream> getRootResource(final String... path) {
+-    public @Nullable IoSupplier<InputStream> getRootResource(String... path) {
 +    @Nullable
 +    public IoSupplier<InputStream> getRootResource(String... path) {
          FileUtil.validatePath(path);
          Path pathInRoot = FileUtil.resolvePath(this.root, List.of(path));
          return Files.exists(pathInRoot) ? IoSupplier.create(pathInRoot) : null;
-     }
- 
--    public static boolean validatePath(final Path path) {
-+    public static boolean validatePath(Path path) {
+@@ -48,11 +54,9 @@
          if (!SharedConstants.DEBUG_VALIDATE_RESOURCE_PATH_CASE) {
              return true;
          }
@@ -51,24 +48,18 @@
          try {
              return path.toRealPath().endsWith(path);
          } catch (IOException e) {
-@@ -61,20 +65,22 @@
-         }
-     }
- 
--    private Path topPackDir(final PackType type) {
-+    private Path topPackDir(PackType type) {
-         return this.root.resolve(type.getDirectory());
+@@ -66,15 +70,17 @@
      }
  
      @Override
--    public @Nullable IoSupplier<InputStream> getResource(final PackType type, final Identifier location) {
+-    public @Nullable IoSupplier<InputStream> getResource(PackType type, Identifier location) {
 +    @Nullable
 +    public IoSupplier<InputStream> getResource(PackType type, Identifier location) {
          Path topDir = this.topPackDir(type);
          return getResource(topDir, location);
      }
  
--    public static @Nullable IoSupplier<InputStream> getResource(final Path topDir, final Identifier location) {
+-    public static @Nullable IoSupplier<InputStream> getResource(Path topDir, Identifier location) {
 +    @Nullable
 +    public static IoSupplier<InputStream> getResource(Path topDir, Identifier location) {
          Path namespaceDir = topDir.resolve(location.getNamespace());
@@ -82,20 +73,20 @@
          });
      }
  
--    private static @Nullable IoSupplier<InputStream> returnFileIfExists(final Path resolvedPath) {
+-    private static @Nullable IoSupplier<InputStream> returnFileIfExists(Path resolvedPath) {
 +    @Nullable
 +    private static IoSupplier<InputStream> returnFileIfExists(Path resolvedPath) {
          return Files.exists(resolvedPath) && validatePath(resolvedPath) ? IoSupplier.create(resolvedPath) : null;
      }
  
      @Override
--    public void listResources(final PackType type, final String namespace, final String directory, final PackResources.ResourceOutput output) {
+-    public void listResources(PackType type, String namespace, String directory, PackResources.ResourceOutput output) {
 +    public void listResources(PackType type, String namespace, String directory, ResourceOutput output) {
          Path topDir = this.topPackDir(type);
          listResources(topDir, namespace, directory, output);
      }
  
--    public static void listResources(final Path topPath, final String namespace, final String directory, final PackResources.ResourceOutput output) {
+-    public static void listResources(Path topPath, String namespace, String directory, PackResources.ResourceOutput output) {
 +    public static void listResources(Path topPath, String namespace, String directory, ResourceOutput output) {
          FileUtil.decomposePath(directory).ifSuccess(decomposedPath -> {
              Path namespaceDir = topPath.resolve(namespace);
@@ -104,34 +95,27 @@
          }).ifError(error -> LOGGER.error("Invalid path {}: {}", directory, error.message()));
      }
  
--    public static void listPath(final String namespace, final Path topDir, final List<String> decomposedPrefixPath, final PackResources.ResourceOutput output) {
+-    public static void listPath(String namespace, Path topDir, List<String> decomposedPrefixPath, PackResources.ResourceOutput output) {
 +    public static void listPath(String namespace, Path topDir, List<String> decomposedPrefixPath, ResourceOutput output) {
          Path targetPath = FileUtil.resolvePath(topDir, decomposedPrefixPath);
 -
          try (Stream<Path> files = Files.find(targetPath, Integer.MAX_VALUE, PathPackResources::isRegularFile)) {
              files.forEach(file -> {
                  String resourcePath = PATH_JOINER.join(topDir.relativize(file));
-@@ -118,21 +124,18 @@
-         }
+@@ -119,9 +125,7 @@
      }
  
--    private static boolean isRegularFile(final Path file, final BasicFileAttributes attributes) {
--        return !SharedConstants.IS_RUNNING_IN_IDE
+     private static boolean isRegularFile(Path file, BasicFileAttributes attributes) {
+-        return !DevUtil.IS_RUNNING_IN_IDE
 -            ? attributes.isRegularFile()
 -            : attributes.isRegularFile() && !StringUtils.equalsIgnoreCase(file.getFileName().toString(), ".ds_store");
-+    private static boolean isRegularFile(Path file, BasicFileAttributes attributes) {
-+        return !SharedConstants.IS_RUNNING_IN_IDE ? attributes.isRegularFile() : attributes.isRegularFile() && !StringUtils.equalsIgnoreCase(file.getFileName().toString(), ".ds_store");
++        return !DevUtil.IS_RUNNING_IN_IDE ? attributes.isRegularFile() : attributes.isRegularFile() && !StringUtils.equalsIgnoreCase(file.getFileName().toString(), ".ds_store");
      }
  
      @Override
--    public Set<String> getNamespaces(final PackType type) {
-+    public Set<String> getNamespaces(PackType type) {
-         Path assetRoot = this.topPackDir(type);
-         return getNamespaces(assetRoot);
-     }
+@@ -132,7 +136,6 @@
  
--    public static Set<String> getNamespaces(final Path rootDir) {
-+    public static Set<String> getNamespaces(Path rootDir) {
+     public static Set<String> getNamespaces(Path rootDir) {
          Set<String> namespaces = new HashSet<>();
 -
          try (DirectoryStream<Path> directDirs = Files.newDirectoryStream(rootDir)) {
@@ -145,7 +129,7 @@
          return namespaces;
      }
  
-@@ -158,38 +160,36 @@
+@@ -158,7 +160,8 @@
      public void close() {
      }
  
@@ -154,24 +138,12 @@
 +
          private final Path content;
  
--        public PathResourcesSupplier(final Path content) {
-+        public PathResourcesSupplier(Path content) {
-             this.content = content;
-         }
- 
--        private PathPackResources openPrimaryResources(final PackLocationInfo location) {
-+        private PathPackResources openPrimaryResources(PackLocationInfo location) {
-             return new PathPackResources(location, this.content);
+         public PathResourcesSupplier(Path content) {
+@@ -175,21 +178,19 @@
          }
  
          @Override
--        public PackMetadataResources openMetadata(final PackLocationInfo location) {
-+        public PackMetadataResources openMetadata(PackLocationInfo location) {
-             return this.openPrimaryResources(location);
-         }
- 
-         @Override
--        public Stream<PackResources> openResources(final PackLocationInfo location, final Pack.Metadata metadata) {
+-        public Stream<PackResources> openResources(PackLocationInfo location, Pack.Metadata metadata) {
 +        public Stream<PackResources> openResources(PackLocationInfo location, Metadata metadata) {
              PackResources primary = this.openPrimaryResources(location);
              List<String> overlays = metadata.overlays();
@@ -189,6 +161,5 @@
              return Stream.of(new OverlayedPackResources(primary, overlayResources));
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

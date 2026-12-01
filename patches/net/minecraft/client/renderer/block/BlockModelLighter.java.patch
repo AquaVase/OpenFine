@@ -1,20 +1,12 @@
 --- a/net/minecraft/client/renderer/block/BlockModelLighter.java
 +++ b/net/minecraft/client/renderer/block/BlockModelLighter.java
-@@ -4,6 +4,7 @@
- import it.unimi.dsi.fastutil.longs.Long2FloatLinkedOpenHashMap;
- import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
- import net.minecraft.client.resources.model.geometry.BakedQuad;
+@@ -14,24 +14,37 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.joml.Vector3fc;
 +import net.minecraft.core.BlockPos.MutableBlockPos;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Direction;
- import net.minecraft.util.ARGB;
-@@ -13,117 +14,120 @@
- import net.minecraft.world.level.block.state.BlockState;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.BlockPosM;
 +import net.optifine.render.LightCacheOF;
- import org.joml.Vector3fc;
  
  @OnlyIn(Dist.CLIENT)
  public class BlockModelLighter {
@@ -44,17 +36,13 @@
 +        this.cache = ModelBlockRenderer.getLightCacheOf();
      }
  
--    public int getLightCoords(final BlockState state, final BlockAndTintGetter level, final BlockPos relativePos) {
+     public int getLightCoords(BlockState state, BlockAndTintGetter level, BlockPos relativePos) {
 -        return this.cache.getLightCoords(state, level, relativePos);
-+    public int getLightCoords(BlockState state, BlockAndTintGetter level, BlockPos relativePos) {
 +        return LightCacheOF.getLightCoords(state, level, relativePos);
      }
  
--    public void prepareQuadAmbientOcclusion(
--        final BlockAndTintGetter level, final BlockState state, final BlockPos centerPosition, final BakedQuad quad, final QuadInstance outputInstance
--    ) {
-+    public void prepareQuadAmbientOcclusion(BlockAndTintGetter level, BlockState state, BlockPos centerPosition, BakedQuad quad, QuadInstance outputInstance) {
-         this.prepareQuadShape(level, state, centerPosition, quad, true);
+     public void prepareQuadAmbientOcclusion(BlockAndTintGetter level, BlockState state, BlockPos centerPosition, BakedQuad quad, QuadInstance outputInstance) {
+@@ -39,89 +52,82 @@
          Direction direction = quad.direction();
          BlockPos basePosition = this.faceCubic ? centerPosition.relative(direction) : centerPosition;
          BlockModelLighter.AdjacencyInfo info = BlockModelLighter.AdjacencyInfo.fromFacing(direction);
@@ -183,38 +171,38 @@
          BlockModelLighter.AmbientVertexRemap remap = BlockModelLighter.AmbientVertexRemap.fromFacing(direction);
          if (this.facePartial && info.doNonCubicWeight) {
              float tempShade1 = (shade3 + shade0 + shadeCorner03 + shadeCenter) * 0.25F;
-@@ -146,46 +150,18 @@
+@@ -144,46 +150,18 @@
              float vert3weight23 = this.faceShape[info.vert3Weights[2].index] * this.faceShape[info.vert3Weights[3].index];
              float vert3weight45 = this.faceShape[info.vert3Weights[4].index] * this.faceShape[info.vert3Weights[5].index];
              float vert3weight67 = this.faceShape[info.vert3Weights[6].index] * this.faceShape[info.vert3Weights[7].index];
--            outputInstance.setColor(
+-            outputInstance.setBrightness(
 -                remap.vert0,
--                ARGB.gray(
+-                (short)ARGB.as8BitChannel(
 -                    Math.clamp(tempShade1 * vert0weight01 + tempShade2 * vert0weight23 + tempShade3 * vert0weight45 + tempShade4 * vert0weight67, 0.0F, 1.0F)
 -                )
 -            );
--            outputInstance.setColor(
+-            outputInstance.setBrightness(
 -                remap.vert1,
--                ARGB.gray(
+-                (short)ARGB.as8BitChannel(
 -                    Math.clamp(tempShade1 * vert1weight01 + tempShade2 * vert1weight23 + tempShade3 * vert1weight45 + tempShade4 * vert1weight67, 0.0F, 1.0F)
 -                )
 -            );
--            outputInstance.setColor(
+-            outputInstance.setBrightness(
 -                remap.vert2,
--                ARGB.gray(
+-                (short)ARGB.as8BitChannel(
 -                    Math.clamp(tempShade1 * vert2weight01 + tempShade2 * vert2weight23 + tempShade3 * vert2weight45 + tempShade4 * vert2weight67, 0.0F, 1.0F)
 -                )
 -            );
--            outputInstance.setColor(
+-            outputInstance.setBrightness(
 -                remap.vert3,
--                ARGB.gray(
+-                (short)ARGB.as8BitChannel(
 -                    Math.clamp(tempShade1 * vert3weight01 + tempShade2 * vert3weight23 + tempShade3 * vert3weight45 + tempShade4 * vert3weight67, 0.0F, 1.0F)
 -                )
 -            );
-+            outputInstance.setColor(remap.vert0, ARGB.gray(Math.clamp(tempShade1 * vert0weight01 + tempShade2 * vert0weight23 + tempShade3 * vert0weight45 + tempShade4 * vert0weight67, 0.0F, 1.0F)));
-+            outputInstance.setColor(remap.vert1, ARGB.gray(Math.clamp(tempShade1 * vert1weight01 + tempShade2 * vert1weight23 + tempShade3 * vert1weight45 + tempShade4 * vert1weight67, 0.0F, 1.0F)));
-+            outputInstance.setColor(remap.vert2, ARGB.gray(Math.clamp(tempShade1 * vert2weight01 + tempShade2 * vert2weight23 + tempShade3 * vert2weight45 + tempShade4 * vert2weight67, 0.0F, 1.0F)));
-+            outputInstance.setColor(remap.vert3, ARGB.gray(Math.clamp(tempShade1 * vert3weight01 + tempShade2 * vert3weight23 + tempShade3 * vert3weight45 + tempShade4 * vert3weight67, 0.0F, 1.0F)));
++            outputInstance.setBrightness(remap.vert0, (short) ARGB.as8BitChannel(Math.clamp(tempShade1 * vert0weight01 + tempShade2 * vert0weight23 + tempShade3 * vert0weight45 + tempShade4 * vert0weight67, 0.0F, 1.0F)));
++            outputInstance.setBrightness(remap.vert1, (short) ARGB.as8BitChannel(Math.clamp(tempShade1 * vert1weight01 + tempShade2 * vert1weight23 + tempShade3 * vert1weight45 + tempShade4 * vert1weight67, 0.0F, 1.0F)));
++            outputInstance.setBrightness(remap.vert2, (short) ARGB.as8BitChannel(Math.clamp(tempShade1 * vert2weight01 + tempShade2 * vert2weight23 + tempShade3 * vert2weight45 + tempShade4 * vert2weight67, 0.0F, 1.0F)));
++            outputInstance.setBrightness(remap.vert3, (short) ARGB.as8BitChannel(Math.clamp(tempShade1 * vert3weight01 + tempShade2 * vert3weight23 + tempShade3 * vert3weight45 + tempShade4 * vert3weight67, 0.0F, 1.0F)));
              int _tc1 = LightCoordsUtil.smoothBlend(light3, light0, lightCorner03, lightCenter);
              int _tc2 = LightCoordsUtil.smoothBlend(light2, light0, lightCorner02, lightCenter);
              int _tc3 = LightCoordsUtil.smoothBlend(light2, light1, lightCorner12, lightCenter);
@@ -238,24 +226,24 @@
          } else {
              float lightLevel1 = (shade3 + shade0 + shadeCorner03 + shadeCenter) * 0.25F;
              float lightLevel2 = (shade2 + shade0 + shadeCorner02 + shadeCenter) * 0.25F;
-@@ -200,41 +176,29 @@
-             outputInstance.setColor(remap.vert2, ARGB.gray(lightLevel3));
-             outputInstance.setColor(remap.vert3, ARGB.gray(lightLevel4));
+@@ -193,12 +171,11 @@
+             outputInstance.setLightCoords(remap.vert1, LightCoordsUtil.smoothBlend(light2, light0, lightCorner02, lightCenter));
+             outputInstance.setLightCoords(remap.vert2, LightCoordsUtil.smoothBlend(light2, light1, lightCorner12, lightCenter));
+             outputInstance.setLightCoords(remap.vert3, LightCoordsUtil.smoothBlend(light3, light1, lightCorner13, lightCenter));
+-            outputInstance.setBrightness(remap.vert0, (short)ARGB.as8BitChannel(lightLevel1));
+-            outputInstance.setBrightness(remap.vert1, (short)ARGB.as8BitChannel(lightLevel2));
+-            outputInstance.setBrightness(remap.vert2, (short)ARGB.as8BitChannel(lightLevel3));
+-            outputInstance.setBrightness(remap.vert3, (short)ARGB.as8BitChannel(lightLevel4));
++            outputInstance.setBrightness(remap.vert0, (short) ARGB.as8BitChannel(lightLevel1));
++            outputInstance.setBrightness(remap.vert1, (short) ARGB.as8BitChannel(lightLevel2));
++            outputInstance.setBrightness(remap.vert2, (short) ARGB.as8BitChannel(lightLevel3));
++            outputInstance.setBrightness(remap.vert3, (short) ARGB.as8BitChannel(lightLevel4));
          }
 -
          CardinalLighting cardinalLighting = level.cardinalLighting();
-         outputInstance.scaleColor(getDirectionalBrightness(cardinalLighting, quad, direction));
+         outputInstance.scaleBrightness(getDirectionalBrightness(cardinalLighting, quad, direction));
      }
- 
--    public void prepareQuadFlat(
--        final BlockAndTintGetter level,
--        final BlockState state,
--        final BlockPos pos,
--        final int lightCoords,
--        final BakedQuad quad,
--        final QuadInstance outputInstance
--    ) {
-+    public void prepareQuadFlat(BlockAndTintGetter level, BlockState state, BlockPos pos, int lightCoords, BakedQuad quad, QuadInstance outputInstance) {
+@@ -207,13 +184,12 @@
          if (lightCoords == -1) {
              this.prepareQuadShape(level, state, pos, quad, false);
              BlockPos lightPos = this.faceCubic ? this.scratchPos.setWithOffset(pos, quad.direction()) : pos;
@@ -266,16 +254,12 @@
          }
 -
          CardinalLighting cardinalLighting = level.cardinalLighting();
-         outputInstance.setColor(ARGB.gray(getDirectionalBrightness(cardinalLighting, quad, quad.direction())));
+-        outputInstance.setBrightness((short)ARGB.as8BitChannel(getDirectionalBrightness(cardinalLighting, quad, quad.direction())));
++        outputInstance.setBrightness((short) ARGB.as8BitChannel(getDirectionalBrightness(cardinalLighting, quad, quad.direction())));
      }
  
--    private void prepareQuadShape(
--        final BlockAndTintGetter level, final BlockState state, final BlockPos pos, final BakedQuad quad, final boolean ambientOcclusion
--    ) {
-+    private void prepareQuadShape(BlockAndTintGetter level, BlockState state, BlockPos pos, BakedQuad quad, boolean ambientOcclusion) {
-         float minX = 32.0F;
-         float minY = 32.0F;
-         float minZ = 32.0F;
+     private void prepareQuadShape(BlockAndTintGetter level, BlockState state, BlockPos pos, BakedQuad quad, boolean ambientOcclusion) {
+@@ -223,7 +199,6 @@
          float maxX = -32.0F;
          float maxY = -32.0F;
          float maxZ = -32.0F;
@@ -283,7 +267,7 @@
          for (int i = 0; i < 4; i++) {
              Vector3fc position = quad.position(i);
              float x = position.x();
-@@ -247,7 +211,6 @@
+@@ -236,7 +211,6 @@
              maxY = Math.max(maxY, y);
              maxZ = Math.max(maxZ, z);
          }
@@ -291,7 +275,7 @@
          if (ambientOcclusion) {
              this.faceShape[BlockModelLighter.SizeInfo.WEST.index] = minX;
              this.faceShape[BlockModelLighter.SizeInfo.EAST.index] = maxX;
-@@ -262,27 +225,33 @@
+@@ -251,23 +225,29 @@
              this.faceShape[BlockModelLighter.SizeInfo.FLIP_NORTH.index] = 1.0F - minZ;
              this.faceShape[BlockModelLighter.SizeInfo.FLIP_SOUTH.index] = 1.0F - maxZ;
          }
@@ -335,16 +319,10 @@
          };
      }
  
--    private static float getDirectionalBrightness(final CardinalLighting cardinalLighting, final BakedQuad quad, final Direction actualDirection) {
-+    private static float getDirectionalBrightness(CardinalLighting cardinalLighting, BakedQuad quad, Direction actualDirection) {
-         Direction shadeDirectionOverride = quad.materialInfo().shadeDirectionOverride();
-         return shadeDirectionOverride != null ? cardinalLighting.byFace(shadeDirectionOverride) : cardinalLighting.byFace(actualDirection);
-     }
-@@ -295,285 +264,60 @@
+@@ -284,284 +264,59 @@
          CACHE.get().disable();
      }
  
--    @OnlyIn(Dist.CLIENT)
 -    private enum AdjacencyInfo {
 -        DOWN(
 -            new Direction[]{Direction.WEST, Direction.EAST, Direction.NORTH, Direction.SOUTH},
@@ -642,7 +620,6 @@
 -        );
 +    }
  
-+    @OnlyIn(Dist.CLIENT)
 +    private enum AdjacencyInfo {
 +
 +        DOWN(new Direction[] { Direction.WEST, Direction.EAST, Direction.NORTH, Direction.SOUTH }, 0.5F, true, new BlockModelLighter.SizeInfo[] { BlockModelLighter.SizeInfo.FLIP_WEST, BlockModelLighter.SizeInfo.SOUTH, BlockModelLighter.SizeInfo.FLIP_WEST, BlockModelLighter.SizeInfo.FLIP_SOUTH, BlockModelLighter.SizeInfo.WEST, BlockModelLighter.SizeInfo.FLIP_SOUTH, BlockModelLighter.SizeInfo.WEST, BlockModelLighter.SizeInfo.SOUTH }, new BlockModelLighter.SizeInfo[] { BlockModelLighter.SizeInfo.FLIP_WEST, BlockModelLighter.SizeInfo.NORTH, BlockModelLighter.SizeInfo.FLIP_WEST, BlockModelLighter.SizeInfo.FLIP_NORTH, BlockModelLighter.SizeInfo.WEST, BlockModelLighter.SizeInfo.FLIP_NORTH, BlockModelLighter.SizeInfo.WEST, BlockModelLighter.SizeInfo.NORTH }, new BlockModelLighter.SizeInfo[] { BlockModelLighter.SizeInfo.FLIP_EAST, BlockModelLighter.SizeInfo.NORTH, BlockModelLighter.SizeInfo.FLIP_EAST, BlockModelLighter.SizeInfo.FLIP_NORTH, BlockModelLighter.SizeInfo.EAST, BlockModelLighter.SizeInfo.FLIP_NORTH, BlockModelLighter.SizeInfo.EAST, BlockModelLighter.SizeInfo.NORTH }, new BlockModelLighter.SizeInfo[] { BlockModelLighter.SizeInfo.FLIP_EAST, BlockModelLighter.SizeInfo.SOUTH, BlockModelLighter.SizeInfo.FLIP_EAST, BlockModelLighter.SizeInfo.FLIP_SOUTH, BlockModelLighter.SizeInfo.EAST, BlockModelLighter.SizeInfo.FLIP_SOUTH, BlockModelLighter.SizeInfo.EAST, BlockModelLighter.SizeInfo.SOUTH }),
@@ -667,40 +644,32 @@
          private static final BlockModelLighter.AdjacencyInfo[] BY_FACING = Util.make(new BlockModelLighter.AdjacencyInfo[6], map -> {
              map[Direction.DOWN.get3DDataValue()] = DOWN;
              map[Direction.UP.get3DDataValue()] = UP;
-@@ -583,15 +327,7 @@
+@@ -571,15 +326,7 @@
              map[Direction.EAST.get3DDataValue()] = EAST;
          });
  
 -        AdjacencyInfo(
--            final Direction[] corners,
--            final float shadeWeight,
--            final boolean doNonCubicWeight,
--            final BlockModelLighter.SizeInfo[] vert0Weights,
--            final BlockModelLighter.SizeInfo[] vert1Weights,
--            final BlockModelLighter.SizeInfo[] vert2Weights,
--            final BlockModelLighter.SizeInfo[] vert3Weights
+-            Direction[] corners,
+-            float shadeWeight,
+-            boolean doNonCubicWeight,
+-            BlockModelLighter.SizeInfo[] vert0Weights,
+-            BlockModelLighter.SizeInfo[] vert1Weights,
+-            BlockModelLighter.SizeInfo[] vert2Weights,
+-            BlockModelLighter.SizeInfo[] vert3Weights
 -        ) {
 +        AdjacencyInfo(Direction[] corners, float shadeWeight, boolean doNonCubicWeight, BlockModelLighter.SizeInfo[] vert0Weights, BlockModelLighter.SizeInfo[] vert1Weights, BlockModelLighter.SizeInfo[] vert2Weights, BlockModelLighter.SizeInfo[] vert3Weights) {
              this.corners = corners;
              this.doNonCubicWeight = doNonCubicWeight;
              this.vert0Weights = vert0Weights;
-@@ -600,13 +336,14 @@
-             this.vert3Weights = vert3Weights;
-         }
- 
--        public static BlockModelLighter.AdjacencyInfo fromFacing(final Direction direction) {
-+        public static BlockModelLighter.AdjacencyInfo fromFacing(Direction direction) {
-             return BY_FACING[direction.get3DDataValue()];
-         }
+@@ -594,6 +341,7 @@
      }
  
-     @OnlyIn(Dist.CLIENT)
      private enum AmbientVertexRemap {
 +
          DOWN(0, 1, 2, 3),
          UP(2, 3, 0, 1),
          NORTH(3, 0, 1, 2),
-@@ -615,9 +352,13 @@
+@@ -602,9 +350,13 @@
          EAST(1, 2, 3, 0);
  
          private final int vert0;
@@ -714,25 +683,9 @@
          private static final BlockModelLighter.AmbientVertexRemap[] BY_FACING = Util.make(new BlockModelLighter.AmbientVertexRemap[6], map -> {
              map[Direction.DOWN.get3DDataValue()] = DOWN;
              map[Direction.UP.get3DDataValue()] = UP;
-@@ -627,51 +368,55 @@
-             map[Direction.EAST.get3DDataValue()] = EAST;
-         });
- 
--        AmbientVertexRemap(final int vert0, final int vert1, final int vert2, final int vert3) {
-+        AmbientVertexRemap(int vert0, int vert1, int vert2, int vert3) {
-             this.vert0 = vert0;
-             this.vert1 = vert1;
-             this.vert2 = vert2;
-             this.vert3 = vert3;
-         }
- 
--        public static BlockModelLighter.AmbientVertexRemap fromFacing(final Direction direction) {
-+        public static BlockModelLighter.AmbientVertexRemap fromFacing(Direction direction) {
-             return BY_FACING[direction.get3DDataValue()];
-         }
+@@ -627,9 +379,12 @@
      }
  
-     @OnlyIn(Dist.CLIENT)
      public static class Cache {
 +
          private boolean enabled;
@@ -741,10 +694,9 @@
              Long2IntLinkedOpenHashMap map = new Long2IntLinkedOpenHashMap(100, 0.25F) {
 +
                  @Override
--                protected void rehash(final int newN) {
-+                protected void rehash(int newN) {
+                 protected void rehash(int newN) {
                  }
-             };
+@@ -637,8 +392,10 @@
              map.defaultReturnValue(Integer.MAX_VALUE);
              return map;
          });
@@ -753,10 +705,9 @@
              Long2FloatLinkedOpenHashMap map = new Long2FloatLinkedOpenHashMap(100, 0.25F) {
 +
                  @Override
--                protected void rehash(final int newN) {
-+                protected void rehash(int newN) {
+                 protected void rehash(int newN) {
                  }
-             };
+@@ -646,18 +403,17 @@
              map.defaultReturnValue(Float.NaN);
              return map;
          });
@@ -776,21 +727,7 @@
              this.colorCache.put(key, value);
              return value;
          };
-@@ -686,11 +431,11 @@
-             this.brightnessCache.clear();
-         }
- 
--        public int getLightCoords(final BlockState state, final BlockAndTintGetter level, final BlockPos pos) {
-+        public int getLightCoords(BlockState state, BlockAndTintGetter level, BlockPos pos) {
-             return LightCoordsUtil.getLightCoords(this.enabled ? this.cachedBrightnessGetter : LightCoordsUtil.BrightnessGetter.DEFAULT, level, state, pos);
-         }
- 
--        public float getShadeBrightness(final BlockState state, final BlockAndTintGetter level, final BlockPos pos) {
-+        public float getShadeBrightness(BlockState state, BlockAndTintGetter level, BlockPos pos) {
-             long key = pos.asLong();
-             if (this.enabled) {
-                 float cached = this.brightnessCache.get(key);
-@@ -698,22 +443,20 @@
+@@ -684,21 +440,19 @@
                      return cached;
                  }
              }
@@ -808,24 +745,21 @@
          }
      }
  
-     @OnlyIn(Dist.CLIENT)
      private enum SizeInfo {
 +
          DOWN(0),
          UP(1),
          NORTH(2),
-@@ -728,10 +471,11 @@
+@@ -713,6 +467,7 @@
          FLIP_EAST(11);
  
          public static final int COUNT = values().length;
 +
          private final int index;
  
--        SizeInfo(final int index) {
-+        SizeInfo(int index) {
-             this.index = index;
+         SizeInfo(int index) {
+@@ -720,3 +475,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

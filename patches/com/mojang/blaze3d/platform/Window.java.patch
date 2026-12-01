@@ -1,6 +1,6 @@
 --- a/com/mojang/blaze3d/platform/Window.java
 +++ b/com/mojang/blaze3d/platform/Window.java
-@@ -37,65 +37,87 @@
+@@ -37,55 +37,87 @@
  
  @OnlyIn(Dist.CLIENT)
  public final class Window implements AutoCloseable {
@@ -22,6 +22,8 @@
      private final MonitorManager monitorManager;
 +
      private final long handle;
++
+     private final boolean wayland;
 +
 +    private boolean closed;
 +
@@ -71,6 +73,8 @@
 +    @Nullable
 +    private Runnable closeCallback;
 +
+     private boolean needsBorderlessFullscreenPadding;
++
      private boolean allowCursorChanges;
 +
      private boolean quitShortcuts;
@@ -82,33 +86,20 @@
      private boolean borderlessFullscreen;
  
 -    public Window(
--        final WindowEventHandler eventHandler,
--        final DisplayData displayData,
--        final @Nullable String fullscreenVideoModeString,
--        final boolean exclusiveFullscreen,
--        final String title,
--        final MonitorManager monitorManager,
--        final GpuBackend backend
--    ) {
-+    public Window(WindowEventHandler eventHandler, DisplayData displayData, @Nullable String fullscreenVideoModeString, boolean exclusiveFullscreen, String title, MonitorManager monitorManager, GpuBackend backend) {
-         this(eventHandler, displayData, fullscreenVideoModeString, exclusiveFullscreen, title, monitorManager, backend, 0);
-     }
- 
--    public Window(
--        final WindowEventHandler eventHandler,
--        final DisplayData displayData,
--        final @Nullable String fullscreenVideoModeString,
--        final boolean exclusiveFullscreen,
--        final String title,
--        final MonitorManager monitorManager,
--        final GpuBackend backend,
--        final int maximumSize
+-        WindowEventHandler eventHandler,
+-        DisplayData displayData,
+-        @Nullable String fullscreenVideoModeString,
+-        boolean exclusiveFullscreen,
+-        String title,
+-        MonitorManager monitorManager,
+-        GpuBackend backend,
+-        int maximumSize
 -    ) {
 +    public Window(WindowEventHandler eventHandler, DisplayData displayData, @Nullable String fullscreenVideoModeString, boolean exclusiveFullscreen, String title, MonitorManager monitorManager, GpuBackend backend, int maximumSize) {
          this.monitorManager = monitorManager;
          this.exclusiveFullscreen = exclusiveFullscreen;
          this.eventHandler = eventHandler;
-@@ -103,13 +125,10 @@
+@@ -93,13 +125,10 @@
          if (optionsMode.isPresent()) {
              this.preferredFullscreenVideoMode = optionsMode;
          } else if (displayData.fullscreenWidth().isPresent() && displayData.fullscreenHeight().isPresent()) {
@@ -122,8 +113,8 @@
 -
          this.fullscreenRequested = displayData.isFullscreen();
          Monitor initialMonitor = monitorManager.getMonitor(SDLVideo.SDL_GetPrimaryDisplay());
-         this.windowedWidth = this.width = allowedWindowMinSize(displayData.width(), 320);
-@@ -127,12 +146,10 @@
+         this.width = Math.max(displayData.width(), 320);
+@@ -121,12 +150,10 @@
                  if (!SDLVideo.SDL_GetWindowPosition(this.handle, actualX, actualY)) {
                      throw new IllegalStateException("Failed to query initial window position: " + SDLError.SDL_GetError());
                  }
@@ -136,27 +127,22 @@
          this.setMode();
          this.refreshFramebufferSize();
      }
-@@ -142,35 +159,36 @@
-         return platform == null ? "unknown platform" : platform;
+@@ -135,7 +162,8 @@
+         return Objects.requireNonNullElse(SDLPlatform.SDL_GetPlatform(), "unknown platform");
      }
  
--    private static @Nullable SDL_Surface createIconSurface(final NativeImage image) {
+-    private static @Nullable SDL_Surface createIconSurface(NativeImage image) {
 +    @Nullable
 +    private static SDL_Surface createIconSurface(NativeImage image) {
          int pitch = image.getWidth() * 4;
          return SDLSurface.SDL_CreateSurfaceFrom(image.getWidth(), image.getHeight(), 376840196, image.getPixelBytes(), pitch);
      }
- 
--    private long createWindow(final GpuBackend backend, final int width, final int height, final String title) {
-+    private long createWindow(GpuBackend backend, int width, int height, String title) {
-         long flags = 8224L;
-         long windowHandle = backend.createWindow(title, width, height, 8224L);
+@@ -146,23 +174,23 @@
          if (windowHandle == 0L) {
              throw new IllegalStateException("Failed to create window: " + Objects.requireNonNullElse(SDLError.SDL_GetError(), "<no error>"));
          }
 -
          SDLVideo.SDL_SetWindowMinimumSize(windowHandle, 320, 240);
-         LOGGER.info("Created window using SDL video driver: {}", SDLVideo.SDL_GetCurrentVideoDriver());
          return windowHandle;
      }
  
@@ -179,51 +165,45 @@
          int displayId = SDLVideo.SDL_GetDisplayForWindow(this.handle);
          return displayId == 0 ? null : SDLVideo.SDL_GetCurrentDisplayMode(displayId);
      }
-@@ -179,8 +197,8 @@
-         return this.shouldClose;
+@@ -172,11 +200,9 @@
+         if (!SDLVideo.SDL_ShowWindow(this.handle)) {
+             LOGGER.warn("Failed to show window: {}", SDLError.SDL_GetError());
+         }
+-
+         if (!SDLVideo.SDL_SyncWindow(this.handle)) {
+             LOGGER.warn("Failed to synchronize SDL window after showing it: {}", SDLError.SDL_GetError());
+         }
+-
+         this.updateFullscreenState();
+         this.refreshFramebufferSize();
+     }
+@@ -186,7 +212,7 @@
      }
  
--    public void handleEvent(final SDL_Event event) {
+     public void handleEvent(SDL_Event event) {
 -        switch (event.type()) {
-+    public void handleEvent(SDL_Event event) {
 +        switch(event.type()) {
              case 256:
              case 528:
                  this.onQuitRequested();
-@@ -232,7 +250,7 @@
-         }
-     }
+@@ -272,7 +298,7 @@
  
--    private void onDisplayModeChanged(final int displayId) {
-+    private void onDisplayModeChanged(int displayId) {
-         this.monitorManager.onDisplayModeChanged(displayId);
-         this.refreshFramebufferSize();
-         this.eventHandler.framebufferSizeChanged();
-@@ -259,9 +277,9 @@
-         }
-     }
- 
--    public void setIcon(final PackMetadataResources resources, final IconSet iconSet) throws IOException {
-+    public void setIcon(PackMetadataResources resources, IconSet iconSet) throws IOException {
+     public void setIcon(PackMetadataResources resources, IconSet iconSet) throws IOException {
          Util.OS platform = Util.getPlatform();
 -        switch (platform) {
 +        switch(platform) {
              case WINDOWS:
              case LINUX:
              case SOLARIS:
-@@ -273,10 +291,9 @@
-         }
-     }
- 
--    private void setIcon(final List<IoSupplier<InputStream>> iconStreams) throws IOException {
-+    private void setIcon(List<IoSupplier<InputStream>> iconStreams) throws IOException {
+@@ -287,7 +313,6 @@
+     private void setIcon(List<IoSupplier<InputStream>> iconStreams) throws IOException {
          if (!iconStreams.isEmpty()) {
              List<NativeImage> images = new ArrayList<>(iconStreams.size());
 -
              try {
                  SDL_Surface primarySurface = createIconSurface(iconStreams.getFirst(), images);
                  if (primarySurface != null) {
-@@ -286,15 +303,12 @@
+@@ -297,15 +322,12 @@
                              if (!SDLSurface.SDL_AddSurfaceAlternateImage(primarySurface, surface)) {
                                  LOGGER.warn("Failed to add {}x{} icon as alternate window icon image: {}", surface.w(), surface.h(), SDLError.SDL_GetError());
                              }
@@ -239,11 +219,11 @@
                      SDLSurface.SDL_DestroySurface(primarySurface);
                      return;
                  }
-@@ -304,14 +318,14 @@
+@@ -315,14 +337,14 @@
          }
      }
  
--    private static @Nullable SDL_Surface createIconSurface(final IoSupplier<InputStream> iconStream, final List<NativeImage> images) throws IOException {
+-    private static @Nullable SDL_Surface createIconSurface(IoSupplier<InputStream> iconStream, List<NativeImage> images) throws IOException {
 +    @Nullable
 +    private static SDL_Surface createIconSurface(IoSupplier<InputStream> iconStream, List<NativeImage> images) throws IOException {
          NativeImage image = NativeImage.read(iconStream.get());
@@ -256,12 +236,9 @@
          return surface;
      }
  
-@@ -319,17 +333,22 @@
-         return this.errorSection;
-     }
+@@ -332,11 +354,16 @@
  
--    public void setErrorSection(final String string) {
-+    public void setErrorSection(String string) {
+     public void setErrorSection(String string) {
          this.errorSection = string;
 +        if (string.equals("Startup"))
 +            net.optifine.util.TextureUtils.registerTickableTextures();
@@ -276,35 +253,15 @@
          SDLVideo.SDL_DestroyWindow(this.handle);
      }
  
--    private void onMove(final int x, final int y) {
-+    private void onMove(int x, int y) {
-         this.x = x;
-         this.y = y;
+@@ -355,7 +382,6 @@
          if (!this.isWindowFullscreen()) {
-@@ -338,14 +357,13 @@
-         }
-     }
- 
--    private void onResize(final int newWidth, final int newHeight) {
-+    private void onResize(int newWidth, int newHeight) {
-         this.width = newWidth;
-         this.height = newHeight;
-         if (!this.isWindowFullscreen()) {
-             this.windowedWidth = allowedWindowMinSize(newWidth, 320);
-             this.windowedHeight = allowedWindowMinSize(newHeight, 240);
+             this.setWindowedSize(newWidth, newHeight);
          }
 -
-         this.updateWindowMouseGrab();
-         if (Minecraft.getInstance().mouseHandler.isMouseGrabbed()) {
-             double xpos = this.getScreenWidth() / 2.0;
-@@ -354,13 +372,12 @@
-         }
+         this.refreshMouseState();
      }
  
--    private void onFramebufferResize(final int newWidth, final int newHeight) {
-+    private void onFramebufferResize(int newWidth, int newHeight) {
-         if (newWidth > 0 && newHeight > 0) {
-             int oldWidth = this.getWidth();
+@@ -370,7 +396,6 @@
              int oldHeight = this.getHeight();
              this.framebufferWidth = newWidth - this.framebufferWidthPadding();
              this.framebufferHeight = newHeight;
@@ -312,38 +269,15 @@
              try {
                  this.eventHandler.framebufferSizeChanged();
              } catch (Exception e) {
-@@ -395,11 +412,11 @@
-         }
-     }
- 
--    private void onFocus(final boolean focused) {
-+    private void onFocus(boolean focused) {
-         this.focused = focused;
-     }
- 
--    private void onIconified(final boolean iconified) {
-+    private void onIconified(boolean iconified) {
-         this.iconified = iconified;
-         Minecraft.getInstance().invalidateSurfaceConfiguration();
-     }
-@@ -416,7 +433,7 @@
-         return this.preferredFullscreenVideoMode;
-     }
- 
--    public void setPreferredFullscreenVideoMode(final Optional<VideoMode> preferredFullscreenVideoMode) {
-+    public void setPreferredFullscreenVideoMode(Optional<VideoMode> preferredFullscreenVideoMode) {
-         boolean changed = !preferredFullscreenVideoMode.equals(this.preferredFullscreenVideoMode);
-         this.preferredFullscreenVideoMode = preferredFullscreenVideoMode;
-         if (changed) {
-@@ -441,7 +458,6 @@
-             this.windowedWidth = allowedWindowMinSize(this.width, 320);
-             this.windowedHeight = allowedWindowMinSize(this.height, 240);
+@@ -450,7 +475,6 @@
+             this.windowedY = this.y;
+             this.setWindowedSize(this.width, this.height);
          }
 -
          boolean success = this.fullscreenRequested ? this.applyFullscreen() : this.applyWindowed();
          if (!success) {
              LOGGER.error("Couldn't {} fullscreen: {}", this.fullscreenRequested ? "enter" : "leave", SDLError.SDL_GetError());
-@@ -454,7 +470,6 @@
+@@ -463,7 +487,6 @@
              if (!this.isExclusiveFullscreen()) {
                  this.updateWindowMouseGrab();
              }
@@ -351,7 +285,7 @@
              if (this.exclusiveFullscreen && this.fullscreen && !this.isExclusiveFullscreen()) {
                  LOGGER.info("Exclusive fullscreen request resolved to borderless desktop");
              }
-@@ -480,7 +495,6 @@
+@@ -489,7 +512,6 @@
          if (this.useBorderlessFullscreenWindow()) {
              return this.applyBorderlessFullscreenWindow();
          }
@@ -359,7 +293,7 @@
          this.leaveBorderlessFullscreenWindow();
          return this.applyFullscreenMode() && SDLVideo.SDL_SetWindowFullscreen(this.handle, true);
      }
-@@ -513,18 +527,13 @@
+@@ -522,18 +544,13 @@
              LOGGER.warn("Failed to find suitable monitor for exclusive fullscreen, falling back to borderless fullscreen");
              return this.applyBorderlessFullscreen();
          }
@@ -379,20 +313,18 @@
              LOGGER.warn("No matching exclusive fullscreen mode found for {}, falling back to borderless fullscreen", videoMode);
              return this.applyBorderlessFullscreen();
          }
-@@ -532,11 +541,7 @@
+@@ -541,9 +558,7 @@
  
      private boolean applyWindowed() {
          this.leaveBorderlessFullscreenWindow();
 -        return !SDLVideo.SDL_SetWindowFullscreen(this.handle, false)
 -            ? false
--            : this.setWindowSizeAndPosition(
--                this.windowedX, this.windowedY, allowedWindowMinSize(this.windowedWidth, 320), allowedWindowMinSize(this.windowedHeight, 240)
--            );
-+        return !SDLVideo.SDL_SetWindowFullscreen(this.handle, false) ? false : this.setWindowSizeAndPosition(this.windowedX, this.windowedY, allowedWindowMinSize(this.windowedWidth, 320), allowedWindowMinSize(this.windowedHeight, 240));
+-            : this.setWindowSizeAndPosition(this.windowedX, this.windowedY, this.windowedWidth, this.windowedHeight);
++        return !SDLVideo.SDL_SetWindowFullscreen(this.handle, false) ? false : this.setWindowSizeAndPosition(this.windowedX, this.windowedY, this.windowedWidth, this.windowedHeight);
      }
  
      private boolean applyBorderlessFullscreenWindow() {
-@@ -545,21 +550,18 @@
+@@ -552,21 +567,18 @@
              LOGGER.warn("Failed to find suitable monitor for borderless fullscreen, falling back to SDL borderless fullscreen");
              return this.applySdlBorderlessFullscreen();
          }
@@ -411,19 +343,10 @@
                      LOGGER.warn("Failed to remove window decorations for borderless fullscreen: {}", SDLError.SDL_GetError());
                  }
 -
-                 return this.setWindowSizeAndPosition(bounds.x(), bounds.y(), bounds.w() + 1, bounds.h());
+                 return this.setWindowSizeAndPosition(bounds.x(), bounds.y(), bounds.w() + this.framebufferWidthPadding(), bounds.h());
              } else {
                  return false;
-@@ -581,7 +583,7 @@
-         }
-     }
- 
--    private boolean setWindowSizeAndPosition(final int windowX, final int windowY, final int windowWidth, final int windowHeight) {
-+    private boolean setWindowSizeAndPosition(int windowX, int windowY, int windowWidth, int windowHeight) {
-         this.x = windowX;
-         this.y = windowY;
-         this.width = windowWidth;
-@@ -589,11 +591,9 @@
+@@ -596,11 +608,9 @@
          if (!SDLVideo.SDL_SetWindowSize(this.handle, this.width, this.height)) {
              return false;
          }
@@ -435,29 +358,9 @@
          return true;
      }
  
-@@ -601,7 +601,7 @@
-         return SDLVideo.SDL_SetWindowFullscreenMode(this.handle, null);
-     }
+@@ -631,21 +641,12 @@
  
--    public void setExclusiveFullscreen(final boolean exclusiveFullscreen) {
-+    public void setExclusiveFullscreen(boolean exclusiveFullscreen) {
-         if (this.exclusiveFullscreen != exclusiveFullscreen) {
-             this.exclusiveFullscreen = exclusiveFullscreen;
-             if (this.fullscreenRequested) {
-@@ -611,38 +611,29 @@
-         }
-     }
- 
--    public void setWindowed(final int width, final int height) {
-+    public void setWindowed(int width, int height) {
-         this.windowedWidth = allowedWindowMinSize(width, 320);
-         this.windowedHeight = allowedWindowMinSize(height, 240);
-         this.fullscreenRequested = false;
-         this.setMode();
-     }
- 
--    public int calculateScale(final int maxScale, final boolean enforceUnicode) {
-+    public int calculateScale(int maxScale, boolean enforceUnicode) {
+     public int calculateScale(int maxScale, boolean enforceUnicode) {
          int scale = 1;
 -
 -        while (
@@ -478,49 +381,9 @@
          return scale;
      }
  
--    public void setTitle(final String title) {
-+    public void setTitle(String title) {
-         SDLVideo.SDL_SetWindowTitle(this.handle, title);
-     }
+@@ -723,8 +724,8 @@
  
--    public void setWindowMaxSize(final int width, final int height) {
-+    public void setWindowMaxSize(int width, int height) {
-         SDLVideo.SDL_SetWindowMaximumSize(this.handle, width, height);
-     }
- 
-@@ -650,7 +641,7 @@
-         return this.handle;
-     }
- 
--    public void setFullscreen(final boolean fullscreen) {
-+    public void setFullscreen(boolean fullscreen) {
-         this.fullscreenRequested = fullscreen;
-     }
- 
-@@ -666,7 +657,7 @@
-         return this.framebufferWidth;
-     }
- 
--    public void setWidth(final int width) {
-+    public void setWidth(int width) {
-         this.framebufferWidth = width;
-     }
- 
-@@ -674,7 +665,7 @@
-         return this.framebufferHeight;
-     }
- 
--    public void setHeight(final int height) {
-+    public void setHeight(int height) {
-         this.framebufferHeight = height;
-     }
- 
-@@ -706,10 +697,10 @@
-         return this.guiScale;
-     }
- 
--    public void setGuiScale(final int guiScale) {
-+    public void setGuiScale(int guiScale) {
+     public void setGuiScale(int guiScale) {
          this.guiScale = guiScale;
 -        this.guiScaledWidth = (int)Math.ceil((double)this.framebufferWidth / guiScale);
 -        this.guiScaledHeight = (int)Math.ceil((double)this.framebufferHeight / guiScale);
@@ -529,7 +392,7 @@
      }
  
      public float getPixelDensity() {
-@@ -717,24 +708,25 @@
+@@ -732,7 +733,8 @@
          return density > 0.0F ? density : 1.0F;
      }
  
@@ -539,52 +402,19 @@
          return this.monitorManager.findBestMonitor(this);
      }
  
--    public void setWindowCloseCallback(final Runnable task) {
-+    public void setWindowCloseCallback(Runnable task) {
-         this.closeCallback = task;
+@@ -770,8 +772,20 @@
      }
  
--    public void setAllowCursorChanges(final boolean value) {
-+    public void setAllowCursorChanges(boolean value) {
-         this.allowCursorChanges = value;
-     }
- 
--    public void setQuitShortcuts(final boolean value) {
-+    public void setQuitShortcuts(boolean value) {
-         this.quitShortcuts = value;
-         SDLHints.SDL_SetHint("SDL_WINDOWS_CLOSE_ON_ALT_F4", value ? "1" : "0");
-     }
- 
--    public void selectCursor(final CursorType cursor) {
-+    public void selectCursor(CursorType cursor) {
-         CursorType effectiveCursor = this.allowCursorChanges ? cursor : CursorType.DEFAULT;
-         if (this.currentCursor != effectiveCursor) {
-             this.currentCursor = effectiveCursor;
-@@ -746,7 +738,7 @@
-         return Math.max(2.5F, this.getWidth() / 1920.0F * 2.5F);
-     }
- 
--    private static int allowedWindowMinSize(final int size, final int minSize) {
-+    private static int allowedWindowMinSize(int size, int minSize) {
-         return Math.max(size, minSize);
-     }
- 
-@@ -756,8 +748,19 @@
- 
-     @OnlyIn(Dist.CLIENT)
      public static class WindowInitFailed extends SilentInitException {
--        public WindowInitFailed(final String message) {
 +
-+        public WindowInitFailed(String message) {
+         public WindowInitFailed(String message) {
              super(message);
          }
      }
--}
-\ No newline at end of file
 +
 +    public boolean isClosed() {
 +        return this.closed;
-+    }
+ }
 +
 +    public void resizeFramebuffer(int width, int height) {
 +        this.framebufferWidth = Math.max(1, width);
@@ -592,3 +422,4 @@
 +        this.eventHandler.framebufferSizeChanged();
 +    }
 +}
++

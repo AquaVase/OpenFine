@@ -1,8 +1,8 @@
 --- a/net/minecraft/client/renderer/ScreenEffectRenderer.java
 +++ b/net/minecraft/client/renderer/ScreenEffectRenderer.java
-@@ -18,61 +18,65 @@
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -18,11 +18,26 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.joml.Matrix4f;
 +import net.minecraft.client.Minecraft;
 +import net.minecraft.client.player.LocalPlayer;
@@ -26,18 +26,13 @@
 +
      private final SpriteGetter sprites;
  
--    public ScreenEffectRenderer(final GameRenderer gameRenderer, final SpriteGetter sprites) {
-+    public ScreenEffectRenderer(GameRenderer gameRenderer, SpriteGetter sprites) {
-         this.gameRenderer = gameRenderer;
+     public ScreenEffectRenderer(GameRenderer gameRenderer, SpriteGetter sprites) {
+@@ -30,45 +45,38 @@
          this.sprites = sprites;
      }
  
 -    public void submit(
--        final float partialTicks,
--        final SubmitNodeCollector submitNodeCollector,
--        final PlayerRenderState playerRenderState,
--        final CameraRenderState cameraRenderState,
--        final boolean hideGui
+-        float partialTicks, SubmitNodeCollector submitNodeCollector, PlayerRenderState playerRenderState, CameraRenderState cameraRenderState, boolean hideGui
 -    ) {
 +    public void submit(float partialTicks, SubmitNodeCollector submitNodeCollector, PlayerRenderState playerRenderState, CameraRenderState cameraRenderState, boolean hideGui) {
          PoseStack poseStack = new PoseStack();
@@ -56,11 +51,10 @@
 -                );
 +                var player = Minecraft.getInstance().player;
 +                var overlay = getOverlayBlock(player);
-+                boolean rendered = overlay != null && net.optifine.reflect.Reflector.ForgeHooksClient_renderBlockOverlay.exists()
-+                    && net.optifine.reflect.Reflector.ForgeHooksClient_renderBlockOverlay.callBoolean(player, poseStack,
-+                        net.optifine.reflect.Reflector.getFieldValue(net.optifine.reflect.Reflector.RenderBlockScreenEffectEvent_OverlayType_BLOCK), overlay.getLeft(), overlay.getRight());
++                boolean rendered = overlay != null && net.optifine.reflect.Reflector.ForgeHooksClient_renderBlockOverlay.exists() && net.optifine.reflect.Reflector.ForgeHooksClient_renderBlockOverlay.callBoolean(player, poseStack, net.optifine.reflect.Reflector.getFieldValue(net.optifine.reflect.Reflector.RenderBlockScreenEffectEvent_OverlayType_BLOCK), overlay.getLeft(), overlay.getRight());
 +                if (!rendered) {
-+                    if (SmartAnimations.isActive() && overlay != null) SmartAnimations.spriteRendered(Minecraft.getInstance().getModelManager().getBlockStateModelSet().getParticleMaterial(overlay.getLeft()).sprite());
++                    if (SmartAnimations.isActive() && overlay != null)
++                        SmartAnimations.spriteRendered(Minecraft.getInstance().getModelManager().getBlockStateModelSet().getParticleMaterial(overlay.getLeft()).sprite());
 +                    submitBlockSprite(playerRenderState.blockOverlay.atlasLocation(), playerRenderState.blockOverlay.u0(), playerRenderState.blockOverlay.v0(), playerRenderState.blockOverlay.u1(), playerRenderState.blockOverlay.v1(), poseStack, submitNodeCollector, -15132391);
              }
 -
@@ -74,7 +68,8 @@
 -                if (playerRenderState.isOnFire) {
 +                if (playerRenderState.isOnFire && !net.optifine.reflect.Reflector.ForgeHooksClient_renderFireOverlay.callBoolean(Minecraft.getInstance().player, poseStack)) {
                      TextureAtlasSprite fireSprite = this.sprites.get(ModelBakery.FIRE_1);
-+                    if (SmartAnimations.isActive()) SmartAnimations.spriteRendered(fireSprite);
++                    if (SmartAnimations.isActive())
++                        SmartAnimations.spriteRendered(fireSprite);
                      submitFire(poseStack, submitNodeCollector, fireSprite);
                  }
              }
@@ -86,13 +81,13 @@
      }
  
 -    private void renderItemActivationAnimation(
--        final PlayerRenderState playerRenderState, final PoseStack poseStack, final float partialTicks, final SubmitNodeCollector submitNodeCollector
+-        PlayerRenderState playerRenderState, PoseStack poseStack, float partialTicks, SubmitNodeCollector submitNodeCollector
 -    ) {
 +    private void renderItemActivationAnimation(PlayerRenderState playerRenderState, PoseStack poseStack, float partialTicks, SubmitNodeCollector submitNodeCollector) {
          PlayerRenderState.ItemActivationRenderState itemActivation = playerRenderState.itemActivation;
          if (itemActivation != null) {
              int tick = 40 - itemActivation.ticks;
-@@ -82,7 +86,7 @@
+@@ -78,7 +86,7 @@
              float smoothScale = 10.25F * tc * ts - 24.95F * ts * ts + 25.5F * tc - 13.8F * ts + 4.0F * scale;
              float piScale = smoothScale * (float) Math.PI;
              WindowRenderState windowState = this.gameRenderer.gameRenderState().windowRenderState;
@@ -101,19 +96,12 @@
              float offX = itemActivation.offX * 0.3F * aspectRatio;
              float offY = itemActivation.offY * 0.3F;
              poseStack.pushPose();
-@@ -98,48 +102,22 @@
+@@ -94,39 +102,21 @@
          }
      }
  
 -    private static void submitBlockSprite(
--        final Identifier atlasLocation,
--        final float u0,
--        final float v0,
--        final float u1,
--        final float v1,
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final int color
+-        Identifier atlasLocation, float u0, float v0, float u1, float v1, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int color
 -    ) {
 -        submitNodeCollector.submitCustomGeometry(
 -            poseStack,
@@ -124,13 +112,13 @@
 +        submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.blockScreenEffect(atlasLocation), (pose, builder) -> buildQuad(builder, pose.pose(), -1.0F, -1.0F, 1.0F, 1.0F, -0.5F, u1, v1, u0, v0, color));
      }
  
--    private static void submitWater(final PlayerRenderState.WaterOverlay waterOverlay, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector) {
+     private static void submitWater(PlayerRenderState.WaterOverlay waterOverlay, PoseStack poseStack, SubmitNodeCollector submitNodeCollector) {
 -        submitNodeCollector.submitCustomGeometry(
 -            poseStack,
 -            RenderTypes.blockScreenEffect(UNDERWATER_LOCATION),
 -            (pose, builder) -> {
-+    private static void submitWater(PlayerRenderState.WaterOverlay waterOverlay, PoseStack poseStack, SubmitNodeCollector submitNodeCollector) {
-+        if (Config.isShaders() && !Shaders.isUnderwaterOverlay()) return;
++        if (Config.isShaders() && !Shaders.isUnderwaterOverlay())
++            return;
 +        if (SmartAnimations.isActive()) {
 +            SmartAnimations.textureRendered(Minecraft.getInstance().getTextureManager().getTexture(UNDERWATER_LOCATION).getGlTextureId());
 +        }
@@ -156,49 +144,21 @@
 -        );
 -    }
  
--    private static void submitFire(final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final TextureAtlasSprite sprite) {
-+    private static void submitFire(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, TextureAtlasSprite sprite) {
+     private static void submitFire(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, TextureAtlasSprite sprite) {
          submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.fireScreenEffect(sprite.atlasLocation()), (basePose, builder) -> {
-             Matrix4f pose = new Matrix4f();
-             pose.set(basePose.pose());
-@@ -153,42 +131,52 @@
-         });
-     }
- 
--    private static void buildFireQuad(final TextureAtlasSprite sprite, final VertexConsumer builder, final Matrix4f pose) {
-+    private static void buildFireQuad(TextureAtlasSprite sprite, VertexConsumer builder, Matrix4f pose) {
-         float size = 1.0F;
+@@ -147,18 +137,48 @@
          buildSpriteQuad(builder, pose, sprite, -0.5F, -0.5F, 0.5F, 0.5F, -0.5F, -436207617);
      }
  
 -    private static void buildSpriteQuad(
--        final VertexConsumer builder,
--        final Matrix4f pose,
--        final TextureAtlasSprite sprite,
--        final float x0,
--        final float y0,
--        final float x1,
--        final float y1,
--        final float z,
--        final int color
+-        VertexConsumer builder, Matrix4f pose, TextureAtlasSprite sprite, float x0, float y0, float x1, float y1, float z, int color
 -    ) {
 +    private static void buildSpriteQuad(VertexConsumer builder, Matrix4f pose, TextureAtlasSprite sprite, float x0, float y0, float x1, float y1, float z, int color) {
          buildQuad(builder, pose, x0, y0, x1, y1, z, sprite.getU1(), sprite.getV1(), sprite.getU0(), sprite.getV0(), color);
      }
  
 -    private static void buildQuad(
--        final VertexConsumer builder,
--        final Matrix4f pose,
--        final float x0,
--        final float y0,
--        final float x1,
--        final float y1,
--        final float z,
--        final float u0,
--        final float v0,
--        final float u1,
--        final float v1,
--        final int color
+-        VertexConsumer builder, Matrix4f pose, float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, int color
 -    ) {
 +    private static void buildQuad(VertexConsumer builder, Matrix4f pose, float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, int color) {
          builder.addVertex(pose, x0, y0, z).setUv(u0, v0).setColor(color);
@@ -206,13 +166,11 @@
          builder.addVertex(pose, x1, y1, z).setUv(u1, v1).setColor(color);
          builder.addVertex(pose, x0, y1, z).setUv(u0, v1).setColor(color);
      }
--}
-\ No newline at end of file
 +
 +    private static Pair<BlockState, BlockPos> getOverlayBlock(Player player) {
 +        if (player.noPhysics) {
 +            return null;
-+        }
+ }
 +        MutableBlockPos testPos = new MutableBlockPos();
 +        for (int i = 0; i < 8; i++) {
 +            testPos.set(player.getX() + ((i >> 0) % 2 - 0.5F) * player.getBbWidth() * 0.8F, player.getEyeY() + ((i >> 1) % 2 - 0.5F) * 0.1F * player.getScale(), player.getZ() + ((i >> 2) % 2 - 0.5F) * player.getBbWidth() * 0.8F);
@@ -242,3 +200,4 @@
 +        }
 +    }
 +}
++

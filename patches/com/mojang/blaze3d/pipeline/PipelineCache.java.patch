@@ -1,22 +1,55 @@
 --- a/com/mojang/blaze3d/pipeline/PipelineCache.java
 +++ b/com/mojang/blaze3d/pipeline/PipelineCache.java
-@@ -29,6 +29,12 @@
+@@ -8,11 +8,16 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
++import com.mojang.blaze3d.pipeline.RenderPipeline;
++import com.mojang.blaze3d.pipeline.ShaderSource;
  
-     public @Nullable CompiledRenderPipeline get(final RenderPipeline pipeline) {
-         CompiledRenderPipeline cachedPipeline = this.cache.get(pipeline);
-+        if (cachedPipeline instanceof com.mojang.renderpearl.frontend.FrontendRenderPipeline frontend
-+                && !net.optifine.render.VertexFormatSnapshot.matches(frontend.vertexFormats(), pipeline.getVertexFormatBindings())) {
+ @OnlyIn(Dist.CLIENT)
+ public class PipelineCache implements AutoCloseable {
++
+     private final PipelineBuilder pipelineBuilder;
++
+     private final ShaderSource shaderSource;
++
+     private final Map<PipelineCache.Key, CompiledRenderPipeline> cache = new Object2ReferenceOpenHashMap<>();
+ 
+     public PipelineCache(PipelineBuilder pipelineBuilder, ShaderSource shaderSource) {
+@@ -24,21 +29,26 @@
+         this.cache.put(pipeline, compiled);
+     }
+ 
+-    public @Nullable CompiledRenderPipeline get(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
++    @Nullable
++    public CompiledRenderPipeline get(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
+         return this.get(new PipelineCache.Key(pipeline, subpass));
+     }
+ 
+-    public @Nullable CompiledRenderPipeline get(PipelineCache.Key key) {
++    @Nullable
++    public CompiledRenderPipeline get(PipelineCache.Key key) {
+         CompiledRenderPipeline cachedPipeline = this.cache.get(key);
++        if (cachedPipeline instanceof com.mojang.renderpearl.frontend.FrontendRenderPipeline frontend && !net.optifine.render.VertexFormatSnapshot.matches(frontend.vertexFormats(), key.pipeline().getVertexFormatBindings())) {
 +            cachedPipeline.close();
-+            this.cache.remove(pipeline);
++            this.cache.remove(key);
 +            cachedPipeline = null;
 +        }
          if (cachedPipeline != null) {
              return cachedPipeline;
          }
-@@ -52,4 +58,4 @@
-         this.clear();
-         this.shaderSource.close();
+-
+         CompiledRenderPipeline newPipeline = this.pipelineBuilder.compilePipeline(key.pipeline(), key.subpass(), this.shaderSource).finishCompile();
+         if (newPipeline == null) {
+             return null;
+         }
+-
+         this.cache.put(key, newPipeline);
+         return newPipeline;
      }
--}
-\ No newline at end of file
-+}
+@@ -57,3 +67,4 @@
+     public record Key(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
+     }
+ }
++

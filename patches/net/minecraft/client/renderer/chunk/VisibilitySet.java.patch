@@ -7,7 +7,7 @@
  import java.util.Locale;
  import java.util.Set;
  import net.minecraft.core.Direction;
-@@ -9,10 +8,12 @@
+@@ -9,9 +8,11 @@
  
  @OnlyIn(Dist.CLIENT)
  public class VisibilitySet {
@@ -15,28 +15,23 @@
      private static final int FACINGS = Direction.values().length;
 -    private final BitSet data = new BitSet(FACINGS * FACINGS);
  
--    public void add(final Set<Direction> directions) {
 +    private long bits;
 +
-+    public void add(Set<Direction> directions) {
+     public void add(Set<Direction> directions) {
          for (Direction direction1 : directions) {
              for (Direction direction2 : directions) {
-                 this.set(direction1, direction2, true);
-@@ -20,45 +21,63 @@
-         }
+@@ -21,44 +22,63 @@
      }
  
--    public void set(final Direction direction1, final Direction direction2, final boolean value) {
+     public void set(Direction direction1, Direction direction2, boolean value) {
 -        this.data.set(direction1.ordinal() + direction2.ordinal() * FACINGS, value);
 -        this.data.set(direction2.ordinal() + direction1.ordinal() * FACINGS, value);
-+    public void set(Direction direction1, Direction direction2, boolean value) {
 +        this.setBit(direction1.ordinal() + direction2.ordinal() * FACINGS, value);
 +        this.setBit(direction2.ordinal() + direction1.ordinal() * FACINGS, value);
      }
  
--    public void setAll(final boolean visible) {
+     public void setAll(boolean visible) {
 -        this.data.set(0, this.data.size(), visible);
-+    public void setAll(boolean visible) {
 +        if (visible) {
 +            this.bits = -1L;
 +        } else {
@@ -44,9 +39,8 @@
      }
 +    }
  
--    public boolean visibilityBetween(final Direction direction1, final Direction direction2) {
+     public boolean visibilityBetween(Direction direction1, Direction direction2) {
 -        return this.data.get(direction1.ordinal() + direction2.ordinal() * FACINGS);
-+    public boolean visibilityBetween(Direction direction1, Direction direction2) {
 +        return this.getBit(direction1.ordinal() + direction2.ordinal() * FACINGS);
      }
  
@@ -79,12 +73,10 @@
 -
          return builder.toString();
      }
--}
-\ No newline at end of file
 +
 +    private boolean getBit(int i) {
 +        return (this.bits & 1L << i) != 0L;
-+    }
+ }
 +
 +    private void setBit(int i, boolean on) {
 +        if (on) {
@@ -102,3 +94,4 @@
 +        this.bits &= ~(1L << i);
 +    }
 +}
++

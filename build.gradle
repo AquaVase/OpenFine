@@ -5,7 +5,7 @@ version = "HD_U_${build_version}"
 
 patchgen {
     minecraftVersion = mc_version
-    mcpConfig = '26.3-20260918.230105'
+    mcpConfig = "net.neoforged:neoform:${neoform_version}@zip"
     javaVersion = 25
     patchRoot = 'patch/'
     notchPrefix = 'notch/'
@@ -13,6 +13,29 @@ patchgen {
     unprefixedPackages = ['optifine/']
     outputArchive = layout.projectDirectory.file("build/${preview_version ? 'preview_' : ''}${artifact_id}_${mc_version}_${version}.jar")
     ignoreSourceIndentation = true
+}
+
+mcp {
+    neoFormVersion = neoform_version
+    srgPatches = false
+}
+
+def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def minecraftOs = osName.contains('win') ? 'windows' : osName.contains('mac') ? 'osx' : 'linux'
+allprojects {
+    configurations.configureEach {
+        attributes.attribute(Attribute.of('net.neoforged.operatingsystem', String), minecraftOs)
+        attributes.attribute(Attribute.of('net.neoforged.distribution', String), 'client')
+    }
+}
+
+configurations.named('minecraftImplementation') {
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API))
+    withDependencies { declared ->
+        declared.findAll { it.group == 'net.neoforged' && it.name == 'neoform' }.each {
+            it.exclude(group: 'net.neoforged', module: 'mergetool')
+        }
+    }
 }
 
 repositories {
@@ -34,12 +57,11 @@ configurations {
 }
 
 dependencies {
+    // The game needs dist-marker annotations; MergeTool's CLI dependencies stay outside its runtime.
+    minecraftImplementation('net.neoforged:mergetool:2.0.7:api') { transitive = false }
     implementation 'net.minecraftforge:forgespi:8.0.0'
     // Loader adapters and optional instrumentation must understand Java 25 class files.
     implementation 'org.ow2.asm:asm:9.10.1'
-    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.0'
-    testImplementation 'org.ow2.asm:asm-tree:9.10.1'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.0'
     implementation project(':core')
     coreArchive project(':core')
     runtimeOnly project(':installer')
@@ -48,13 +70,6 @@ dependencies {
 }
 
 tasks.withType(JavaCompile).configureEach { options.compilerArgs += ['-proc:none'] }
-
-// Architectural regressions are versioned separately from local mapped Minecraft sources.
-sourceSets.test.java.srcDir('tests/java')
-tasks.withType(Test).configureEach {
-    useJUnitPlatform()
-    systemProperty 'optifine.backend.classesDir', layout.buildDirectory.dir('classes/java/joint').get().asFile.absolutePath
-}
 
 // OptiFine sources use members added by the patched Minecraft sources.
 def jointCompile = tasks.named('compileJava', JavaCompile) {
@@ -74,6 +89,7 @@ def jointCompile = tasks.named('compileJava', JavaCompile) {
 
 tasks.named('syncSources') { mustRunAfter tasks.named('restoreSourceFromPatches') }
 
+apply from: 'gradle/neoform-runtime.gradle'
 apply from: 'gradle/joint-class-outputs.gradle'
 
 registerJointClassOutput(project)

@@ -21,6 +21,24 @@ public class GuiScreenOF extends Screen implements IGuiScreenOF {
     }
 
     @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        this.extractRenderState(graphics, graphics.mouseX(), graphics.mouseY(), this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+    }
+
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTicks) {
+        super.extractRenderState(graphics);
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+        this.extractBackground(graphics, graphics.mouseX(), graphics.mouseY(), this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+    }
+
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTicks) {
+        super.extractBackground(graphics);
+    }
+
+    @Override
     public boolean isMousePressed() {
         return this.mousePressed;
     }

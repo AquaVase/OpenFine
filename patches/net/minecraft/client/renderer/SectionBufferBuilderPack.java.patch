@@ -1,17 +1,13 @@
 --- a/net/minecraft/client/renderer/SectionBufferBuilderPack.java
 +++ b/net/minecraft/client/renderer/SectionBufferBuilderPack.java
-@@ -3,6 +3,10 @@
- import com.mojang.blaze3d.vertex.ByteBufferBuilder;
- import java.util.Arrays;
- import java.util.Map;
+@@ -7,14 +7,22 @@
+ import net.minecraft.util.Util;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import net.minecraft.client.color.block.BlockColors;
 +import net.minecraft.client.renderer.block.FluidRenderer;
 +import net.minecraft.client.renderer.block.FluidStateModelSet;
 +import net.minecraft.client.renderer.block.ModelBlockRenderer;
- import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
- import net.minecraft.util.Util;
- import net.minecraftforge.api.distmarker.Dist;
-@@ -10,12 +14,16 @@
  
  @OnlyIn(Dist.CLIENT)
  public class SectionBufferBuilderPack implements AutoCloseable {
@@ -21,28 +17,24 @@
 -        ChunkSectionLayer.class, layer -> new ByteBufferBuilder(layer.bufferSize())
 -    );
  
--    public ByteBufferBuilder buffer(final ChunkSectionLayer layer) {
 +    private final Map<ChunkSectionLayer, ByteBufferBuilder> buffers = Util.makeEnumMap(ChunkSectionLayer.class, layer -> new ByteBufferBuilder(layer.bufferSize()));
 +
 +    private ModelBlockRenderer blockRenderer;
 +
 +    private FluidRenderer fluidRenderer;
 +
-+    public ByteBufferBuilder buffer(ChunkSectionLayer layer) {
+     public ByteBufferBuilder buffer(ChunkSectionLayer layer) {
          return this.buffers.get(layer);
      }
- 
-@@ -31,4 +39,20 @@
+@@ -31,4 +39,21 @@
      public void close() {
          this.buffers.values().forEach(ByteBufferBuilder::close);
      }
--}
-\ No newline at end of file
 +
 +    public ModelBlockRenderer getModelBlockRenderer(boolean ambientOcclusion, boolean cull, BlockColors blockColors) {
 +        if (this.blockRenderer != null && this.blockRenderer.isAmbientOcclusion() == ambientOcclusion && this.blockRenderer.isCull() == cull && this.blockRenderer.getBlockColors() == blockColors) {
 +            return this.blockRenderer;
-+        }
+ }
 +        this.blockRenderer = new ModelBlockRenderer(ambientOcclusion, cull, blockColors);
 +        return this.blockRenderer;
 +    }
@@ -55,3 +47,4 @@
 +        return this.fluidRenderer;
 +    }
 +}
++

@@ -1,17 +1,10 @@
 --- a/net/minecraft/world/level/entity/EntitySection.java
 +++ b/net/minecraft/world/level/entity/EntitySection.java
-@@ -2,7 +2,9 @@
- 
- import com.mojang.logging.LogUtils;
- import java.util.Collection;
-+import java.util.List;
- import java.util.stream.Stream;
-+import net.minecraft.util.Continuation;
- import net.minecraft.util.AbortableIterationConsumer;
- import net.minecraft.util.ClassInstanceMultiMap;
- import net.minecraft.util.Continuation;
-@@ -11,46 +13,46 @@
+@@ -9,10 +9,14 @@
+ import net.minecraft.util.VisibleForDebug;
+ import net.minecraft.world.phys.AABB;
  import org.slf4j.Logger;
++import java.util.List;
  
  public class EntitySection<T extends EntityAccess> {
 +
@@ -21,26 +14,8 @@
 +
      private Visibility chunkStatus;
  
--    public EntitySection(final Class<T> entityClass, final Visibility chunkStatus) {
-+    public EntitySection(Class<T> entityClass, Visibility chunkStatus) {
-         this.chunkStatus = chunkStatus;
-         this.storage = new ClassInstanceMultiMap<>(entityClass);
-     }
- 
--    public void add(final T entity) {
-+    public void add(T entity) {
-         this.storage.add(entity);
-     }
- 
--    public boolean remove(final T entity) {
-+    public boolean remove(T entity) {
-         return this.storage.remove(entity);
-     }
- 
--    public Continuation getEntities(final AABB bb, final AbortableIterationConsumer<T> entities) {
-+    public Continuation getEntities(AABB bb, AbortableIterationConsumer<T> entities) {
-         for (T entity : this.storage) {
-             if (entity.getBoundingBox().intersects(bb) && entities.accept(entity).shouldAbort()) {
+     public EntitySection(Class<T> entityClass, Visibility chunkStatus) {
+@@ -34,7 +38,6 @@
                  return Continuation.ABORT;
              }
          }
@@ -48,9 +23,7 @@
          return Continuation.CONTINUE;
      }
  
--    public <U extends T> Continuation getEntities(final EntityTypeTest<T, U> type, final AABB bb, final AbortableIterationConsumer<? super U> consumer) {
-+    public <U extends T> Continuation getEntities(EntityTypeTest<T, U> type, AABB bb, AbortableIterationConsumer<? super U> consumer) {
-         Collection<? extends T> foundEntities = this.storage.find(type.getBaseClass());
+@@ -43,14 +46,12 @@
          if (foundEntities.isEmpty()) {
              return Continuation.CONTINUE;
          }
@@ -66,23 +39,13 @@
          return Continuation.CONTINUE;
      }
  
-@@ -66,7 +68,7 @@
-         return this.chunkStatus;
-     }
- 
--    public Visibility updateChunkStatus(final Visibility chunkStatus) {
-+    public Visibility updateChunkStatus(Visibility chunkStatus) {
-         Visibility prev = this.chunkStatus;
-         this.chunkStatus = chunkStatus;
-         return prev;
-@@ -76,4 +78,8 @@
+@@ -76,4 +77,9 @@
      public int size() {
          return this.storage.size();
      }
--}
-\ No newline at end of file
 +
 +    public List<T> getEntityList() {
 +        return this.storage.getValues();
-+    }
+ }
 +}
++

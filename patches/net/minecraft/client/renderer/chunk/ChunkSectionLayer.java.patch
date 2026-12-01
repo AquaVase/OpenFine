@@ -1,18 +1,20 @@
 --- a/net/minecraft/client/renderer/chunk/ChunkSectionLayer.java
 +++ b/net/minecraft/client/renderer/chunk/ChunkSectionLayer.java
-@@ -10,17 +10,22 @@
+@@ -13,16 +13,22 @@
  
  @OnlyIn(Dist.CLIENT)
  public enum ChunkSectionLayer {
--    SOLID(RenderPipelines.SOLID_TERRAIN, RenderPipelines.SOLID_TERRAIN_MULTIDRAW, 4194304, false),
--    CUTOUT(RenderPipelines.CUTOUT_TERRAIN, RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW, 4194304, false),
--    TRANSLUCENT(RenderPipelines.TRANSLUCENT_TERRAIN, RenderPipelines.TRANSLUCENT_TERRAIN_MULTIDRAW, 786432, true);
+-    SOLID(TerrainRenderPipelineVariant.SOLID, 4194304, false),
+-    CUTOUT(TerrainRenderPipelineVariant.CUTOUT, 4194304, false),
+-    TRANSLUCENT(TerrainRenderPipelineVariant.TRANSLUCENT, 786432, true);
  
-+    SOLID(RenderPipelines.SOLID_TERRAIN, RenderPipelines.SOLID_TERRAIN_MULTIDRAW, 4194304, false), CUTOUT(RenderPipelines.CUTOUT_TERRAIN, RenderPipelines.CUTOUT_TERRAIN_MULTIDRAW, 4194304, false), TRANSLUCENT(RenderPipelines.TRANSLUCENT_TERRAIN, RenderPipelines.TRANSLUCENT_TERRAIN_MULTIDRAW, 786432, true);
++    SOLID(TerrainRenderPipelineVariant.SOLID, 4194304, false), CUTOUT(TerrainRenderPipelineVariant.CUTOUT, 4194304, false), TRANSLUCENT(TerrainRenderPipelineVariant.TRANSLUCENT, 786432, true);
 +
-     private final RenderPipeline pipeline;
+     private final TerrainRenderPipelineVariant variant;
+-    private @Nullable VertexFormat vertexFormat;
 +
-     private final RenderPipeline multiDrawPipeline;
++    @Nullable
++    private VertexFormat vertexFormat;
 +
      private final int bufferSize;
 +
@@ -20,35 +22,28 @@
 +
      private final String label;
  
--    ChunkSectionLayer(final RenderPipeline pipeline, final RenderPipeline multiDrawPipeline, final int bufferSize, final boolean translucent) {
 +    public static final ChunkSectionLayer[] VALUES = values();
 +
-+    ChunkSectionLayer(RenderPipeline pipeline, RenderPipeline multiDrawPipeline, int bufferSize, boolean translucent) {
-         this.pipeline = pipeline;
-         this.multiDrawPipeline = multiDrawPipeline;
+     ChunkSectionLayer(TerrainRenderPipelineVariant variant, int bufferSize, boolean translucent) {
+         this.variant = variant;
          this.bufferSize = bufferSize;
-@@ -28,7 +33,7 @@
-         this.label = this.toString().toLowerCase(Locale.ROOT);
-     }
- 
--    public static ChunkSectionLayer byTransparency(final Transparency transparency) {
-+    public static ChunkSectionLayer byTransparency(Transparency transparency) {
-         if (transparency.hasTranslucent()) {
-             return TRANSLUCENT;
-         } else {
-@@ -36,7 +41,7 @@
+@@ -38,12 +44,8 @@
          }
      }
  
--    public RenderPipeline pipeline(final boolean multiDraw) {
-+    public RenderPipeline pipeline(boolean multiDraw) {
-         return multiDraw ? this.multiDrawPipeline : this.pipeline;
+-    public RenderPipeline pipeline(
+-        boolean multiDraw, boolean improvedFog, boolean cloudsInFog, boolean wireframe, @Nullable OitStage oitStage, boolean hasWaterMask
+-    ) {
+-        return RenderPipelines.terrain(
+-            new RenderPipelines.TerrainParameters(this.variant, improvedFog, cloudsInFog, multiDraw, wireframe, oitStage, hasWaterMask)
+-        );
++    public RenderPipeline pipeline(boolean multiDraw, boolean improvedFog, boolean cloudsInFog, boolean wireframe, @Nullable OitStage oitStage, boolean hasWaterMask) {
++        return RenderPipelines.terrain(new RenderPipelines.TerrainParameters(this.variant, improvedFog, cloudsInFog, multiDraw, wireframe, oitStage, hasWaterMask, true));
      }
  
-@@ -55,4 +60,4 @@
-     public VertexFormat vertexFormat() {
-         return this.pipeline.getVertexFormatBinding(0);
+     public int bufferSize() {
+@@ -66,3 +68,4 @@
+         return this.variant.vertexBakedFaceSize();
      }
--}
-\ No newline at end of file
-+}
+ }
++

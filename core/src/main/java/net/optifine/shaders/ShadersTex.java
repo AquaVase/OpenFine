@@ -13,7 +13,7 @@ import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -154,7 +154,7 @@ public class ShadersTex {
 
     public static void bindTexture(GpuTexture texture) { ShaderBackends.get().textures().bindTexture(texture); }
 
-    public static void bindTexture(AbstractTexture texture) { ShaderBackends.get().textures().bindTexture(texture); }
+    public static void bindTexture(TextureHandle texture) { ShaderBackends.get().textures().bindTexture(texture); }
 
     public static void initDynamicTextureNS(DynamicTexture tex) {
         MultiTexID multiTex = tex.getMultiTexID();
@@ -168,7 +168,7 @@ public class ShadersTex {
 
     public static void updateDynTexSubImage1(int[] src, int width, int height, int posX, int posY, int page) { ShaderBackends.get().textures().updateDynTexSubImage1(src, width, height, posX, posY, page); }
 
-    public static AbstractTexture createDefaultTexture() {
+    public static TextureHandle createDefaultTexture() {
         DynamicTexture tex = new DynamicTexture("Shaders.defaultTexture", 1, 1, true);
         tex.getPixels().setPixelABGR(0, 0, -1);
         tex.upload();

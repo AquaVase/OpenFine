@@ -1,18 +1,12 @@
 --- a/com/mojang/blaze3d/vertex/PoseStack.java
 +++ b/com/mojang/blaze3d/vertex/PoseStack.java
-@@ -9,51 +9,64 @@
- import net.minecraft.world.phys.Vec3;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.minecraftforge.client.extensions.IForgePoseStack;
-+import net.optifine.util.MathUtils;
- import org.joml.Matrix3f;
- import org.joml.Matrix4f;
- import org.joml.Matrix4fc;
-+import org.joml.Quaternionf;
+@@ -15,10 +15,15 @@
  import org.joml.Quaternionfc;
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
++import net.minecraftforge.client.extensions.IForgePoseStack;
++import net.optifine.util.MathUtils;
++import org.joml.Quaternionf;
  
  @OnlyIn(Dist.CLIENT)
 -public class PoseStack {
@@ -23,36 +17,19 @@
      private int lastIndex;
  
      public PoseStack() {
-         this.poses.add(new PoseStack.Pose());
+@@ -26,7 +31,7 @@
      }
  
--    public void translate(final double xo, final double yo, final double zo) {
+     public void translate(double xo, double yo, double zo) {
 -        this.translate((float)xo, (float)yo, (float)zo);
-+    public void translate(double xo, double yo, double zo) {
 +        this.translate((float) xo, (float) yo, (float) zo);
      }
  
--    public void translate(final float xo, final float yo, final float zo) {
-+    public void translate(float xo, float yo, float zo) {
-         this.last().translate(xo, yo, zo);
-     }
- 
--    public void translate(final Vec3 offset) {
-+    public void translate(Vec3 offset) {
-         this.translate(offset.x, offset.y, offset.z);
-     }
- 
--    public void scale(final float xScale, final float yScale, final float zScale) {
-+    public void scale(float xScale, float yScale, float zScale) {
-         this.last().scale(xScale, yScale, zScale);
-     }
- 
--    public void rotate(final Quaternionfc by) {
-+    public void rotate(Quaternionfc by) {
+     public void translate(float xo, float yo, float zo) {
+@@ -45,6 +50,14 @@
          this.last().rotate(by);
      }
  
--    public void rotate(final Axis axis, final float angle) {
 +    public void mulPose(Quaternionfc rotation) {
 +        this.rotate(rotation);
 +    }
@@ -61,20 +38,9 @@
 +        this.rotateAround(rotation, x, y, z);
 +    }
 +
-+    public void rotate(Axis axis, float angle) {
+     public void rotate(Axis axis, float angle) {
          this.last().rotate(axis, angle);
      }
- 
--    public void rotateDegrees(final Axis axis, final float angle) {
-+    public void rotateDegrees(Axis axis, float angle) {
-         this.last().rotateDegrees(axis, angle);
-     }
- 
--    public void rotateAround(final Quaternionfc rotation, final float pivotX, final float pivotY, final float pivotZ) {
-+    public void rotateAround(Quaternionfc rotation, float pivotX, float pivotY, float pivotZ) {
-         this.last().rotateAround(rotation, pivotX, pivotY, pivotZ);
-     }
- 
 @@ -71,7 +84,6 @@
          if (this.lastIndex == 0) {
              throw new NoSuchElementException();
@@ -83,7 +49,7 @@
          this.lastIndex--;
      }
  
-@@ -83,22 +95,60 @@
+@@ -83,6 +95,41 @@
          return this.lastIndex == 0;
      }
  
@@ -125,18 +91,9 @@
      public void setIdentity() {
          this.last().setIdentity();
      }
- 
--    public void mulPose(final Matrix4fc matrix) {
-+    public void mulPose(Matrix4fc matrix) {
-         this.last().mulPose(matrix);
+@@ -96,8 +143,11 @@
      }
  
--    public void mulPose(final Transformation matrix) {
-+    public void mulPose(Transformation matrix) {
-         this.last().mulPose(matrix);
-     }
- 
-     @OnlyIn(Dist.CLIENT)
      public static final class Pose {
 +
          private final Matrix4f pose = new Matrix4f();
@@ -146,37 +103,9 @@
          private boolean trustedNormals = true;
  
          private void computeNormalMatrix() {
-@@ -106,7 +156,7 @@
-             this.trustedNormals = false;
-         }
+@@ -134,13 +184,11 @@
  
--        public void set(final PoseStack.Pose pose) {
-+        public void set(PoseStack.Pose pose) {
-             this.pose.set(pose.pose);
-             this.normal.set(pose.normal);
-             this.trustedNormals = pose.trustedNormals;
-@@ -120,47 +170,45 @@
-             return this.normal;
-         }
- 
--        public Vector3f transformNormal(final Vector3fc normal, final Vector3f destination) {
-+        public Vector3f transformNormal(Vector3fc normal, Vector3f destination) {
-             return this.transformNormal(normal.x(), normal.y(), normal.z(), destination);
-         }
- 
--        public Vector3f transformNormal(final float x, final float y, final float z, final Vector3f destination) {
-+        public Vector3f transformNormal(float x, float y, float z, Vector3f destination) {
-             Vector3f result = this.normal.transform(x, y, z, destination);
-             return this.trustedNormals ? result : result.normalize();
-         }
- 
--        public Matrix4f translate(final float xo, final float yo, final float zo) {
-+        public Matrix4f translate(float xo, float yo, float zo) {
-             return this.pose.translate(xo, yo, zo);
-         }
- 
--        public void scale(final float xScale, final float yScale, final float zScale) {
-+        public void scale(float xScale, float yScale, float zScale) {
+         public void scale(float xScale, float yScale, float zScale) {
              this.pose.scale(xScale, yScale, zScale);
 -            if (Math.abs(xScale) == Math.abs(yScale) && Math.abs(yScale) == Math.abs(zScale)) {
 -                if (xScale < 0.0F || yScale < 0.0F || zScale < 0.0F) {
@@ -191,48 +120,7 @@
              }
          }
  
--        public void rotate(final Quaternionfc by) {
-+        public void rotate(Quaternionfc by) {
-             this.pose.rotate(by);
-             this.normal.rotate(by);
-         }
- 
--        public void rotate(final Axis axis, final float angle) {
-+        public void rotate(Axis axis, float angle) {
-             axis.rotate(this.pose, angle);
-             axis.rotate(this.normal, angle);
-         }
- 
--        public void rotateDegrees(final Axis axis, final float angle) {
-+        public void rotateDegrees(Axis axis, float angle) {
-             axis.rotateDegrees(this.pose, angle);
-             axis.rotateDegrees(this.normal, angle);
-         }
- 
--        public void rotateAround(final Quaternionfc rotation, final float pivotX, final float pivotY, final float pivotZ) {
-+        public void rotateAround(Quaternionfc rotation, float pivotX, float pivotY, float pivotZ) {
-             this.pose.rotateAround(rotation, pivotX, pivotY, pivotZ);
-             this.normal.rotate(rotation);
-         }
-@@ -171,7 +219,7 @@
-             this.trustedNormals = true;
-         }
- 
--        public void mulPose(final Matrix4fc matrix) {
-+        public void mulPose(Matrix4fc matrix) {
-             this.pose.mul(matrix);
-             if (!MatrixUtil.isPureTranslation(matrix)) {
-                 if (MatrixUtil.checkPropertyRaw(matrix, 16)) {
-@@ -182,7 +230,7 @@
-             }
-         }
- 
--        public void mulPose(final Transformation transformation) {
-+        public void mulPose(Transformation transformation) {
-             this.mulPose(transformation.getMatrix());
-         }
- 
-@@ -191,5 +239,10 @@
+@@ -190,5 +238,11 @@
              pose.set(this);
              return pose;
          }
@@ -241,7 +129,6 @@
 +        public String toString() {
 +            return this.pose.toString() + this.normal.toString();
      }
--}
-\ No newline at end of file
-+    }
+ }
 +}
++

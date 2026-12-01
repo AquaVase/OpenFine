@@ -1,6 +1,6 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlDevice.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlDevice.java
-@@ -43,74 +43,83 @@
+@@ -45,74 +45,83 @@
  import org.slf4j.Logger;
  
  @OnlyIn(Dist.CLIENT)
@@ -35,6 +35,8 @@
 +
      private final GlHeuristics heuristics;
 +
+     private final GlStateManager stateManager;
++
      private final GlCommandEncoder encoder;
 -    private final @Nullable GlDebug debugLog;
 +
@@ -45,9 +47,9 @@
 +
      private final DirectStateAccess directStateAccess;
 +
-     private final FrameBufferCache frameBufferCache = new FrameBufferCache();
+     private final FrameBufferCache frameBufferCache;
 +
-     private final BiFunction<GlProgram, BackendRenderPipeline.CreateInfo, VertexArray> vertexArraySource;
+     private final BiFunction<GlProgram, CompiledRenderPipeline.CreateInfo, VertexArray> vertexArraySource;
 +
      private final BufferStorage bufferStorage;
 +
@@ -56,11 +58,8 @@
      private final GlPipelineRecompiler recompiler;
 +
      private boolean shaderCompilerRequiresSacrifice = true;
-+
-     private long currentWindow = 0L;
  
--    public GlDevice(final GlBackend backend, final GpuDebugOptions debugOptions) throws BackendCreationException {
-+    public GlDevice(GlBackend backend, GpuDebugOptions debugOptions) throws BackendCreationException {
+     public GlDevice(GlBackend backend, GpuDebugOptions debugOptions) throws BackendCreationException {
          this.initialWindowHandle = backend.createWindow("Minecraft - RenderPearl OpenGL Hidden Utility Window", 320, 480, 2147614728L);
          if (this.initialWindowHandle == 0L) {
 -            throw new BackendCreationException(
@@ -81,7 +80,7 @@
          }
 -
          this.glContext = glContext;
-         this.makeCurrent(this.initialWindowHandle);
+         this.makeCurrent(0L);
 -
          try (MemoryStack stack = MemoryStack.stackPush()) {
              IntBuffer majorVersion = stack.callocInt(1);
@@ -108,15 +107,18 @@
              SDLVideo.SDL_DestroyWindow(secondWindow);
              GLCapabilities capabilities = GL.createCapabilities();
              Set<String> enabledExtensions = new HashSet<>();
-@@ -121,7 +130,6 @@
+@@ -123,9 +132,9 @@
              } else {
                  maxSupportedAnisotropy = 1;
              }
 -
-             this.heuristics = new GlHeuristics(GlStateManager._getString(7937), GlStateManager._getString(7936));
+             this.heuristics = new GlHeuristics(GL33C.glGetString(7937), GL33C.glGetString(7936));
+             this.stateManager = new GlStateManager();
++            this.directStateAccessEmulated = new DirectStateAccess.Emulated(this.stateManager);
              this.debugLog = GlDebug.enableDebugCallback(debugOptions.logLevel(), debugOptions.synchronousLogs(), enabledExtensions);
              this.debugLabels = GlDebugLabel.create(capabilities, debugOptions.useLabels(), enabledExtensions);
-@@ -134,22 +142,18 @@
+             this.bufferStorage = BufferStorage.create(capabilities, enabledExtensions, this.heuristics.couldBeIntelGen7() || this.heuristics.isNvidia());
+@@ -137,27 +146,21 @@
                  ARBClipControl.glClipControl(36001, 37727);
                  enabledExtensions.add("GL_ARB_clip_control");
              }
@@ -138,45 +140,34 @@
 -
              this.deviceInfo = this.heuristics.createDeviceInfo(capabilities, maxSupportedAnisotropy, enabledExtensions);
              this.encoder = new GlCommandEncoder(this);
-             this.recompiler = new GlPipelineRecompiler(this.debugLabels, this.deviceInfo.features().shaderDrawParameters());
-@@ -169,7 +173,7 @@
-     }
- 
-     @Override
--    public GpuSurfaceBackend createSurface(final long windowHandle, final BooleanSupplier isIconified) {
-+    public GpuSurfaceBackend createSurface(long windowHandle, BooleanSupplier isIconified) {
-         return new GlSurface(this, windowHandle, isIconified);
-     }
- 
-@@ -179,33 +183,17 @@
+-            this.recompiler = new GlPipelineRecompiler(
+-                this.stateManager, this.debugLabels, this.deviceInfo.features().shaderDrawParameters(), debugOptions.shaderDebug()
+-            );
++            this.recompiler = new GlPipelineRecompiler(this.stateManager, this.debugLabels, this.deviceInfo.features().shaderDrawParameters(), debugOptions.shaderDebug());
+             this.frameBufferCache = new FrameBufferCache(this.stateManager);
+         } catch (Throwable throwable) {
+             SDLVideo.SDL_GL_DestroyContext(glContext);
+@@ -194,24 +197,19 @@
      }
  
      @Override
 -    public GpuSampler createSampler(
--        final AddressMode addressModeU,
--        final AddressMode addressModeV,
--        final FilterMode minFilter,
--        final FilterMode magFilter,
--        final int maxAnisotropy,
--        final OptionalDouble maxLod
+-        AddressMode addressModeU, AddressMode addressModeV, FilterMode minFilter, FilterMode magFilter, int maxAnisotropy, OptionalDouble maxLod
 -    ) {
 +    public GpuSampler createSampler(AddressMode addressModeU, AddressMode addressModeV, FilterMode minFilter, FilterMode magFilter, int maxAnisotropy, OptionalDouble maxLod) {
-         return new GlSampler(addressModeU, addressModeV, minFilter, magFilter, maxAnisotropy, maxLod);
+         this.ensureCurrent();
+         return new GlSampler(this, addressModeU, addressModeV, minFilter, magFilter, maxAnisotropy, maxLod);
      }
  
      @Override
 -    public GpuTexture createTexture(
--        @Nullable String label,
--        final @GpuTexture.Usage int usage,
--        final GpuFormat format,
--        final int width,
--        final int height,
--        final int depthOrLayers,
--        final int mipLevels
+-        @Nullable String label, @GpuTexture.Usage int usage, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels
 -    ) {
 +    public GpuTexture createTexture(@Nullable String label, @GpuTexture.Usage int usage, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels) {
-         GlStateManager.clearGlErrors();
-         int id = GlStateManager._genTexture();
+         this.ensureCurrent();
+-        GlStateManager.clearGlErrors();
++        OptiFineGlStateManager.clearGlErrors();
+         int id = this.stateManager._genTexture();
          if (label == null) {
              label = String.valueOf(id);
          }
@@ -184,33 +175,44 @@
          boolean isCubemap = (usage & 16) != 0;
          int target;
          if (isCubemap) {
-@@ -215,39 +203,48 @@
-             GlStateManager._bindTexture(id);
+@@ -221,39 +219,59 @@
+             this.stateManager._bindTexture(id);
              target = 3553;
          }
 -
-         GlStateManager._texParameter(target, 33085, mipLevels - 1);
-         GlStateManager._texParameter(target, 33082, 0);
-         GlStateManager._texParameter(target, 33083, mipLevels - 1);
+         GL33C.glTexParameteri(target, 33085, mipLevels - 1);
+         GL33C.glTexParameteri(target, 33082, 0);
+         GL33C.glTexParameteri(target, 33083, mipLevels - 1);
          if (format.hasDepthAspect()) {
-             GlStateManager._texParameter(target, 34892, 0);
+             GL33C.glTexParameteri(target, 34892, 0);
          }
 -
 -        int glInternalID = GlConst.toGlInternalId(format);
 +        // Shader framebuffers also use three-channel formats, which are present in
 +        // GpuFormat and supported by the transfer helpers but absent from GlConst's storage table.
-+        int glInternalID = switch (format) {
-+            case RGB8_UNORM -> 32849;
-+            case RGB8_SNORM -> 36758;
-+            case RGB16_UNORM -> 32852;
-+            case RGB16_SNORM -> 36762;
-+            case RGB8_SINT -> 36239;
-+            case RGB8_UINT -> 36221;
-+            case RGB16_SINT -> 36233;
-+            case RGB16_UINT -> 36215;
-+            case RGB16_FLOAT -> 34843;
-+            case RGB32_FLOAT -> 34837;
-+            default -> GlConst.toGlInternalId(format);
++        int glInternalID = switch(format) {
++            case RGB8_UNORM ->
++                32849;
++            case RGB8_SNORM ->
++                36758;
++            case RGB16_UNORM ->
++                32852;
++            case RGB16_SNORM ->
++                36762;
++            case RGB8_SINT ->
++                36239;
++            case RGB8_UINT ->
++                36221;
++            case RGB16_SINT ->
++                36233;
++            case RGB16_UINT ->
++                36215;
++            case RGB16_FLOAT ->
++                34843;
++            case RGB32_FLOAT ->
++                34837;
++            default ->
++                GlConst.toGlInternalId(format);
 +        };
          int glExternalID = GlConst.toGlExternalId(format);
          int glType = GlConst.toGlType(format);
@@ -218,18 +220,18 @@
              if (isCubemap) {
                  for (int cubeTarget : GlConst.CUBEMAP_TARGETS) {
                      for (int i = 0; i < mipLevels; i++) {
--                        GlStateManager._texImage2D(cubeTarget, i, glInternalID, width >> i, height >> i, 0, glExternalID, glType, null);
-+                        GlStateManager._texImage2D(cubeTarget, i, glInternalID, Math.max(1, width >> i), Math.max(1, height >> i), 0, glExternalID, glType, null);
+-                        GL33C.glTexImage2D(cubeTarget, i, glInternalID, width >> i, height >> i, 0, glExternalID, glType, (ByteBuffer)null);
++                        GL33C.glTexImage2D(cubeTarget, i, glInternalID, Math.max(1, width >> i), Math.max(1, height >> i), 0, glExternalID, glType, (ByteBuffer) null);
                      }
                  }
              } else {
                  for (int i = 0; i < mipLevels; i++) {
--                    GlStateManager._texImage2D(target, i, glInternalID, width >> i, height >> i, 0, glExternalID, glType, null);
-+                    GlStateManager._texImage2D(target, i, glInternalID, Math.max(1, width >> i), Math.max(1, height >> i), 0, glExternalID, glType, null);
+-                    GL33C.glTexImage2D(target, i, glInternalID, width >> i, height >> i, 0, glExternalID, glType, (ByteBuffer)null);
++                    GL33C.glTexImage2D(target, i, glInternalID, Math.max(1, width >> i), Math.max(1, height >> i), 0, glExternalID, glType, (ByteBuffer) null);
                  }
              }
 -
-             int error = GlStateManager._getError();
+             int error = GL33C.glGetError();
              if (error == 1285) {
                  throw new GpuOutOfMemoryException("Could not allocate texture of " + width + "x" + height + " for " + label);
              }
@@ -238,25 +240,24 @@
                  throw new IllegalStateException("OpenGL error " + error);
              }
 -
-             GlTexture texture = new GlTexture(usage, label, format, width, height, depthOrLayers, mipLevels, id, this.frameBufferCache);
+             GlTexture texture = new GlTexture(this, usage, label, format, width, height, depthOrLayers, mipLevels, id, this.frameBufferCache);
              this.debugLabels.applyLabel(texture);
              return texture;
-@@ -257,41 +254,38 @@
+@@ -264,23 +282,21 @@
+ 
+     @Override
+     public GpuTextureView createTextureView(GpuTexture texture, int baseMipLevel, int mipLevels) {
+-        return new GlTextureView(this, (GlTexture)texture, baseMipLevel, mipLevels, this.frameBufferCache);
++        return new GlTextureView(this, (GlTexture) texture, baseMipLevel, mipLevels, this.frameBufferCache);
      }
  
      @Override
--    public GpuTextureView createTextureView(final GpuTexture texture, final int baseMipLevel, final int mipLevels) {
--        return new GlTextureView((GlTexture)texture, baseMipLevel, mipLevels, this.frameBufferCache);
-+    public GpuTextureView createTextureView(GpuTexture texture, int baseMipLevel, int mipLevels) {
-+        return new GlTextureView((GlTexture) texture, baseMipLevel, mipLevels, this.frameBufferCache);
-     }
- 
-     @Override
--    public GpuBuffer createBuffer(final @Nullable Supplier<String> label, final @GpuBuffer.Usage int usage, final long size) {
-+    public GpuBuffer createBuffer(@Nullable Supplier<String> label, @GpuBuffer.Usage int usage, long size) {
-         GlStateManager.clearGlErrors();
-         GlBuffer buffer = this.bufferStorage.createBuffer(this.heuristics, this.directStateAccess, usage, size);
-         int error = GlStateManager._getError();
+     public GpuBuffer createBuffer(@Nullable Supplier<String> label, @GpuBuffer.Usage int usage, long size) {
+         this.ensureCurrent();
+-        GlStateManager.clearGlErrors();
++        OptiFineGlStateManager.clearGlErrors();
+         GlBuffer buffer = this.bufferStorage.createBuffer(this, this.heuristics, this.directStateAccess, usage, size);
+         int error = GL33C.glGetError();
          if (error == 1285) {
              throw new GpuOutOfMemoryException("Could not allocate buffer of " + size + " for " + label);
          }
@@ -268,15 +269,16 @@
          this.debugLabels.applyLabel(buffer, label);
          return buffer;
      }
- 
+@@ -288,18 +304,17 @@
      @Override
--    public GpuBuffer createBuffer(final @Nullable Supplier<String> label, final @GpuBuffer.Usage int usage, final ByteBuffer data) {
-+    public GpuBuffer createBuffer(@Nullable Supplier<String> label, @GpuBuffer.Usage int usage, ByteBuffer data) {
-         GlStateManager.clearGlErrors();
+     public GpuBuffer createBuffer(@Nullable Supplier<String> label, @GpuBuffer.Usage int usage, ByteBuffer data) {
+         this.ensureCurrent();
+-        GlStateManager.clearGlErrors();
++        OptiFineGlStateManager.clearGlErrors();
          long size = data.remaining();
-         GlBuffer buffer = this.bufferStorage.createBuffer(this.heuristics, this.directStateAccess, usage, data);
+         GlBuffer buffer = this.bufferStorage.createBuffer(this, this.heuristics, this.directStateAccess, usage, data);
 +        buffer.label = label != null ? label : () -> "";
-         int error = GlStateManager._getError();
+         int error = GL33C.glGetError();
          if (error == 1285) {
              throw new GpuOutOfMemoryException("Could not allocate buffer of " + size + " for " + label);
          }
@@ -288,14 +290,15 @@
          this.debugLabels.applyLabel(buffer, label);
          return buffer;
      }
-@@ -326,17 +320,18 @@
+@@ -334,6 +349,7 @@
  
      @Override
      public void close() {
 +        net.optifine.shaders.opengl.MultiTextureRenderer.releaseBuffers();
+         this.ensureCurrent();
          this.encoder.close();
-         SDLVideo.SDL_GL_DestroyContext(this.glContext);
-         SDLVideo.SDL_DestroyWindow(this.initialWindowHandle);
+         GlGlobalState.makeCurrent(0L, 0L);
+@@ -342,7 +358,7 @@
      }
  
      public DirectStateAccess directStateAccess() {
@@ -304,12 +307,7 @@
      }
  
      @Override
--    public BackendRenderPipeline.Pending compilePipeline(final BackendRenderPipeline.CreateInfo createInfo) {
-+    public BackendRenderPipeline.Pending compilePipeline(BackendRenderPipeline.CreateInfo createInfo) {
-         Map<BackendRenderPipeline.CreateInfo.Shader, String> decompiledShaders = this.recompiler.decompileShaders(createInfo);
-         return decompiledShaders == null ? BackendRenderPipeline.Pending.NULL : () -> {
-             this.sacrificeShaderToOpenGlAndAmd();
-@@ -344,7 +339,6 @@
+@@ -355,7 +371,6 @@
              if (glProgram == null) {
                  return null;
              }
@@ -317,39 +315,21 @@
              VertexArray vertexArray = this.vertexArraySource.apply(glProgram, createInfo);
              return new GlRenderPipeline(this, createInfo, glProgram, vertexArray);
          };
-@@ -359,7 +353,7 @@
-     }
- 
-     @Override
--    public GpuQueryPool createTimestampQueryPool(final int size) {
-+    public GpuQueryPool createTimestampQueryPool(int size) {
-         return new GlQueryPool(size);
-     }
- 
-@@ -375,10 +369,87 @@
-         return this.deviceInfo;
-     }
- 
--    void makeCurrent(final long windowHandle) {
-+    void makeCurrent(long windowHandle) {
-         if (windowHandle != this.currentWindow) {
-             this.currentWindow = windowHandle;
-             SDLVideo.SDL_GL_MakeCurrent(windowHandle, this.glContext);
+@@ -401,4 +416,83 @@
+             GlGlobalState.makeCurrent(windowHandle, this.glContext);
          }
      }
--}
-\ No newline at end of file
 +
-+    private final DirectStateAccess directStateAccessEmulated = new DirectStateAccess.Emulated();
++    private final DirectStateAccess directStateAccessEmulated;
 +
 +    public GpuTexture createTexture(Supplier<String> label, @GpuTexture.Usage int usage, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels, boolean stencil) {
 +        return this.createTexture(this.debugLabels.exists() && label != null ? label.get() : null, usage, format, width, height, depthOrLayers, mipLevels, stencil);
-+    }
+ }
 +
 +    public GpuTexture createTexture(String label, @GpuTexture.Usage int usage, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels, boolean stencil) {
 +        stencil &= format.hasDepthAspect();
-+        GlStateManager.clearGlErrors();
-+        int id = GlStateManager._genTexture();
++        OptiFineGlStateManager.clearGlErrors();
++        int id = OptiFineGlStateManager._genTexture();
 +        if (label == null) {
 +            label = String.valueOf(id);
 +        }
@@ -359,14 +339,14 @@
 +            GL33C.glBindTexture(34067, id);
 +            target = 34067;
 +        } else {
-+            GlStateManager._bindTexture(id);
++            OptiFineGlStateManager._bindTexture(id);
 +            target = 3553;
 +        }
-+        GlStateManager._texParameter(target, 33085, mipLevels - 1);
-+        GlStateManager._texParameter(target, 33082, 0);
-+        GlStateManager._texParameter(target, 33083, mipLevels - 1);
++        OptiFineGlStateManager._texParameter(target, 33085, mipLevels - 1);
++        OptiFineGlStateManager._texParameter(target, 33082, 0);
++        OptiFineGlStateManager._texParameter(target, 33083, mipLevels - 1);
 +        if (format.hasDepthAspect()) {
-+            GlStateManager._texParameter(target, 34892, 0);
++            OptiFineGlStateManager._texParameter(target, 34892, 0);
 +        }
 +        int glInternalID = GlConst.toGlInternalId(format);
 +        int glExternalID = GlConst.toGlExternalId(format);
@@ -376,29 +356,29 @@
 +                for (int cubeTarget : GlConst.CUBEMAP_TARGETS) {
 +                    for (int i = 0; i < mipLevels; i++) {
 +                        if (stencil) {
-+                            GlStateManager._texImage2D(cubeTarget, i, 36013, width >> i, height >> i, 0, 34041, 36269, null);
++                            OptiFineGlStateManager._texImage2D(cubeTarget, i, 36013, width >> i, height >> i, 0, 34041, 36269, null);
 +                        } else {
-+                            GlStateManager._texImage2D(cubeTarget, i, glInternalID, width >> i, height >> i, 0, glExternalID, glType, null);
++                            OptiFineGlStateManager._texImage2D(cubeTarget, i, glInternalID, width >> i, height >> i, 0, glExternalID, glType, null);
 +                        }
 +                    }
 +                }
 +            } else {
 +                for (int i = 0; i < mipLevels; i++) {
 +                    if (stencil) {
-+                        GlStateManager._texImage2D(target, i, 36013, width >> i, height >> i, 0, 34041, 36269, null);
++                        OptiFineGlStateManager._texImage2D(target, i, 36013, width >> i, height >> i, 0, 34041, 36269, null);
 +                    } else {
-+                        GlStateManager._texImage2D(target, i, glInternalID, width >> i, height >> i, 0, glExternalID, glType, null);
++                        OptiFineGlStateManager._texImage2D(target, i, glInternalID, width >> i, height >> i, 0, glExternalID, glType, null);
 +                    }
 +                }
 +            }
-+            int error = GlStateManager._getError();
++            int error = OptiFineGlStateManager._getError();
 +            if (error == 1285) {
 +                throw new GpuOutOfMemoryException("Could not allocate texture of " + width + "x" + height + " for " + label);
 +            }
 +            if (error != 0) {
 +                throw new IllegalStateException("OpenGL error " + error);
 +            }
-+            GlTexture texture = new GlTexture(usage, label, format, width, height, depthOrLayers, mipLevels, id, this.frameBufferCache, stencil);
++            GlTexture texture = new GlTexture(this, usage, label, format, width, height, depthOrLayers, mipLevels, id, this.frameBufferCache, stencil);
 +            this.debugLabels.applyLabel(texture);
 +            return texture;
 +        } else {
@@ -411,9 +391,11 @@
 +    }
 +
 +    private VertexArrayCache optifineVertexArrays;
-+    public VertexArrayCache vertexArrayCache(){
-+        if(this.optifineVertexArrays==null)this.optifineVertexArrays=new VertexArrayCache.Emulated(this.debugLabels);
++
++    public VertexArrayCache vertexArrayCache() {
++        if (this.optifineVertexArrays == null)
++            this.optifineVertexArrays = new VertexArrayCache.Emulated(this.debugLabels);
 +        return this.optifineVertexArrays;
 +    }
-+
 +}
++

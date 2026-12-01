@@ -26,7 +26,7 @@ public final class ShaderTextureUploads {
 
     /** A draw may bind existing resources, but Minecraft forbids transfer commands inside a pass. */
     public static MultiTexID deferMaterial(GpuTexture base) {
-        MultiTexID defaults = Shaders.defaultTexture == null ? null : Shaders.defaultTexture.getTexture().getMultiTex();
+        MultiTexID defaults = Shaders.defaultTexture == null ? null : Shaders.defaultTexture.gpuTexture().getMultiTex();
         if (defaults == null) throw new IllegalStateException("Shader fallback materials must be prepared before drawing");
         pendingMaterials.add(base);
         // Borrow the shared fallback maps for this draw; do not attach them to the base's ownership.

@@ -1,6 +1,6 @@
 --- a/com/mojang/blaze3d/platform/FramerateLimitTracker.java
 +++ b/com/mojang/blaze3d/platform/FramerateLimitTracker.java
-@@ -9,30 +9,51 @@
+@@ -9,15 +9,25 @@
  
  @OnlyIn(Dist.CLIENT)
  public class FramerateLimitTracker {
@@ -25,11 +25,8 @@
 +
      private long latestInputTime;
  
--    public FramerateLimitTracker(final Options options, final Minecraft minecraft) {
-+    public FramerateLimitTracker(Options options, Minecraft minecraft) {
-         this.options = options;
-         this.minecraft = minecraft;
-         this.framerateLimit = options.framerateLimit().get();
+     public FramerateLimitTracker(Options options, Minecraft minecraft) {
+@@ -27,12 +37,23 @@
      }
  
      public int getFramerateLimit() {
@@ -59,35 +56,32 @@
          };
      }
  
-@@ -45,15 +66,11 @@
-                 if (afkTimeMillis > 600000L) {
-                     return FramerateLimitTracker.FramerateThrottleReason.LONG_AFK;
-                 }
--
-                 if (afkTimeMillis > 60000L) {
-                     return FramerateLimitTracker.FramerateThrottleReason.SHORT_AFK;
-                 }
-             }
--
--            return this.minecraft.level != null || this.minecraft.gui.screen() == null && this.minecraft.gui.overlay() == null
--                ? FramerateLimitTracker.FramerateThrottleReason.NONE
--                : FramerateLimitTracker.FramerateThrottleReason.OUT_OF_LEVEL_MENU;
-+            return this.minecraft.level != null || this.minecraft.gui.screen() == null && this.minecraft.gui.overlay() == null ? FramerateLimitTracker.FramerateThrottleReason.NONE : FramerateLimitTracker.FramerateThrottleReason.OUT_OF_LEVEL_MENU;
-         } else {
+@@ -41,21 +62,16 @@
+         if (this.minecraft.getWindow().isIconified()) {
              return FramerateLimitTracker.FramerateThrottleReason.WINDOW_ICONIFIED;
          }
-@@ -64,7 +81,7 @@
-         return reason == FramerateLimitTracker.FramerateThrottleReason.WINDOW_ICONIFIED || reason == FramerateLimitTracker.FramerateThrottleReason.LONG_AFK;
+-
+         if (inactivityFpsLimit == InactivityFpsLimit.AFK) {
+             long afkTimeMillis = Util.getMillis() - this.latestInputTime;
+             if (afkTimeMillis > 600000L) {
+                 return FramerateLimitTracker.FramerateThrottleReason.LONG_AFK;
+             }
+-
+             if (afkTimeMillis > 60000L) {
+                 return FramerateLimitTracker.FramerateThrottleReason.SHORT_AFK;
+             }
+         }
+-
+-        return this.minecraft.level != null || this.minecraft.gui.screen() == null && this.minecraft.gui.overlay() == null
+-            ? FramerateLimitTracker.FramerateThrottleReason.NONE
+-            : FramerateLimitTracker.FramerateThrottleReason.OUT_OF_LEVEL_MENU;
++        return this.minecraft.level != null || this.minecraft.gui.screen() == null && this.minecraft.gui.overlay() == null ? FramerateLimitTracker.FramerateThrottleReason.NONE : FramerateLimitTracker.FramerateThrottleReason.OUT_OF_LEVEL_MENU;
      }
  
--    public void setFramerateLimit(final int value) {
-+    public void setFramerateLimit(int value) {
-         this.framerateLimit = value;
+     public boolean isHeavilyThrottled() {
+@@ -72,10 +88,8 @@
      }
  
-@@ -74,10 +91,7 @@
- 
-     @OnlyIn(Dist.CLIENT)
      public enum FramerateThrottleReason {
 -        NONE,
 -        WINDOW_ICONIFIED,
@@ -97,6 +91,5 @@
 +
 +        NONE, WINDOW_ICONIFIED, LONG_AFK, SHORT_AFK, OUT_OF_LEVEL_MENU
      }
--}
-\ No newline at end of file
-+}
+ }
++

@@ -5,7 +5,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
@@ -33,12 +33,13 @@ public class GuiSliderEnumShaderOption extends GuiButtonEnumShaderOption {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTicks) {
+    protected void extractContents(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
         boolean highlighted = this.active && (this.isHovered || this.dragging || this.isFocused());
-        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, this.isFocused() && !this.dragging ? HIGHLIGHTED_SPRITE : SLIDER_SPRITE,
+        graphics.blitSprite(net.minecraft.client.gui.GuiPipeline.TEXTURED, this.isFocused() && !this.dragging ? HIGHLIGHTED_SPRITE : SLIDER_SPRITE,
             this.getX(), this.getY(), this.width, this.height);
         int handleX = this.getX() + Math.round((float)this.valueIndex / (this.values.length - 1) * (this.width - 8));
-        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, highlighted ? HANDLE_HIGHLIGHTED_SPRITE : HANDLE_SPRITE,
+        graphics.blitSprite(net.minecraft.client.gui.GuiPipeline.TEXTURED, highlighted ? HANDLE_HIGHLIGHTED_SPRITE : HANDLE_SPRITE,
             handleX, this.getY(), 8, this.height);
         this.extractScrollingStringOverContents(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE), this.getMessage(), 2);
     }
@@ -70,7 +71,7 @@ public class GuiSliderEnumShaderOption extends GuiButtonEnumShaderOption {
             this.valueIndex = GuiShaders.getValueIndex(this.getEnumShaderOption().getDefaultFloat(), this.values);
         } else {
             double value = (event.x() - (this.getX() + 4)) / Math.max(1, this.width - 8);
-            this.valueIndex = (int)Math.round(Mth.clamp(value, 0.0, 1.0) * (this.values.length - 1));
+            this.valueIndex = (int)Math.round(Math.clamp(value, 0.0, 1.0) * (this.values.length - 1));
         }
         this.updateButtonText();
     }
@@ -89,7 +90,7 @@ public class GuiSliderEnumShaderOption extends GuiButtonEnumShaderOption {
         if (!this.active || this.dragging || event.key() != org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_LEFT && event.key() != org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_RIGHT) {
             return false;
         }
-        this.valueIndex = Mth.clamp(this.valueIndex + (event.key() == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_LEFT ? -1 : 1), 0, this.values.length - 1);
+        this.valueIndex = Math.clamp(this.valueIndex + (event.key() == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_LEFT ? -1 : 1), 0, this.values.length - 1);
         this.keyboardChanging = true;
         this.updateButtonText();
         return true;

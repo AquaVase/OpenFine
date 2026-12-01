@@ -1,11 +1,11 @@
 --- /dev/null
 +++ b/com/mojang/renderpearl/backend/opengl/VertexArrayCache.java
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,219 @@
 +package com.mojang.renderpearl.backend.opengl;
 +
 +import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-+import com.mojang.renderpearl.api.vertex.VertexFormat;
-+import com.mojang.renderpearl.api.vertex.VertexFormatElement;
++import com.mojang.blaze3d.vertex.VertexFormat;
++import com.mojang.blaze3d.vertex.VertexFormatElement;
 +import java.util.Arrays;
 +import java.util.HashMap;
 +import java.util.List;
@@ -21,6 +21,7 @@
 +import org.lwjgl.opengl.GLCapabilities;
 +
 +public abstract class VertexArrayCache {
++
 +    public static VertexArrayCache create(GLCapabilities capabilities, GlDebugLabel debugLabels, Set<String> enabledExtensions) {
 +        if (capabilities.GL_ARB_vertex_attrib_binding && GlDevice.USE_GL_ARB_vertex_attrib_binding) {
 +            enabledExtensions.add("GL_ARB_vertex_attrib_binding");
@@ -33,7 +34,9 @@
 +    public abstract VertexArrayCache.VertexArray bindVertexArray(VertexFormat[] var1, GpuBufferSlice[] var2, VertexArrayCache.VertexArray var3);
 +
 +    public static class Emulated extends VertexArrayCache {
++
 +        private final Map<List<VertexFormat>, VertexArrayCache.VertexArray> cache = new HashMap<>();
++
 +        private final GlDebugLabel debugLabels;
 +
 +        public Emulated(GlDebugLabel debugLabels) {
@@ -41,43 +44,36 @@
 +        }
 +
 +        @Override
-+        public VertexArrayCache.VertexArray bindVertexArray(
-+            VertexFormat[] vertexBindings, GpuBufferSlice[] vertexBuffers, VertexArrayCache.VertexArray lastBoundVertexArray
-+        ) {
++        public VertexArrayCache.VertexArray bindVertexArray(VertexFormat[] vertexBindings, GpuBufferSlice[] vertexBuffers, VertexArrayCache.VertexArray lastBoundVertexArray) {
 +            List<VertexFormat> listBindings = Arrays.asList(vertexBindings);
 +            VertexArrayCache.VertexArray vertexArray = this.cache.get(listBindings);
 +            if (vertexArray == null) {
-+                int id = GlStateManager._glGenVertexArrays();
-+                GlStateManager._glBindVertexArray(id);
++                int id = OptiFineGlStateManager._glGenVertexArrays();
++                OptiFineGlStateManager._glBindVertexArray(id);
 +                setupCombinedAttributes(vertexBindings, true, vertexBuffers);
 +                VertexArrayCache.VertexArray vao = new VertexArrayCache.VertexArray(id, vertexBindings);
 +                this.debugLabels.applyLabel(vao);
 +                this.cache.put(net.optifine.render.VertexFormatSnapshot.capture(listBindings), vao);
 +                return vao;
 +            }
-+
-+            GlStateManager._glBindVertexArray(vertexArray.id);
++            OptiFineGlStateManager._glBindVertexArray(vertexArray.id);
 +            if (vertexArray != lastBoundVertexArray) {
 +                setupCombinedAttributes(vertexBindings, false, vertexBuffers);
 +            }
-+
 +            return vertexArray;
 +        }
 +
 +        public static void setupCombinedAttributes(VertexFormat[] vertexBindings, boolean enable, GpuBufferSlice[] vertexBuffers) {
 +            int attributeIndex = 0;
-+
 +            for (int i = 0; i < vertexBindings.length; i++) {
 +                VertexFormat vertexBinding = vertexBindings[i];
 +                if (vertexBinding != null) {
 +                    boolean vertexBufferOk = vertexBuffers != null && vertexBuffers[i] != null;
 +                    if (vertexBufferOk) {
-+                        GlBuffer buffer = (GlBuffer)vertexBuffers[i].buffer();
-+                        GlStateManager._glBindBuffer(34962, buffer.handle());
++                        GlBuffer buffer = (GlBuffer) vertexBuffers[i].buffer();
++                        OptiFineGlStateManager._glBindBuffer(34962, buffer.handle());
 +                    }
-+
 +                    int vertexSize = vertexBinding.getVertexSize();
-+
 +                    for (VertexFormatElement element : vertexBinding.getElements()) {
 +                        long vertexBufferOffset = vertexBufferOk ? vertexBuffers[i].offset() : 0L;
 +                        long totalOffset = vertexBufferOffset + element.offset();
@@ -89,20 +85,17 @@
 +                        attributeIndex = element.attributeIndex();
 +                        if (attributeIndex >= 0) {
 +                            if (enable) {
-+                                GlStateManager._enableVertexAttribArray(attributeIndex);
++                                OptiFineGlStateManager._enableVertexAttribArray(attributeIndex);
 +                            }
-+
 +                            if (isIntegerFormat) {
-+                                GlStateManager._vertexAttribIPointer(attributeIndex, channelCount, glType, vertexSize, totalOffset);
++                                OptiFineGlStateManager._vertexAttribIPointer(attributeIndex, channelCount, glType, vertexSize, totalOffset);
 +                            } else {
-+                                GlStateManager._vertexAttribPointer(attributeIndex, channelCount, glType, isNormalizedFormat, vertexSize, totalOffset);
++                                OptiFineGlStateManager._vertexAttribPointer(attributeIndex, channelCount, glType, isNormalizedFormat, vertexSize, totalOffset);
 +                            }
-+
 +                            GL33C.glVertexAttribDivisor(attributeIndex, vertexBinding.getStepRate());
 +                            attributeIndex++;
 +                        }
 +                    }
-+
 +                    if (Config.isShaders() && vertexBinding.getIntegerSize() == 18) {
 +                        ShadersRender.setupArrayPointersVbo(enable);
 +                    }
@@ -112,14 +105,17 @@
 +    }
 +
 +    private static class Separate extends VertexArrayCache {
++
 +        private final Map<List<VertexFormat>, VertexArrayCache.VertexArray> cache = new HashMap<>();
++
 +        private final GlDebugLabel debugLabels;
++
 +        private final boolean needsMesaWorkaround;
 +
 +        public Separate(GlDebugLabel debugLabels) {
 +            this.debugLabels = debugLabels;
-+            if ("Mesa".equals(GlStateManager._getString(7936))) {
-+                String version = GlStateManager._getString(7938);
++            if ("Mesa".equals(OptiFineGlStateManager._getString(7936))) {
++                String version = OptiFineGlStateManager._getString(7938);
 +                this.needsMesaWorkaround = version.contains("25.0.0") || version.contains("25.0.1") || version.contains("25.0.2");
 +            } else {
 +                this.needsMesaWorkaround = false;
@@ -127,16 +123,13 @@
 +        }
 +
 +        @Override
-+        public VertexArrayCache.VertexArray bindVertexArray(
-+            VertexFormat[] vertexBindings, GpuBufferSlice[] vertexBuffers, VertexArrayCache.VertexArray lastBoundVertexArray
-+        ) {
++        public VertexArrayCache.VertexArray bindVertexArray(VertexFormat[] vertexBindings, GpuBufferSlice[] vertexBuffers, VertexArrayCache.VertexArray lastBoundVertexArray) {
 +            List<VertexFormat> listBindings = Arrays.asList(vertexBindings);
 +            VertexArrayCache.VertexArray vertexArray = this.cache.get(listBindings);
 +            if (vertexArray == null) {
-+                int id = GlStateManager._glGenVertexArrays();
-+                GlStateManager._glBindVertexArray(id);
++                int id = OptiFineGlStateManager._glGenVertexArrays();
++                OptiFineGlStateManager._glBindVertexArray(id);
 +                int attribLocation = 0;
-+
 +                for (int i = 0; i < vertexBindings.length; i++) {
 +                    VertexFormat vertexBinding = vertexBindings[i];
 +                    if (vertexBinding != null) {
@@ -144,7 +137,7 @@
 +                            if (element != null) {
 +                                attribLocation = element.attributeIndex();
 +                                if (attribLocation >= 0) {
-+                                    GlStateManager._enableVertexAttribArray(attribLocation);
++                                    OptiFineGlStateManager._enableVertexAttribArray(attribLocation);
 +                                    int glExternalId = GlConst.toGlExternalId(element.format());
 +                                    int glType = GlConst.toGlType(element.format());
 +                                    boolean isIntegerFormat = GlConst.isGlFormatInteger(glExternalId);
@@ -155,13 +148,11 @@
 +                                    } else {
 +                                        ARBVertexAttribBinding.glVertexAttribFormat(attribLocation, channelCount, glType, isNormalizedFormat, element.offset());
 +                                    }
-+
 +                                    ARBVertexAttribBinding.glVertexAttribBinding(attribLocation, i);
 +                                    attribLocation++;
 +                                }
 +                            }
 +                        }
-+
 +                        ARBVertexAttribBinding.glVertexBindingDivisor(i, vertexBinding.getStepRate());
 +                        if (Config.isShaders() && vertexBinding.getIntegerSize() == 18) {
 +                            // Shader packs use floating attributes at fixed legacy locations,
@@ -174,54 +165,52 @@
 +                        }
 +                    }
 +                }
-+
 +                for (int i = 0; i < vertexBuffers.length; i++) {
 +                    GpuBufferSlice vertexBufferSlice = vertexBuffers[i];
 +                    if (vertexBufferSlice != null) {
-+                        GlBuffer vertexBuffer = (GlBuffer)vertexBufferSlice.buffer();
++                        GlBuffer vertexBuffer = (GlBuffer) vertexBufferSlice.buffer();
 +                        ARBVertexAttribBinding.glBindVertexBuffer(i, vertexBuffer.handle(), vertexBufferSlice.offset(), vertexBindings[i].getVertexSize());
 +                    }
 +                }
-+
 +                VertexArrayCache.VertexArray vao = new VertexArrayCache.VertexArray(id, vertexBindings);
 +                this.debugLabels.applyLabel(vao);
 +                this.cache.put(net.optifine.render.VertexFormatSnapshot.capture(listBindings), vao);
 +                return vao;
 +            } else {
-+                GlStateManager._glBindVertexArray(vertexArray.id);
++                OptiFineGlStateManager._glBindVertexArray(vertexArray.id);
 +                if (vertexArray != lastBoundVertexArray) {
 +                    for (int i = 0; i < vertexBuffers.length; i++) {
 +                        GpuBufferSlice vertexBufferSlice = vertexBuffers[i];
 +                        if (vertexBufferSlice != null) {
-+                            GlBuffer vertexBuffer = (GlBuffer)vertexBufferSlice.buffer();
++                            GlBuffer vertexBuffer = (GlBuffer) vertexBufferSlice.buffer();
 +                            if (this.needsMesaWorkaround) {
 +                                ARBVertexAttribBinding.glBindVertexBuffer(i, 0, 0L, 0);
 +                            }
-+
 +                            ARBVertexAttribBinding.glBindVertexBuffer(i, vertexBuffer.handle(), vertexBufferSlice.offset(), vertexBindings[i].getVertexSize());
 +                        }
 +                    }
 +                }
-+
 +                return vertexArray;
 +            }
 +        }
 +
 +        private static void shaderAttribute(int binding, int location, int count, int type, int offset) {
-+            GlStateManager._enableVertexAttribArray(location);
++            OptiFineGlStateManager._enableVertexAttribArray(location);
 +            ARBVertexAttribBinding.glVertexAttribFormat(location, count, type, false, offset);
 +            ARBVertexAttribBinding.glVertexAttribBinding(location, binding);
 +        }
 +    }
 +
 +    public static class VertexArray {
++
 +        @VisibleForDebug
 +        final int id;
++
 +        @VisibleForDebug
 +        final String formatName;
 +
 +        public void bind() {
-+            GlStateManager._glBindVertexArray(this.id);
++            OptiFineGlStateManager._glBindVertexArray(this.id);
 +        }
 +
 +        private VertexArray(int id, VertexFormat[] vertexBindings) {
@@ -230,3 +219,4 @@
 +        }
 +    }
 +}
++

@@ -1,20 +1,16 @@
 --- a/com/mojang/renderpearl/backend/vulkan/VulkanGpuBuffer.java
 +++ b/com/mojang/renderpearl/backend/vulkan/VulkanGpuBuffer.java
-@@ -18,9 +18,10 @@
+@@ -18,6 +18,7 @@
  
  @OnlyIn(Dist.CLIENT)
  public abstract class VulkanGpuBuffer extends BaseGpuBuffer implements Destroyable {
 +
      private final long vkBuffer;
  
--    public VulkanGpuBuffer(final long vkBuffer, final @GpuBuffer.Usage int usage, final long size) {
-+    public VulkanGpuBuffer(long vkBuffer, @GpuBuffer.Usage int usage, long size) {
-         super(usage, size);
-         this.vkBuffer = vkBuffer;
+     public VulkanGpuBuffer(long vkBuffer, @GpuBuffer.Usage int usage, long size) {
+@@ -30,19 +31,22 @@
      }
-@@ -31,25 +32,22 @@
  
-     @OnlyIn(Dist.CLIENT)
      public static class Direct extends VulkanGpuBuffer {
 +
          private boolean closed;
@@ -25,14 +21,7 @@
 +
          private int mappingRefCount;
  
--        public Direct(
--            final VulkanDevice device,
--            final @Nullable Supplier<String> label,
--            final @GpuBuffer.Usage int usage,
--            final long size,
--            final boolean forceHostVisibleAllocation
--        ) {
-+        public Direct(VulkanDevice device, @Nullable Supplier<String> label, @GpuBuffer.Usage int usage, long size, boolean forceHostVisibleAllocation) {
+         public Direct(VulkanDevice device, @Nullable Supplier<String> label, @GpuBuffer.Usage int usage, long size, boolean forceHostVisibleAllocation) {
              this.device = device;
 -
              long vkBuffer;
@@ -44,7 +33,7 @@
                  bufferCreateInfo.sharingMode(0);
                  bufferCreateInfo.pQueueFamilyIndices(null);
                  VmaAllocationCreateInfo allocCreateInfo = VmaAllocationCreateInfo.calloc(stack);
-@@ -57,7 +55,6 @@
+@@ -50,7 +54,6 @@
                  if (forceHostVisibleAllocation) {
                      allocCreateInfo.requiredFlags(allocCreateInfo.requiredFlags() | 2);
                  }
@@ -52,7 +41,7 @@
                  if (VulkanUtils.hasAnyBit(usage, 3)) {
                      allocCreateInfo.requiredFlags(allocCreateInfo.requiredFlags() | 2 | 4);
                      if (VulkanUtils.hasAnyBit(usage, 1)) {
-@@ -67,11 +64,9 @@
+@@ -60,11 +63,9 @@
                          allocCreateInfo.flags(allocCreateInfo.flags() | 1024);
                      }
                  }
@@ -64,7 +53,7 @@
                  LongBuffer bufferPtr = stack.callocLong(1);
                  PointerBuffer allocPtr = stack.callocPointer(1);
                  int result = Vma.vmaCreateBuffer(device.vma(), bufferCreateInfo, allocCreateInfo, bufferPtr, allocPtr, null);
-@@ -82,7 +77,6 @@
+@@ -75,7 +76,6 @@
                      device.instance().debug().setObjectName(device.vkDevice(), 9, vkBuffer, label);
                  }
              }
@@ -72,7 +61,7 @@
              super(vkBuffer, usage, size);
              this.closed = false;
              this.mappingRefCount = 0;
-@@ -105,53 +99,38 @@
+@@ -98,7 +98,6 @@
                  if (this.mappingRefCount != 0) {
                      throw new IllegalStateException("Attempt to close a mapped buffer");
                  }
@@ -80,10 +69,7 @@
                  this.device.createCommandEncoder().queueForDestroy(this);
              }
          }
- 
-         @Override
--        public GpuBufferSlice.MappedView map(final long offset, final long length, final boolean read, final boolean write) {
-+        public GpuBufferSlice.MappedView map(long offset, long length, boolean read, boolean write) {
+@@ -108,43 +107,29 @@
              if (this.isClosed()) {
                  throw new IllegalStateException("Buffer already closed");
              }
@@ -130,10 +116,8 @@
                          private boolean closed = false;
  
                          @Override
-@@ -169,4 +148,4 @@
-             }
+@@ -163,3 +148,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

@@ -1,30 +1,12 @@
 --- a/net/minecraft/client/renderer/feature/FeatureRenderDispatcher.java
 +++ b/net/minecraft/client/renderer/feature/FeatureRenderDispatcher.java
-@@ -5,15 +5,16 @@
- import java.util.Collection;
- import java.util.IdentityHashMap;
- import java.util.List;
-+import java.util.Map.Entry;
- import java.util.Map;
- import java.util.Objects;
--import java.util.Map.Entry;
- import net.minecraft.client.Minecraft;
- import net.minecraft.client.gui.Font;
- import net.minecraft.client.renderer.RenderBuffers;
- import net.minecraft.client.renderer.StagedVertexBuffer;
- import net.minecraft.client.renderer.SubmitNodeCollection;
- import net.minecraft.client.renderer.SubmitNodeStorage;
+@@ -25,25 +25,37 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import net.minecraft.client.renderer.feature.phase.FeatureRenderPhase.Output;
- import net.minecraft.client.renderer.feature.phase.FeatureRenderPhase;
- import net.minecraft.client.renderer.feature.submit.SubmitNode;
- import net.minecraft.client.renderer.oit.OitStage;
-@@ -24,30 +25,37 @@
- import net.minecraft.util.profiling.ProfilerFiller;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.shaders.Shaders;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
  public class FeatureRenderDispatcher implements AutoCloseable {
@@ -44,11 +26,7 @@
      private final FeatureRenderDispatcher.PreparedFrame preparedFrame = new FeatureRenderDispatcher.PreparedFrame();
  
 -    public FeatureRenderDispatcher(
--        final RenderBuffers renderBuffers,
--        final ModelManager modelManager,
--        final AtlasManager atlasManager,
--        final Font font,
--        final GameRenderState gameRenderState
+-        RenderBuffers renderBuffers, ModelManager modelManager, AtlasManager atlasManager, Font font, GameRenderState gameRenderState
 -    ) {
 +    public FeatureRenderDispatcher(RenderBuffers renderBuffers, ModelManager modelManager, AtlasManager atlasManager, Font font, GameRenderState gameRenderState) {
 +        this(renderBuffers.stagedVertexBuffer(), modelManager, atlasManager, font, gameRenderState);
@@ -64,12 +42,9 @@
          this.featureRenderers.put(ShadowFeatureRenderer.TYPE, new ShadowFeatureRenderer());
          this.featureRenderers.put(FlameFeatureRenderer.TYPE, new FlameFeatureRenderer());
          this.featureRenderers.put(ModelFeatureRenderer.TYPE, new ModelFeatureRenderer());
-@@ -62,59 +70,39 @@
-         this.featureRenderers.put(GizmoFeatureRenderer.TYPE, new GizmoFeatureRenderer());
-     }
+@@ -60,19 +72,7 @@
  
--    public FeatureRenderDispatcher.PreparedFrame prepareFrame(final SubmitNodeStorage submitNodeStorage) {
-+    public FeatureRenderDispatcher.PreparedFrame prepareFrame(SubmitNodeStorage submitNodeStorage) {
+     public FeatureRenderDispatcher.PreparedFrame prepareFrame(SubmitNodeStorage submitNodeStorage) {
          Minecraft minecraft = Minecraft.getInstance();
 -        return this.prepareFrameWithContext(
 -            new FeatureFrameContext(
@@ -87,10 +62,8 @@
 +        return this.prepareFrameWithContext(new FeatureFrameContext(this.gameRenderState.optionsRenderState, this.font, this.modelManager.getBlockStateModelSet(), minecraft.getBlockColors(), minecraft.getTextureManager(), this.atlasManager, minecraft.gameRenderer.lightmap(), this.stagedVertexBuffer), submitNodeStorage);
      }
  
--    private FeatureRenderDispatcher.PreparedFrame prepareFrameWithContext(final FeatureFrameContext context, final SubmitNodeStorage submitNodeStorage) {
-+    private FeatureRenderDispatcher.PreparedFrame prepareFrameWithContext(FeatureFrameContext context, SubmitNodeStorage submitNodeStorage) {
-         FeatureRenderDispatcher.PreparedFrame frame = this.preparedFrame.begin(context, submitNodeStorage);
-         ProfilerFiller profiler = Profiler.get();
+     private FeatureRenderDispatcher.PreparedFrame prepareFrameWithContext(FeatureFrameContext context, SubmitNodeStorage submitNodeStorage) {
+@@ -81,29 +81,21 @@
          profiler.push("sort");
          submitNodeStorage.drainPhases(phase -> phase.sortInto(new FeatureRenderDispatcher.PhaseSubmitGrouper(frame, phase)));
          profiler.popPush("beginPrepare");
@@ -120,18 +93,10 @@
          profiler.popPush("uploadSharedVertexBuffer");
          this.stagedVertexBuffer.upload();
          profiler.pop();
-         return frame;
+@@ -123,10 +115,14 @@
+         this.featureRenderers.close();
      }
  
--    public static void renderAllFeatures(final RenderPass renderPass, final FeatureRenderDispatcher.PreparedFrame frame) {
-+    public static void renderAllFeatures(RenderPass renderPass, FeatureRenderDispatcher.PreparedFrame frame) {
-         frame.executeSolid(renderPass);
-         frame.executeTranslucent(renderPass);
-         frame.executeTranslucentAfterTerrain(renderPass);
-@@ -128,36 +116,37 @@
-     }
- 
-     @OnlyIn(Dist.CLIENT)
 -    private static class PhaseSubmitGrouper implements FeatureRenderPhase.Output {
 +    private static class PhaseSubmitGrouper implements Output {
 +
@@ -143,29 +108,8 @@
 +
          private FeatureRenderDispatcher.@Nullable PreparedGroup<?> lastGroup;
  
--        public PhaseSubmitGrouper(final FeatureRenderDispatcher.PreparedFrame frame, final FeatureRenderPhase<?> phase) {
-+        public PhaseSubmitGrouper(FeatureRenderDispatcher.PreparedFrame frame, FeatureRenderPhase<?> phase) {
-             this.frame = frame;
-             this.allSubmits = frame.allSubmits;
-             this.phaseGroups = frame.groupsByPhase.computeIfAbsent(phase, var0 -> new ArrayList<>());
-         }
- 
-         @Override
--        public void accept(final SubmitNode submit, final boolean strictlyOrdered) {
-+        public void accept(SubmitNode submit, boolean strictlyOrdered) {
-             int index = this.allSubmits.size();
-             this.allSubmits.add(submit);
-             this.addOrExtendGroup(submit.featureType(), strictlyOrdered, index, index);
-         }
- 
-         @Override
--        public <Submit extends SubmitNode> void acceptFeatureGroup(
--            final FeatureRendererType<Submit> featureType, final Collection<Submit> submits, final boolean strictlyOrdered
--        ) {
-+        public <Submit extends SubmitNode> void acceptFeatureGroup(FeatureRendererType<Submit> featureType, Collection<Submit> submits, boolean strictlyOrdered) {
-             if (!submits.isEmpty()) {
-                 for (Submit submit : submits) {
-                     if (submit.featureType() != featureType) {
+         public PhaseSubmitGrouper(FeatureRenderDispatcher.PreparedFrame frame, FeatureRenderPhase<?> phase) {
+@@ -150,7 +146,6 @@
                          throw new IllegalArgumentException(submit + " was not of feature type " + featureType);
                      }
                  }
@@ -173,12 +117,12 @@
                  int fromInclusive = this.allSubmits.size();
                  this.allSubmits.addAll(submits);
                  int toInclusive = this.allSubmits.size() - 1;
-@@ -165,18 +154,12 @@
+@@ -158,18 +153,12 @@
              }
          }
  
 -        private <Submit extends SubmitNode> void addOrExtendGroup(
--            final FeatureRendererType<Submit> featureType, final boolean strictlyOrdered, final int fromInclusive, final int toInclusive
+-            FeatureRendererType<Submit> featureType, boolean strictlyOrdered, int fromInclusive, int toInclusive
 -        ) {
 +        private <Submit extends SubmitNode> void addOrExtendGroup(FeatureRendererType<Submit> featureType, boolean strictlyOrdered, int fromInclusive, int toInclusive) {
              if (this.lastGroup != null && this.lastGroup.featureType == featureType && this.lastGroup.strictlyOrdered == strictlyOrdered) {
@@ -195,9 +139,9 @@
                  this.phaseGroups.add(group);
                  featureGroups.add(group);
                  this.lastGroup = group;
-@@ -186,35 +169,39 @@
+@@ -178,17 +167,23 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      public class PreparedFrame implements AutoCloseable {
 -        private @Nullable FeatureFrameContext context;
 -        private @Nullable SubmitNodeStorage submitNodeStorage;
@@ -214,8 +158,7 @@
 +
          private final Map<FeatureRendererType<?>, List<FeatureRenderDispatcher.PreparedGroup<?>>> groupsByFeature = new IdentityHashMap<>();
  
--        private FeatureRenderDispatcher.PreparedFrame begin(final FeatureFrameContext context, final SubmitNodeStorage submitNodeStorage) {
-+        private FeatureRenderDispatcher.PreparedFrame begin(FeatureFrameContext context, SubmitNodeStorage submitNodeStorage) {
+         private FeatureRenderDispatcher.PreparedFrame begin(FeatureFrameContext context, SubmitNodeStorage submitNodeStorage) {
              if (this.context != null) {
                  throw new IllegalStateException("PreparedFrame already in use");
              }
@@ -223,27 +166,23 @@
              this.context = context;
              this.submitNodeStorage = submitNodeStorage;
              return this;
-         }
- 
--        public void executeSolid(final RenderPass renderPass) {
-+        public void executeSolid(RenderPass renderPass) {
+@@ -197,7 +192,6 @@
+         public void executeSolid(RenderPass renderPass) {
              FeatureFrameContext context = Objects.requireNonNull(this.context);
              SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
 -
              for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {
                  this.executePhase(collection.solid, context, renderPass);
              }
-         }
- 
--        public void executeTranslucent(final RenderPass renderPass) {
-+        public void executeTranslucent(RenderPass renderPass) {
+@@ -206,7 +200,6 @@
+         public void executeTranslucent(RenderPass renderPass) {
              FeatureFrameContext context = Objects.requireNonNull(this.context);
              SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
 -
              for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {
                  this.executePhase(collection.shadows, context, renderPass);
                  this.executePhase(collection.translucentModels, context, renderPass);
-@@ -222,12 +209,10 @@
+@@ -214,12 +207,10 @@
                  this.executePhase(collection.texts, context, renderPass);
                  this.executePhase(collection.translucentCustomGeometry, context, renderPass);
              }
@@ -256,82 +195,55 @@
              for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {
                  this.executePhase(collection.translucentBlocksAndItems, context, renderPass);
                  this.executePhase(collection.breakingOverlay, context, renderPass);
-@@ -235,66 +220,58 @@
-             }
-         }
- 
--        public void executeWaterMask(final RenderPass renderPass) {
-+        public void executeWaterMask(RenderPass renderPass) {
+@@ -229,7 +220,6 @@
+         public void executeWaterMask(RenderPass renderPass) {
              FeatureFrameContext context = Objects.requireNonNull(this.context);
              SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
 -
              for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {
                  this.executePhase(collection.waterMask, context, renderPass);
              }
-         }
- 
--        public void executeOit(final OitStage stage, final RenderPass renderPass) {
-+        public void executeOit(OitStage stage, RenderPass renderPass) {
+@@ -238,7 +228,6 @@
+         public void executeOit(OitStage stage, RenderPass renderPass) {
              FeatureFrameContext context = Objects.requireNonNull(this.context);
              SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
 -
              for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {
                  this.executePhase(collection.oitTranslucent, context, stage, renderPass);
              }
-         }
- 
--        public void executeOutline(final RenderPass renderPass) {
-+        public void executeOutline(RenderPass renderPass) {
+@@ -247,7 +236,6 @@
+         public void executeOutline(RenderPass renderPass) {
              FeatureFrameContext context = Objects.requireNonNull(this.context);
              SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
 -
              for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {
                  this.executePhase(collection.outline, context, renderPass);
              }
-         }
- 
--        public void executeTranslucentAfterTerrain(final RenderPass renderPass) {
-+        public void executeTranslucentAfterTerrain(RenderPass renderPass) {
+@@ -256,7 +244,6 @@
+         public void executeTranslucentAfterTerrain(RenderPass renderPass) {
              FeatureFrameContext context = Objects.requireNonNull(this.context);
              SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
 -
              for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {
                  this.executePhase(collection.afterTerrain, context, renderPass);
              }
-         }
- 
--        public void executeSeeThrough(final RenderPass renderPass) {
-+        public void executeSeeThrough(RenderPass renderPass) {
-             FeatureFrameContext context = Objects.requireNonNull(this.context);
-             SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
-             this.executePhase(submitNodeStorage.seeThrough(), context, renderPass);
-         }
- 
--        public void executeAlwaysOnTop(final RenderPass renderPass) {
-+        public void executeAlwaysOnTop(RenderPass renderPass) {
+@@ -271,7 +258,6 @@
+         public void executeAlwaysOnTop(RenderPass renderPass) {
              FeatureFrameContext context = Objects.requireNonNull(this.context);
              SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
 -
              for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {
                  this.executePhase(collection.alwaysOnTopGizmos, context, renderPass);
              }
-         }
+@@ -283,7 +269,6 @@
  
--        private void executePhase(final FeatureRenderPhase<?> phase, final FeatureFrameContext context, final RenderPass renderPass) {
-+        private void executePhase(FeatureRenderPhase<?> phase, FeatureFrameContext context, RenderPass renderPass) {
-             this.executePhase(phase, context, null, renderPass);
-         }
- 
--        private void executePhase(
--            final FeatureRenderPhase<?> phase, final FeatureFrameContext context, final @Nullable OitStage stage, final RenderPass renderPass
--        ) {
-+        private void executePhase(FeatureRenderPhase<?> phase, FeatureFrameContext context, @Nullable OitStage stage, RenderPass renderPass) {
+         private void executePhase(FeatureRenderPhase<?> phase, FeatureFrameContext context, @Nullable OitStage stage, RenderPass renderPass) {
              ProfilerFiller profiler = Profiler.get();
 -
              for (FeatureRenderDispatcher.PreparedGroup<?> group : this.groupsByPhase.getOrDefault(phase, List.of())) {
                  String featureTypeName = group.featureType.toString();
                  profiler.push(featureTypeName);
-@@ -307,25 +284,21 @@
+@@ -296,25 +281,21 @@
  
          public boolean hasAnyOutline() {
              SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);
@@ -357,7 +269,7 @@
              return false;
          }
  
-@@ -343,44 +316,76 @@
+@@ -332,11 +313,9 @@
              FeatureFrameContext context = Objects.requireNonNull(this.context, "Frame not in use");
              this.context = null;
              this.submitNodeStorage = null;
@@ -369,12 +281,7 @@
              FeatureRenderDispatcher.this.stagedVertexBuffer.endDraw();
              this.allSubmits.clear();
              clearGroups(this.groupsByPhase.values());
-             clearGroups(this.groupsByFeature.values());
-         }
- 
--        private static void clearGroups(final Collection<List<FeatureRenderDispatcher.PreparedGroup<?>>> groupsSet) {
-+        private static void clearGroups(Collection<List<FeatureRenderDispatcher.PreparedGroup<?>>> groupsSet) {
-             groupsSet.removeIf(groups -> {
+@@ -348,18 +327,58 @@
                  if (groups.isEmpty()) {
                      return true;
                  }
@@ -421,7 +328,6 @@
 +        }
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
      private static class PreparedGroup<Submit extends SubmitNode> {
 +
          private final int featureGroupIndex;
@@ -434,33 +340,13 @@
 +
          private int toInclusive;
  
--        public PreparedGroup(
--            final int featureGroupIndex,
--            final FeatureRendererType<Submit> featureType,
--            final boolean strictlyOrdered,
--            final int fromInclusive,
--            final int toInclusive
--        ) {
-+        public PreparedGroup(int featureGroupIndex, FeatureRendererType<Submit> featureType, boolean strictlyOrdered, int fromInclusive, int toInclusive) {
-             this.featureGroupIndex = featureGroupIndex;
-             this.featureType = featureType;
-             this.strictlyOrdered = strictlyOrdered;
-@@ -388,24 +393,36 @@
-             this.toInclusive = toInclusive;
-         }
- 
--        public void prepare(final FeatureFrameContext context, final FeatureRendererMap featureRenderers, final List<SubmitNode> submits) {
-+        public void prepare(FeatureFrameContext context, FeatureRendererMap featureRenderers, List<SubmitNode> submits) {
-             FeatureRenderer<Submit> featureRenderer = featureRenderers.getOrThrow(this.featureType);
+         public PreparedGroup(int featureGroupIndex, FeatureRendererType<Submit> featureType, boolean strictlyOrdered, int fromInclusive, int toInclusive) {
+@@ -375,15 +394,32 @@
              featureRenderer.prepareGroup(context, this.sliceUnchecked(submits), this.strictlyOrdered);
          }
  
 -        public void execute(
--            final FeatureFrameContext context,
--            final @Nullable OitStage stage,
--            final RenderPass renderPass,
--            final FeatureRendererMap featureRenderers,
--            final List<SubmitNode> submits
+-            FeatureFrameContext context, @Nullable OitStage stage, RenderPass renderPass, FeatureRendererMap featureRenderers, List<SubmitNode> submits
 -        ) {
 +        public void execute(FeatureFrameContext context, @Nullable OitStage stage, RenderPass renderPass, FeatureRendererMap featureRenderers, List<SubmitNode> submits) {
 +            if (Config.isShaders()) {
@@ -473,19 +359,16 @@
          }
 +        }
  
--        private List<Submit> sliceUnchecked(final List<SubmitNode> submits) {
+         private List<Submit> sliceUnchecked(List<SubmitNode> submits) {
 -            return (List<Submit>)submits.subList(this.fromInclusive, this.toInclusive + 1);
-+        private List<Submit> sliceUnchecked(List<SubmitNode> submits) {
 +            return (List<Submit>) submits.subList(this.fromInclusive, this.toInclusive + 1);
          }
      }
--}
-\ No newline at end of file
 +
 +    private static com.mojang.renderpearl.api.commands.RenderPass optifineRenderPass() {
 +        var target = net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
 +        return com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "OptiFine features", target.getColorTextureView(), java.util.Optional.empty(), target.getDepthTextureView(), java.util.OptionalDouble.empty());
-+    }
+ }
 +
 +    public void renderAllFeatures(net.minecraft.client.renderer.SubmitNodeStorage storage) {
 +        try (var frame = this.prepareFrame(storage);
@@ -494,3 +377,4 @@
 +        }
 +    }
 +}
++

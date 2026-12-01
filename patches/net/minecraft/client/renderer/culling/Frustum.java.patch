@@ -1,15 +1,11 @@
 --- a/net/minecraft/client/renderer/culling/Frustum.java
 +++ b/net/minecraft/client/renderer/culling/Frustum.java
-@@ -4,6 +4,8 @@
- import net.minecraft.world.phys.AABB;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -9,18 +9,42 @@
+ import org.joml.Matrix4fc;
+ import org.joml.Vector3f;
+ import org.joml.Vector4f;
 +import net.minecraftforge.common.extensions.IForgeBlockEntity;
 +import net.optifine.util.MathUtils;
- import org.joml.FrustumIntersection;
- import org.joml.Matrix4f;
- import org.joml.Matrix4fc;
-@@ -12,118 +14,141 @@
  
  @OnlyIn(Dist.CLIENT)
  public class Frustum {
@@ -29,7 +25,6 @@
 +
      private double camZ;
  
--    public Frustum(final Matrix4fc modelView, final Matrix4f projection) {
 +    public boolean disabled;
 +
 +    private boolean usePlanes;
@@ -40,7 +35,7 @@
 +
 +    protected static final int OUTSIDE = -3;
 +
-+    public Frustum(Matrix4fc modelView, Matrix4f projection) {
+     public Frustum(Matrix4fc modelView, Matrix4f projection) {
 +        this(modelView, projection, false);
 +    }
 +
@@ -49,16 +44,7 @@
          this.calculateFrustum(modelView, projection);
      }
  
--    public Frustum(final Frustum frustum) {
-+    public Frustum(Frustum frustum) {
-         this.set(frustum);
-     }
- 
--    public void set(final Frustum frustum) {
-+    public void set(Frustum frustum) {
-         this.intersection.set(frustum.matrix);
-         this.matrix.set(frustum.matrix);
-         this.camX = frustum.camX;
+@@ -35,7 +59,14 @@
          this.camY = frustum.camY;
          this.camZ = frustum.camZ;
          this.viewVector = frustum.viewVector;
@@ -71,18 +57,9 @@
 +        }
 +    }
  
--    public Frustum offset(final float offset) {
-+    public Frustum offset(float offset) {
+     public Frustum offset(float offset) {
          this.camX = this.camX + this.viewVector.x * offset;
-         this.camY = this.camY + this.viewVector.y * offset;
-         this.camZ = this.camZ + this.viewVector.z * offset;
-         return this;
-     }
- 
--    public Frustum offsetToFullyIncludeCameraCube(final int cubeSize) {
-+    public Frustum offsetToFullyIncludeCameraCube(int cubeSize) {
-         double camX1 = Math.floor(this.camX / cubeSize) * cubeSize;
-         double camY1 = Math.floor(this.camY / cubeSize) * cubeSize;
+@@ -50,24 +81,14 @@
          double camZ1 = Math.floor(this.camZ / cubeSize) * cubeSize;
          double camX2 = Math.ceil(this.camX / cubeSize) * cubeSize;
          double camY2 = Math.ceil(this.camY / cubeSize) * cubeSize;
@@ -112,15 +89,7 @@
          return this;
      }
  
--    public void prepare(final double camX, final double camY, final double camZ) {
-+    public void prepare(double camX, double camY, double camZ) {
-         this.camX = camX;
-         this.camY = camY;
-         this.camZ = camZ;
-     }
- 
--    private void calculateFrustum(final Matrix4fc modelView, final Matrix4f projection) {
-+    private void calculateFrustum(Matrix4fc modelView, Matrix4f projection) {
+@@ -81,9 +102,21 @@
          projection.mul(modelView, this.matrix);
          this.intersection.set(this.matrix);
          this.viewVector = this.matrix.transformTranspose(new Vector4f(0.0F, 0.0F, 1.0F, 0.0F));
@@ -135,21 +104,17 @@
      }
 +    }
  
--    public boolean isVisible(final AABB bb) {
-+    public boolean isVisible(AABB bb) {
+     public boolean isVisible(AABB bb) {
 +        if (bb == IForgeBlockEntity.INFINITE_EXTENT_AABB) {
 +            return true;
 +        }
          int intersectionResult = this.cubeInFrustum(bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ);
          return intersectionResult == -2 || intersectionResult == -1;
      }
- 
--    public int cubeInFrustum(final BoundingBox bb) {
-+    public int cubeInFrustum(BoundingBox bb) {
-         return this.cubeInFrustum(bb.minX(), bb.minY(), bb.minZ(), bb.maxX() + 1, bb.maxY() + 1, bb.maxZ() + 1);
+@@ -93,37 +126,29 @@
      }
  
--    private int cubeInFrustum(final double minX, final double minY, final double minZ, final double maxX, final double maxY, final double maxZ) {
+     private int cubeInFrustum(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
 -        float x1 = (float)(minX - this.camX);
 -        float y1 = (float)(minY - this.camY);
 -        float z1 = (float)(minZ - this.camZ);
@@ -157,7 +122,6 @@
 -        float y2 = (float)(maxY - this.camY);
 -        float z2 = (float)(maxZ - this.camZ);
 -        return this.intersection.intersectAab(x1, y1, z1, x2, y2, z2);
-+    private int cubeInFrustum(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
 +        if (this.disabled) {
 +            return -2;
      }
@@ -170,9 +134,8 @@
 +        return this.usePlanes ? this.isBoxInFrustumRaw(x1, y1, z1, x2, y2, z2) : this.intersection.intersectAab(x1, y1, z1, x2, y2, z2);
 +    }
  
--    public boolean pointInFrustum(final double x, final double y, final double z) {
+     public boolean pointInFrustum(double x, double y, double z) {
 -        return this.intersection.testPoint((float)(x - this.camX), (float)(y - this.camY), (float)(z - this.camZ));
-+    public boolean pointInFrustum(double x, double y, double z) {
 +        return this.intersection.testPoint((float) (x - this.camX), (float) (y - this.camY), (float) (z - this.camZ));
      }
  
@@ -198,12 +161,10 @@
          return frustumPoints;
      }
  
-@@ -148,4 +173,81 @@
+@@ -148,4 +173,82 @@
      public double getCamZ() {
          return this.camZ;
      }
--}
-\ No newline at end of file
 +
 +    private int isBoxInFrustumRaw(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
 +        for (int i = 0; i < 6; i++) {
@@ -214,7 +175,7 @@
 +            float w = vector4f.w();
 +            if (x * minX + y * minY + z * minZ + w <= 0.0F && x * maxX + y * minY + z * minZ + w <= 0.0F && x * minX + y * maxY + z * minZ + w <= 0.0F && x * maxX + y * maxY + z * minZ + w <= 0.0F && x * minX + y * minY + z * maxZ + w <= 0.0F && x * maxX + y * minY + z * maxZ + w <= 0.0F && x * minX + y * maxY + z * maxZ + w <= 0.0F && x * maxX + y * maxY + z * maxZ + w <= 0.0F) {
 +                return -3;
-+            }
+ }
 +        }
 +        return -2;
 +    }
@@ -282,3 +243,4 @@
 +        return sb.toString();
 +    }
 +}
++

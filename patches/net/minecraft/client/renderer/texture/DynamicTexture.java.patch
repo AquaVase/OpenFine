@@ -1,93 +1,104 @@
---- a/net/minecraft/client/renderer/texture/DynamicTexture.java
+--- /dev/null
 +++ b/net/minecraft/client/renderer/texture/DynamicTexture.java
-@@ -12,42 +12,58 @@
- import net.minecraft.resources.Identifier;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -0,0 +1,116 @@
++package net.minecraft.client.renderer.texture;
++
++import com.mojang.blaze3d.platform.NativeImage;
++import com.mojang.blaze3d.systems.RenderSystem;
++import com.mojang.logging.LogUtils;
++import com.mojang.renderpearl.api.GpuFormat;
++import com.mojang.renderpearl.api.device.GpuDevice;
++import com.mojang.renderpearl.api.textures.FilterMode;
++import java.io.IOException;
++import java.nio.file.Path;
++import java.util.function.Supplier;
++import net.minecraft.resources.Identifier;
++import net.minecraftforge.api.distmarker.Dist;
++import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.shaders.ShadersTex;
- import org.slf4j.Logger;
- 
- @OnlyIn(Dist.CLIENT)
- public class DynamicTexture extends AbstractTexture implements Dumpable {
++import org.slf4j.Logger;
 +
-     private static final Logger LOGGER = LogUtils.getLogger();
++@OnlyIn(Dist.CLIENT)
++public class DynamicTexture extends AbstractTexture implements Dumpable {
 +
-     private NativeImage pixels;
- 
--    public DynamicTexture(final Supplier<String> label, final NativeImage image) {
++    private static final Logger LOGGER = LogUtils.getLogger();
++
++    private NativeImage pixels;
++
 +    private boolean capeTexture;
 +
 +    private boolean elytraCapeTexture;
 +
 +    public DynamicTexture(Supplier<String> label, NativeImage image) {
-         this.pixels = image;
-         this.createTexture(label);
-         this.upload();
-     }
- 
--    public DynamicTexture(final String label, final int width, final int height, final boolean zero) {
++        this.pixels = image;
++        this.createTexture(label);
++        this.upload();
++    }
++
 +    public DynamicTexture(String label, int width, int height, boolean zero) {
-         this.pixels = new NativeImage(width, height, zero);
-         this.createTexture(label);
-     }
- 
--    public DynamicTexture(final Supplier<String> label, final int width, final int height, final boolean zero) {
++        this.pixels = new NativeImage(width, height, zero);
++        this.createTexture(label);
++    }
++
 +    public DynamicTexture(Supplier<String> label, int width, int height, boolean zero) {
-         this.pixels = new NativeImage(width, height, zero);
-         this.createTexture(label);
-     }
- 
--    private void createTexture(final Supplier<String> label) {
++        this.pixels = new NativeImage(width, height, zero);
++        this.createTexture(label);
++    }
++
 +    private void createTexture(Supplier<String> label) {
-         GpuDevice device = RenderSystem.getDevice();
-         this.texture = device.createTexture(label, 5, GpuFormat.RGBA8_UNORM, this.pixels.getWidth(), this.pixels.getHeight(), 1, 1);
-         this.sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
-         this.textureView = device.createTextureView(this.texture);
++        GpuDevice device = RenderSystem.getDevice();
++        this.texture = device.createTexture(label, 5, GpuFormat.RGBA8_UNORM, this.pixels.getWidth(), this.pixels.getHeight(), 1, 1);
++        this.sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
++        this.textureView = device.createTextureView(this.texture);
 +        this.texture.setParentTexture(this);
 +        if (Config.isShaders()) {
 +            ShadersTex.initDynamicTextureNS(this);
-     }
++        }
 +    }
- 
--    private void createTexture(final String label) {
++
 +    private void createTexture(String label) {
-         GpuDevice device = RenderSystem.getDevice();
--        this.texture = device.createTexture(label, 5, GpuFormat.RGBA8_UNORM, this.pixels.getWidth(), this.pixels.getHeight(), 1, 1);
++        GpuDevice device = RenderSystem.getDevice();
 +        this.texture = device.createTexture(label, 13, GpuFormat.RGBA8_UNORM, this.pixels.getWidth(), this.pixels.getHeight(), 1, 1);
-         this.sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
-         this.textureView = device.createTextureView(this.texture);
++        this.sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
++        this.textureView = device.createTextureView(this.texture);
 +        this.texture.setParentTexture(this);
 +        if (Config.isShaders()) {
 +            ShadersTex.initDynamicTextureNS(this);
-     }
++        }
 +    }
- 
-     public void upload() {
-         if (this.texture != null) {
-@@ -61,7 +77,7 @@
-         return this.pixels;
-     }
- 
--    public void setPixels(final NativeImage pixels) {
++
++    public void upload() {
++        if (this.texture != null) {
++            RenderSystem.getDevice().createCommandEncoder().writeToTexture(this.texture, this.pixels);
++        } else {
++            LOGGER.warn("Trying to upload disposed texture {}", this.gpuTexture().getLabel());
++        }
++    }
++
++    public NativeImage getPixels() {
++        return this.pixels;
++    }
++
 +    public void setPixels(NativeImage pixels) {
-         this.pixels.close();
-         this.pixels = pixels;
-     }
-@@ -73,11 +89,27 @@
-     }
- 
-     @Override
--    public void dumpContents(final Identifier selfId, final Path dir) throws IOException {
++        this.pixels.close();
++        this.pixels = pixels;
++    }
++
++    @Override
++    public void close() {
++        this.pixels.close();
++        super.close();
++    }
++
++    @Override
 +    public void dumpContents(Identifier selfId, Path dir) throws IOException {
-         if (!this.pixels.isClosed()) {
-             String outputId = selfId.toDebugFileName() + ".png";
-             Path path = dir.resolve(outputId);
-             this.pixels.writeToFile(path);
-         }
-     }
--}
-\ No newline at end of file
++        if (!this.pixels.isClosed()) {
++            String outputId = selfId.toDebugFileName() + ".png";
++            Path path = dir.resolve(outputId);
++            this.pixels.writeToFile(path);
++        }
++    }
 +
 +    public boolean isCapeTexture() {
 +        return this.capeTexture;
@@ -105,3 +116,4 @@
 +        this.elytraCapeTexture = elytraCapeTexture;
 +    }
 +}
++

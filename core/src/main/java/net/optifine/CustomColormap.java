@@ -338,8 +338,8 @@ public class CustomColormap implements CustomColors.IColorizer {
     }
 
     private int getColorVanilla(Biome biome, BlockPos blockPos) {
-        double temperature = Mth.clamp(biome.getBaseTemperature(), 0.0F, 1.0F);
-        double rainfall = Mth.clamp(BiomeUtils.getDownfall(biome), 0.0F, 1.0F);
+        double temperature = Math.clamp(biome.getBaseTemperature(), 0.0F, 1.0F);
+        double rainfall = Math.clamp(BiomeUtils.getDownfall(biome), 0.0F, 1.0F);
         rainfall *= temperature;
         int cx = (int)((1.0 - temperature) * (this.width - 1));
         int cy = (int)((1.0 - rainfall) * (this.height - 1));

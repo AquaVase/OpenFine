@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/GameRenderer.java
 +++ b/net/minecraft/client/renderer/GameRenderer.java
-@@ -98,88 +98,132 @@
+@@ -96,85 +96,132 @@
  import org.joml.Vector3f;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
@@ -114,10 +114,7 @@
      private volatile boolean shouldResetFailedPostEffects;
  
 -    public GameRenderer(
--        final Minecraft minecraft,
--        final FirstPersonHandsAndItemsRenderer firstPersonHandsAndItemsRenderer,
--        final ModelManager modelManager,
--        final ItemModelResolver itemModelResolver
+-        Minecraft minecraft, FirstPersonHandsAndItemsRenderer firstPersonHandsAndItemsRenderer, ModelManager modelManager, ItemModelResolver itemModelResolver
 -    ) {
 +    public GameRenderer(Minecraft minecraft, FirstPersonHandsAndItemsRenderer firstPersonHandsAndItemsRenderer, ModelManager modelManager, ItemModelResolver itemModelResolver) {
          this.minecraft = minecraft;
@@ -159,7 +156,7 @@
      }
  
      @Override
-@@ -199,6 +243,8 @@
+@@ -194,6 +241,8 @@
          this.mainRenderTarget.destroyBuffers();
          this.hud3DTarget.destroyBuffers();
          this.renderBuffers.close();
@@ -168,78 +165,56 @@
      }
  
      public RenderBuffers renderBuffers() {
-@@ -213,7 +259,7 @@
-         return this.gameRenderState;
+@@ -222,7 +271,7 @@
      }
  
--    public void setRenderBlockOutline(final boolean renderBlockOutline) {
-+    public void setRenderBlockOutline(boolean renderBlockOutline) {
-         this.renderBlockOutline = renderBlockOutline;
-     }
- 
-@@ -226,8 +272,8 @@
-         this.spectatedEntityEffectActive = !this.spectatedEntityEffectActive;
-     }
- 
--    public void checkEntityPostEffect(final @Nullable Entity cameraEntity) {
+     public void checkEntityPostEffect(@Nullable Entity cameraEntity) {
 -        switch (cameraEntity) {
-+    public void checkEntityPostEffect(@Nullable Entity cameraEntity) {
 +        switch(cameraEntity) {
              case Creeper ignored:
                  this.setSpectatedEntityPostEffect(Identifier.withDefaultNamespace("creeper"));
                  break;
-@@ -240,29 +286,37 @@
+@@ -235,15 +284,25 @@
              case null:
              default:
                  this.clearSpectatedEntityPostEffect();
 +                if (cameraEntity != null && net.optifine.reflect.Reflector.EntitySpectatorShaderManager_get.exists()) {
 +                    Identifier customEffect = (Identifier) net.optifine.reflect.Reflector.EntitySpectatorShaderManager_get.call(cameraEntity.getType());
-+                    if (customEffect != null) this.setSpectatedEntityPostEffect(customEffect);
++                    if (customEffect != null)
++                        this.setSpectatedEntityPostEffect(customEffect);
          }
      }
 +    }
  
--    private void setSpectatedEntityPostEffect(final Identifier id) {
-+    private void setSpectatedEntityPostEffect(Identifier id) {
-+        if (!Config.isMainFramebufferEnabled()) return;
+     private void setSpectatedEntityPostEffect(Identifier id) {
++        if (!Config.isMainFramebufferEnabled())
++            return;
          this.spectatedEntityPostEffect = id;
          this.spectatedEntityEffectActive = true;
      }
  
      public void processBlurEffect() {
-+        if (!Config.isMainFramebufferEnabled()) return;
++        if (!Config.isMainFramebufferEnabled())
++            return;
 +        net.optifine.shaders.backend.ShaderRenderState._disableDepthTest();
          PostChain postChain = this.minecraft.getShaderManager().getPostChain(BLUR_POST_CHAIN_ID, LevelTargetBundle.MAIN_TARGETS);
          if (postChain != null) {
              postChain.process(this.mainRenderTarget, this.resourcePool);
-         }
-     }
- 
--    public static void preloadUiShader(final ResourceManager resourceManager) {
-+    public static void preloadUiShader(ResourceManager resourceManager) {
-         GpuDevice device = RenderSystem.getDevice();
+@@ -253,10 +312,11 @@
+     public static void preloadUiShader(ResourceManager resourceManager) {
          final Map<Identifier, ShaderSource.CachedIncludeSource> includes = ShaderManager.listAllIncludes(resourceManager);
          ShaderSource shaderSource = new ShaderSource() {
 +
              @Override
--            public @Nullable String getShader(final Identifier id, final ShaderType type) {
+-            public @Nullable String getShader(Identifier id, ShaderType type) {
 +            @Nullable
 +            public String getShader(Identifier id, ShaderType type) {
-                 Identifier location = type.idConverter().idToFile(id);
+                 Identifier location = new FileToIdConverter("shaders", type.getExtension()).idToFile(id);
 -
                  try {
                      return resourceManager.getResourceOrThrow(location).readAllAsString();
                  } catch (Exception exception) {
-@@ -272,7 +326,7 @@
-             }
- 
-             @Override
--            public ShaderSource.@Nullable CachedIncludeSource getInclude(final Identifier id) {
-+            public ShaderSource.@Nullable CachedIncludeSource getInclude(Identifier id) {
-                 return includes.get(id);
-             }
- 
-@@ -295,7 +349,6 @@
+@@ -290,7 +350,6 @@
          if (this.mainCamera.entity() == null) {
              this.mainCamera.setEntity(player);
          }
@@ -247,7 +222,7 @@
          this.mainCamera.tick();
          if (this.minecraft.level.tickRateManager().runsNormally()) {
              this.bossOverlayWorldDarkeningO = this.bossOverlayWorldDarkening;
-@@ -307,14 +360,14 @@
+@@ -302,14 +361,14 @@
              } else if (this.bossOverlayWorldDarkening > 0.0F) {
                  this.bossOverlayWorldDarkening -= 0.0125F;
              }
@@ -264,28 +239,7 @@
          return this.spectatedEntityPostEffect;
      }
  
-@@ -328,60 +381,50 @@
-     }
- 
-     @Override
--    public void onResourceManagerReload(final ResourceManager resourceManager) {
-+    public void onResourceManagerReload(ResourceManager resourceManager) {
-         this.shouldResetFailedPostEffects = true;
-     }
- 
--    public void resize(final int width, final int height) {
-+    public void resize(int width, int height) {
-         this.resourcePool.clear();
-         this.mainRenderTarget.resize(width, height);
-         this.hud3DTarget.resize(width, height);
-         this.minecraft.levelRenderer.resize(width, height);
-     }
- 
--    private void bobHurt(final CameraRenderState cameraState, final PoseStack poseStack) {
-+    private void bobHurt(CameraRenderState cameraState, PoseStack poseStack) {
-         if (cameraState.entityRenderState.isLiving) {
-             float hurt = cameraState.entityRenderState.hurtTime;
-             if (cameraState.entityRenderState.isDeadOrDying) {
+@@ -341,16 +400,14 @@
                  float duration = Math.min(cameraState.entityRenderState.deathTime, 20.0F);
                  poseStack.rotateDegrees(Axis.ZP, 40.0F - 8000.0F / (duration + 200.0F));
              }
@@ -303,10 +257,7 @@
              poseStack.rotateDegrees(Axis.ZP, tiltAmount);
              poseStack.rotateDegrees(Axis.YP, rr);
          }
-     }
- 
--    private void bobView(final CameraRenderState cameraState, final PoseStack poseStack) {
-+    private void bobView(CameraRenderState cameraState, PoseStack poseStack) {
+@@ -360,11 +417,7 @@
          if (cameraState.entityRenderState.isPlayer) {
              float backwardsInterpolatedWalkDistance = cameraState.entityRenderState.backwardsInterpolatedWalkDistance;
              float bob = cameraState.entityRenderState.bob;
@@ -319,10 +270,9 @@
              poseStack.rotateDegrees(Axis.ZP, Mth.sin(backwardsInterpolatedWalkDistance * (float) Math.PI) * bob * 3.0F);
              poseStack.rotateDegrees(Axis.XP, Math.abs(Mth.cos(backwardsInterpolatedWalkDistance * (float) Math.PI - 0.2F) * bob) * 5.0F);
          }
-     }
+@@ -372,11 +425,7 @@
  
--    private void renderItemInHand(final CameraRenderState cameraState, final PlayerRenderState playerState, final GpuTextureView depthTextureView) {
-+    private void renderItemInHand(CameraRenderState cameraState, PlayerRenderState playerState, GpuTextureView depthTextureView) {
+     private void renderItemInHand(CameraRenderState cameraState, PlayerRenderState playerState, GpuTextureView depthTextureView) {
          if (!cameraState.isPanoramicMode) {
 -            if (playerState.hasPlayer
 -                && this.gameRenderState.optionsRenderState.cameraType.isFirstPerson()
@@ -333,7 +283,7 @@
                  PoseStack poseStack = new PoseStack();
                  poseStack.pushPose();
                  poseStack.mulPose(cameraState.viewRotationMatrix.invert(new Matrix4f()));
-@@ -391,42 +434,26 @@
+@@ -386,28 +435,14 @@
                  if (this.gameRenderState.optionsRenderState.bobView) {
                      this.bobView(cameraState, poseStack);
                  }
@@ -354,12 +304,10 @@
 -                    FeatureRenderDispatcher.PreparedFrame frame = this.featureRenderDispatcher.prepareFrame(this.handAndScreenSubmitNodeStorage);
 -                    RenderPass renderPass = RenderSystem.getDevice()
 -                        .createCommandEncoder()
--                        .createRenderPass(
--                            () -> "Item in hand", this.mainRenderTarget.getColorTextureView(), Optional.empty(), depthTextureView, OptionalDouble.empty()
--                        );
+-                        .createRenderPass(() -> "Item in hand", RenderPassLayouts.COLOR_DEPTH, this.mainRenderTarget.getColorTextureView(), depthTextureView);
 -                ) {
 +                try (FeatureRenderDispatcher.PreparedFrame frame = this.featureRenderDispatcher.prepareFrame(this.handAndScreenSubmitNodeStorage);
-+                    RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Item in hand", this.mainRenderTarget.getColorTextureView(), Optional.empty(), depthTextureView, OptionalDouble.empty())) {
++                    RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Item in hand", RenderPassLayouts.COLOR_DEPTH, this.mainRenderTarget.getColorTextureView(), depthTextureView)) {
                      RenderSystem.bindDefaultUniforms(renderPass);
                      FeatureRenderDispatcher.renderAllFeatures(renderPass, frame);
                  }
@@ -367,21 +315,7 @@
                  modelViewStack.popMatrix();
                  poseStack.popPose();
              }
-         }
-     }
- 
--    public static float nightVisionScale(final LivingEntity camera, final float a) {
-+    public static float nightVisionScale(LivingEntity camera, float a) {
-         MobEffectInstance nightVision = camera.getEffect(MobEffects.NIGHT_VISION);
-         return !nightVision.endsWithin(200) ? 1.0F : 0.7F + Mth.sin((nightVision.getDuration() - a) * (float) Math.PI * 0.2F) * 0.3F;
-     }
- 
--    public void update(final DeltaTracker deltaTracker) {
-+    public void update(DeltaTracker deltaTracker) {
-         ProfilerFiller profiler = Profiler.get();
-         profiler.push("camera");
-         this.mainCamera.update(deltaTracker);
-@@ -436,26 +463,24 @@
+@@ -429,7 +464,6 @@
          if (this.minecraft.player != null) {
              this.requestedPostEffects.addAll(this.minecraft.player.getActivePostEffects());
          }
@@ -389,15 +323,10 @@
          if (this.spectatedEntityPostEffect != null && this.spectatedEntityEffectActive) {
              this.requestedPostEffects.add(this.spectatedEntityPostEffect);
          }
-     }
- 
--    public void extract(final DeltaTracker deltaTracker, final boolean advanceGameTime) {
-+    public void extract(DeltaTracker deltaTracker, boolean advanceGameTime) {
-         boolean resourcesLoaded = this.minecraft.isGameLoadFinished();
-         this.gameRenderState.shouldRenderLevel = resourcesLoaded && advanceGameTime && this.minecraft.level != null;
+@@ -441,14 +475,13 @@
          float worldPartialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
          this.extractWindow();
-         this.extractOptions();
+         this.minecraft.options.extractRenderState(this.gameRenderState.optionsRenderState);
 -        if (this.gameRenderState.shouldRenderLevel) {
 +        if (this.gameRenderState.shouldRenderLevel && !Config.isReloadingResources()) {
              this.lightmapRenderStateExtractor.extract(this.gameRenderState.lightmapRenderState, 1.0F);
@@ -410,7 +339,7 @@
          this.minecraft.gui.extractRenderState(deltaTracker, this.gameRenderState.shouldRenderLevel, resourcesLoaded);
          this.gameRenderState.requestedPostEffects.clear();
          if (this.gameRenderState.levelRenderState.playerRenderState.hasPlayer) {
-@@ -465,34 +490,19 @@
+@@ -458,29 +491,18 @@
                  }
              }
          }
@@ -427,11 +356,6 @@
              this.resize(windowRenderState.width, windowRenderState.height);
          }
 -
--        RenderSystem.getDevice()
--            .createCommandEncoder()
--            .clearColorAndDepthTextures(
--                this.mainRenderTarget.getColorTexture(), this.gameRenderState.guiRenderState.clearColorOverride, this.mainRenderTarget.getDepthTexture(), 0.0
--            );
 -        this.globalSettingsUniform
 -            .update(
 -                windowRenderState.width,
@@ -443,20 +367,30 @@
 -                this.gameRenderState.levelRenderState.cameraRenderState.pos,
 -                this.gameRenderState.optionsRenderState.textureFiltering == TextureFilteringMethod.RGSS
 -            );
-+        RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(this.mainRenderTarget.getColorTexture(), this.gameRenderState.guiRenderState.clearColorOverride, this.mainRenderTarget.getDepthTexture(), 0.0);
 +        this.globalSettingsUniform.update(windowRenderState.width, windowRenderState.height, this.gameRenderState.optionsRenderState.glintStrength, this.gameRenderState.shouldRenderLevel ? this.gameRenderState.levelRenderState.gameTime : 0L, this.gameRenderState.shouldRenderLevel ? this.gameRenderState.levelRenderState.worldPartialTicks : 0.0F, this.gameRenderState.optionsRenderState.menuBackgroundBlurriness, this.gameRenderState.levelRenderState.cameraRenderState.pos, this.gameRenderState.optionsRenderState.textureFiltering == TextureFilteringMethod.RGSS);
          if (this.gameRenderState.shouldRenderLevel) {
              this.preparePostEffects(this.gameRenderState.requestedPostEffects);
              this.lightmap.render(this.gameRenderState.lightmapRenderState);
-@@ -505,7 +515,6 @@
+@@ -491,17 +513,9 @@
+             this.applyPostEffects();
+             profiler.pop();
          } else {
+-            RenderSystem.getDevice()
+-                .createCommandEncoder()
+-                .clearColorAndDepthTextures(
+-                    this.mainRenderTarget.getColorTexture(),
+-                    this.gameRenderState.guiRenderState.clearColorOverride,
+-                    this.mainRenderTarget.getDepthTexture(),
+-                    0.0
+-                );
++            RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(this.mainRenderTarget.getColorTexture(), this.gameRenderState.guiRenderState.clearColorOverride, this.mainRenderTarget.getDepthTexture(), 0.0);
              this.preparePostEffects(Collections.emptyList());
          }
 -
          this.fogRenderer.endFrame();
          RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(this.mainRenderTarget.getDepthTexture(), 0.0);
          this.lighting().setupFor(Lighting.Entry.ITEMS_3D);
-@@ -518,16 +527,24 @@
+@@ -514,16 +528,24 @@
          this.renderBuffers.endFrame();
          this.resourcePool.endFrame();
          profiler.pop();
@@ -467,8 +401,7 @@
 +        Lagometer.updateLagometer();
      }
  
--    private void preparePostEffects(final List<Identifier> requestedPostEffects) {
-+    private void preparePostEffects(List<Identifier> requestedPostEffects) {
+     private void preparePostEffects(List<Identifier> requestedPostEffects) {
 +        if (this.optifineFxaaEffect != null && !requestedPostEffects.contains(this.optifineFxaaEffect)) {
 +            requestedPostEffects = new ArrayList<>(requestedPostEffects);
 +            requestedPostEffects.add(this.optifineFxaaEffect);
@@ -483,7 +416,7 @@
          for (Identifier postEffect : requestedPostEffects) {
              try {
                  ShaderManager shaderManager = this.minecraft.getShaderManager();
-@@ -545,7 +562,6 @@
+@@ -541,7 +563,6 @@
                  this.failedPostEffects.add(postEffect);
              }
          }
@@ -491,16 +424,7 @@
          for (PostChain postEffect : previousPostEffects) {
              postEffect.closePersistentTargets();
          }
-@@ -581,7 +597,7 @@
-         }
-     }
- 
--    private void takeAutoScreenshot(final Path screenshotFile) {
-+    private void takeAutoScreenshot(Path screenshotFile) {
-         if (this.minecraft.levelExtractor.countRenderedSections() > 10 && this.minecraft.levelRenderer.hasRenderedAllSections()) {
-             Screenshot.takeScreenshot(this.mainRenderTarget, screenshot -> Util.ioPool().execute(() -> {
-                 int width = screenshot.getWidth();
-@@ -595,7 +611,6 @@
+@@ -591,7 +612,6 @@
                      y = (height - width) / 2;
                      height = width;
                  }
@@ -508,7 +432,7 @@
                  try (NativeImage scaled = new NativeImage(64, 64, false)) {
                      screenshot.resizeSubRectTo(x, y, width, height, scaled);
                      scaled.writeToFile(screenshotFile);
-@@ -612,30 +627,39 @@
+@@ -608,30 +628,41 @@
          if (!this.renderBlockOutline) {
              return false;
          }
@@ -544,23 +468,26 @@
      }
  
      public void renderLevel() {
++        float worldPartialTicks = this.gameRenderState.levelRenderState.worldPartialTicks;
 +        boolean shaders = Config.isShaders();
 +        if (shaders) {
 +            Shaders.frameInit(this.minecraft);
 +            shaders = Config.isShaders();
 +            // Initialization may disable a broken pack after this frame's geometry was extracted.
 +            // The next extraction rebuilds it with the restored vanilla vertex layout.
-+            if (!shaders) return;
++            if (!shaders)
++                return;
 +        }
          PlayerRenderState playerState = this.gameRenderState.levelRenderState.playerRenderState;
          ProfilerFiller profiler = Profiler.get();
          boolean renderOutline = this.shouldRenderBlockOutline();
-@@ -643,12 +667,13 @@
+@@ -639,12 +670,14 @@
          CameraRenderState cameraState = this.gameRenderState.levelRenderState.cameraRenderState;
          profiler.push("matrices");
          Matrix4f projectionMatrix = new Matrix4f(cameraState.projectionMatrix);
 +        Matrix4f cameraProjection = projectionMatrix;
-+        if (Shaders.isEffectsModelView()) projectionMatrix = new Matrix4f();
++        if (Shaders.isEffectsModelView())
++            projectionMatrix = new Matrix4f();
          PoseStack bobStack = new PoseStack();
          this.bobHurt(cameraState, bobStack);
          if (optionsState.bobView) {
@@ -568,9 +495,9 @@
          }
 -
          projectionMatrix.mul(bobStack.last().pose());
-         float worldPartialTicks = this.gameRenderState.levelRenderState.worldPartialTicks;
          float screenEffectScale = optionsState.screenEffectScale;
-@@ -664,7 +689,10 @@
+         float portalIntensity = playerState.portalEffectIntensity;
+@@ -659,59 +692,75 @@
              projectionMatrix.scale(1.0F / skew, 1.0F, 1.0F);
              projectionMatrix.rotate(-angle, axis);
          }
@@ -582,27 +509,26 @@
          RenderSystem.setProjectionMatrix(this.levelProjectionMatrixBuffer.getBuffer(projectionMatrix), ProjectionType.PERSPECTIVE);
          profiler.popPush("fog");
          this.fogRenderer.updateBuffer(cameraState.fogData);
-@@ -672,69 +700,69 @@
+         GpuBufferSlice fogBuffer = this.fogRenderer.getBuffer(FogRenderer.FogMode.WORLD);
          profiler.popPush("level");
-         boolean shouldCreateBossFog = this.minecraft.gui.hud.getBossOverlay().shouldCreateWorldFog();
          boolean consistentDepthRequired = !this.appliedPostEffects.isEmpty();
--        this.minecraft
--            .levelRenderer
--            .render(this.resourcePool, renderOutline, cameraState, terrainFog, cameraState.fogData.color, !shouldCreateBossFog, consistentDepthRequired);
--        this.render3dHud(cameraState, playerState, optionsState, consistentDepthRequired);
 +        if (shaders) {
 +            Shaders.beginRender(this.mainCamera, cameraState.viewRotationMatrix, projectionMatrix, this.minecraft.getDeltaTracker(), worldPartialTicks);
 +            Shaders.beginRenderPass(worldPartialTicks);
-     }
-+        this.minecraft.levelRenderer.render(this.resourcePool, renderOutline, cameraState, terrainFog, cameraState.fogData.color, !shouldCreateBossFog, consistentDepthRequired);
-+        if(shaders){
++        }
+         this.minecraft.levelRenderer.render(this.resourcePool, renderOutline, cameraState, fogBuffer, consistentDepthRequired);
++        if (shaders) {
 +            profiler.popPush("hand");
-+            this.hudProjection.setupPerspective(0.05F,100.0F,cameraState.hudFov,this.mainRenderTarget.width,this.mainRenderTarget.height);
++            this.hudProjection.setupPerspective(0.05F, 100.0F, cameraState.hudFov, this.mainRenderTarget.width, this.mainRenderTarget.height);
 +            Shaders.beginRenderHand(true);
-+            try{RenderSystem.setProjectionMatrix(this.hud3dProjectionMatrixBuffer.getBuffer(this.hudProjection),ProjectionType.PERSPECTIVE);
-+                ShadersRender.renderHandTranslucent(this,cameraState,cameraState.viewRotationMatrix,worldPartialTicks);
-+            }finally{Shaders.endRenderHand();}
-+        }else this.render3dHud(cameraState,playerState,optionsState,consistentDepthRequired);
++            try {
++                RenderSystem.setProjectionMatrix(this.hud3dProjectionMatrixBuffer.getBuffer(this.hudProjection), ProjectionType.PERSPECTIVE);
++                ShadersRender.renderHandTranslucent(this, cameraState, cameraState.viewRotationMatrix, worldPartialTicks);
++            } finally {
++                Shaders.endRenderHand();
++            }
++        } else
+         this.render3dHud(cameraState, playerState, optionsState, consistentDepthRequired);
 +        if (shaders) {
 +            RenderSystem.backupProjectionMatrix();
 +            RenderSystem.setProjectionMatrix(this.levelProjectionMatrixBuffer.getBuffer(projectionMatrix), ProjectionType.PERSPECTIVE);
@@ -618,13 +544,10 @@
 +            Shaders.endRender();
 +            RenderSystem.restoreProjectionMatrix();
 +            RenderSystem.setShaderFog(this.fogRenderer.getBuffer(FogRenderer.FogMode.NONE));
-+        }
+     }
 +    }
  
--    private void render3dHud(
--        final CameraRenderState cameraState, final PlayerRenderState playerState, final OptionsRenderState optionsState, final boolean consistentDepthRequired
--    ) {
-+    private void render3dHud(CameraRenderState cameraState, PlayerRenderState playerState, OptionsRenderState optionsState, boolean consistentDepthRequired) {
+     private void render3dHud(CameraRenderState cameraState, PlayerRenderState playerState, OptionsRenderState optionsState, boolean consistentDepthRequired) {
          ProfilerFiller profiler = Profiler.get();
          profiler.popPush("hand");
 -        this.hudProjection
@@ -652,10 +575,8 @@
              if (!frame.isEmpty()) {
 -                try (RenderPass renderPass = RenderSystem.getDevice()
 -                        .createCommandEncoder()
--                        .createRenderPass(
--                            () -> "Screen effects", this.mainRenderTarget.getColorTextureView(), Optional.empty(), depthTextureView, OptionalDouble.empty()
--                        )) {
-+                try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Screen effects", this.mainRenderTarget.getColorTextureView(), Optional.empty(), depthTextureView, OptionalDouble.empty())) {
+-                        .createRenderPass(() -> "Screen effects", RenderPassLayouts.COLOR_DEPTH, this.mainRenderTarget.getColorTextureView(), depthTextureView)) {
++                try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Screen effects", RenderPassLayouts.COLOR_DEPTH, this.mainRenderTarget.getColorTextureView(), depthTextureView)) {
                      RenderSystem.bindDefaultUniforms(renderPass);
                      FeatureRenderDispatcher.renderAllFeatures(renderPass, frame);
                  }
@@ -676,36 +597,32 @@
          if (consistentDepthRequired) {
              this.integrate3DHudDepth();
          }
-     }
+@@ -719,10 +768,7 @@
  
      private void integrate3DHudDepth() {
--        RenderPassDescriptor integrateDepthDescriptor = RenderPassDescriptor.builder(() -> "Integrate 3d hud depth")
--            .withDepthAttachment(this.mainRenderTarget.getDepthTextureView())
--            .build();
-+        RenderPassDescriptor integrateDepthDescriptor = RenderPassDescriptor.builder(() -> "Integrate 3d hud depth").withDepthAttachment(this.mainRenderTarget.getDepthTextureView()).build();
          GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 -
-         try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(integrateDepthDescriptor)) {
+-        try (RenderPass renderPass = RenderSystem.getDevice()
+-                .createCommandEncoder()
+-                .createRenderPass(() -> "Integrate 3d hud depth", RenderPassLayouts.DEPTH_ONLY, this.mainRenderTarget.getDepthTextureView())) {
++        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Integrate 3d hud depth", RenderPassLayouts.DEPTH_ONLY, this.mainRenderTarget.getDepthTextureView())) {
              renderPass.setUniform("InSampler", this.hud3DTarget.getDepthTextureView(), nearestSampler);
-             renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.INTEGRATE_DEPTH));
-@@ -778,31 +806,23 @@
-         optionsState.fov = options.fov().get();
-     }
- 
--    private void extractCamera(final DeltaTracker deltaTracker, final float worldPartialTicks) {
-+    private void extractCamera(DeltaTracker deltaTracker, float worldPartialTicks) {
-         CameraRenderState cameraState = this.gameRenderState.levelRenderState.cameraRenderState;
+             renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.INTEGRATE_DEPTH, renderPass.activeSubpass()));
+             renderPass.draw(3, 1, 0, 0);
+@@ -744,22 +790,13 @@
          this.mainCamera.extractRenderState(cameraState, deltaTracker);
-         cameraState.fogType = this.mainCamera.getFluidInCamera();
+         cameraState.fogType = this.mainCamera.getFogType();
+         boolean shouldCreateBossFog = this.minecraft.gui.hud.getBossOverlay().shouldCreateWorldFog();
 -        cameraState.fogData = this.fogRenderer
 -            .setupFog(
 -                this.mainCamera,
 -                this.minecraft.options.getEffectiveRenderDistance(),
 -                deltaTracker,
 -                this.bossOverlayWorldDarkening(worldPartialTicks),
--                this.minecraft.level
+-                this.minecraft.level,
+-                shouldCreateBossFog
 -            );
-+        cameraState.fogData = this.fogRenderer.setupFog(this.mainCamera, this.minecraft.options.getEffectiveRenderDistance(), deltaTracker, this.bossOverlayWorldDarkening(worldPartialTicks), this.minecraft.level);
++        cameraState.fogData = this.fogRenderer.setupFog(this.mainCamera, this.minecraft.options.getEffectiveRenderDistance(), deltaTracker, this.bossOverlayWorldDarkening(worldPartialTicks), this.minecraft.level, shouldCreateBossFog);
      }
  
      public void resetData() {
@@ -716,23 +633,7 @@
          this.minecraft.getMapTextureManager().resetData();
          this.mainCamera.reset();
          this.hasWorldScreenshot = false;
-     }
- 
--    public float bossOverlayWorldDarkening(final float a) {
-+    public float bossOverlayWorldDarkening(float a) {
-         return Mth.lerp(a, this.bossOverlayWorldDarkeningO, this.bossOverlayWorldDarkening);
-     }
- 
-@@ -827,7 +847,7 @@
-     }
- 
-     @Override
--    public Vec3 projectPointToScreen(final Vec3 point) {
-+    public Vec3 projectPointToScreen(Vec3 point) {
-         Matrix4f mvp = this.mainCamera.getViewRotationProjectionMatrix(new Matrix4f());
-         Vec3 camPos = this.mainCamera.position();
-         Vec3 offset = point.subtract(camPos);
-@@ -841,11 +861,9 @@
+@@ -804,11 +841,9 @@
          if (xRot <= -90.0F) {
              return Double.NEGATIVE_INFINITY;
          }
@@ -744,12 +645,7 @@
          float fov = this.mainCamera.getFov();
          return Math.tan(xRot * (float) (Math.PI / 180.0)) / Math.tan(fov / 2.0F * (float) (Math.PI / 180.0));
      }
-@@ -854,11 +872,10 @@
-         return this.lighting;
-     }
- 
--    public void setLevel(final @Nullable ClientLevel level) {
-+    public void setLevel(@Nullable ClientLevel level) {
+@@ -821,7 +856,6 @@
          if (level != null) {
              this.lighting.updateLevel(level.dimensionType().cardinalLightType());
          }
@@ -757,21 +653,13 @@
          this.mainCamera.setLevel(level);
      }
  
-@@ -866,11 +883,200 @@
-         return this.panorama;
-     }
- 
--    public void registerPanoramaTextures(final TextureManager textureManager) {
-+    public void registerPanoramaTextures(TextureManager textureManager) {
-         this.guiRenderer.registerPanoramaTextures(textureManager);
+@@ -834,6 +868,196 @@
      }
  
      public boolean useImprovedTransparency() {
 -        return this.gameRenderState.optionsRenderState.improvedTransparency && !this.gameRenderState.levelRenderState.renderWireframeTerrain;
 +        return !Config.isShaders() && this.gameRenderState.optionsRenderState.improvedTransparency && !this.gameRenderState.levelRenderState.renderWireframeTerrain;
      }
--}
-\ No newline at end of file
 +
 +    private boolean initialized = false;
 +
@@ -810,7 +698,7 @@
 +            } finally {
 +                stack.popMatrix();
 +                poseStack.popPose();
-+            }
+ }
 +        }
 +    }
 +
@@ -962,3 +850,4 @@
 +
 +    private final FeatureRenderDispatcher handFeatureRenderDispatcher;
 +}
++

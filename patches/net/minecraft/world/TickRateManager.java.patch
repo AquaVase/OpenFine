@@ -1,12 +1,10 @@
 --- a/net/minecraft/world/TickRateManager.java
 +++ b/net/minecraft/world/TickRateManager.java
-@@ -1,20 +1,27 @@
- package net.minecraft.world;
- 
-+import java.util.List;
+@@ -3,18 +3,25 @@
  import net.minecraft.util.TimeUtil;
  import net.minecraft.world.entity.Entity;
  import net.minecraft.world.entity.player.Player;
++import java.util.List;
  
  public class TickRateManager {
 +
@@ -22,8 +20,7 @@
 +
      protected boolean isFrozen = false;
  
--    public void setTickRate(final float rate) {
-+    public void setTickRate(float rate) {
+     public void setTickRate(float rate) {
          this.tickrate = Math.max(rate, 1.0F);
 -        this.nanosecondsPerTick = (long)((double)TimeUtil.NANOSECONDS_PER_SECOND / this.tickrate);
 +        this.nanosecondsPerTick = (long) ((double) TimeUtil.NANOSECONDS_PER_SECOND / this.tickrate);
@@ -39,35 +36,13 @@
      }
  
      public long nanosecondsPerTick() {
-@@ -37,7 +44,7 @@
-         return this.frozenTicksToRun > 0;
+@@ -61,6 +68,21 @@
      }
  
--    public void setFrozenTicksToRun(final int timeout) {
-+    public void setFrozenTicksToRun(int timeout) {
-         this.frozenTicksToRun = timeout;
-     }
- 
-@@ -45,7 +52,7 @@
-         return this.frozenTicksToRun;
-     }
- 
--    public void setFrozen(final boolean state) {
-+    public void setFrozen(boolean state) {
-         this.isFrozen = state;
-     }
- 
-@@ -60,7 +67,21 @@
-         }
-     }
- 
--    public boolean isEntityFrozen(final Entity entity) {
+     public boolean isEntityFrozen(Entity entity) {
 -        return !this.runsNormally() && !(entity instanceof Player) && entity.countPlayerPassengers() <= 0;
-+    public boolean isEntityFrozen(Entity entity) {
 +        return !this.runsNormally() && !(entity instanceof Player) && !this.hasPlayerPassengers(entity);
      }
--}
-\ No newline at end of file
 +
 +    private boolean hasPlayerPassengers(Entity entity) {
 +        List<Entity> passengers = entity.getPassengers();
@@ -75,7 +50,7 @@
 +            Entity passenger = passengers.get(i);
 +            if (passenger instanceof Player) {
 +                return true;
-+            }
+ }
 +            if (this.hasPlayerPassengers(passenger)) {
 +                return true;
 +            }
@@ -83,3 +58,4 @@
 +        return false;
 +    }
 +}
++

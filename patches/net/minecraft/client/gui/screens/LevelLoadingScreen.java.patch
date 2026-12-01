@@ -1,12 +1,11 @@
 --- a/net/minecraft/client/gui/screens/LevelLoadingScreen.java
 +++ b/net/minecraft/client/gui/screens/LevelLoadingScreen.java
-@@ -24,19 +24,32 @@
- import net.minecraft.world.level.chunk.status.ChunkStatus;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -24,18 +24,31 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import net.optifine.CustomLoadingScreen;
 +import net.optifine.CustomLoadingScreens;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
  public class LevelLoadingScreen extends Screen {
@@ -34,42 +33,16 @@
      private static final Object2IntMap<ChunkStatus> COLORS = Util.make(new Object2IntOpenHashMap<>(), map -> {
          map.defaultReturnValue(0);
          map.put(ChunkStatus.EMPTY, 5526612);
-@@ -51,13 +64,15 @@
+@@ -51,6 +64,8 @@
          map.put(ChunkStatus.FULL, 16777215);
      });
  
--    public LevelLoadingScreen(final LevelLoadTracker loadTracker, final LevelLoadingScreen.Reason reason) {
 +    private CustomLoadingScreen customLoadingScreen = CustomLoadingScreens.getCustomLoadingScreen();
 +
-+    public LevelLoadingScreen(LevelLoadTracker loadTracker, LevelLoadingScreen.Reason reason) {
+     public LevelLoadingScreen(LevelLoadTracker loadTracker, LevelLoadingScreen.Reason reason) {
          super(GameNarrator.NO_TITLE);
          this.loadTracker = loadTracker;
-         this.reason = reason;
-     }
- 
--    public void update(final LevelLoadTracker loadTracker, final LevelLoadingScreen.Reason reason) {
-+    public void update(LevelLoadTracker loadTracker, LevelLoadingScreen.Reason reason) {
-         this.loadTracker = loadTracker;
-         this.reason = reason;
-     }
-@@ -73,7 +88,7 @@
-     }
- 
-     @Override
--    protected void updateNarratedWidget(final NarrationElementOutput output) {
-+    protected void updateNarratedWidget(NarrationElementOutput output) {
-         if (this.loadTracker.hasProgress()) {
-             output.add(NarratedElementType.TITLE, Component.translatable("loading.progress", Mth.floor(this.loadTracker.serverProgress() * 100.0F)));
-         }
-@@ -89,14 +104,13 @@
-     }
- 
-     @Override
--    public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
-+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-         super.extractRenderState(graphics, mouseX, mouseY, a);
-         long current = Util.getMillis();
-         if (current - this.lastNarration > 2000L) {
+@@ -96,7 +111,6 @@
              this.lastNarration = current;
              this.triggerImmediateNarration(true);
          }
@@ -77,10 +50,10 @@
          int xCenter = this.width / 2;
          int yCenter = this.height / 2;
          ChunkLoadStatusView statusView = this.loadTracker.statusView();
-@@ -104,25 +118,22 @@
+@@ -104,11 +118,10 @@
          if (statusView != null) {
              int size = 2;
-             extractChunksForRendering(graphics, xCenter, yCenter, 2, 0, statusView);
+             extractChunksForRendering(graphics, xCenter, yCenter, 2, 0, statusView, false);
 -            textTop = yCenter - statusView.radius() * 2 - 9 * 3;
 +            textTop = yCenter - statusView.radius() * 2 - 27;
          } else {
@@ -90,19 +63,14 @@
          graphics.centeredText(this.font, DOWNLOADING_TERRAIN_TEXT, xCenter, textTop, -1);
          if (this.loadTracker.hasProgress()) {
              this.drawProgressBar(graphics, xCenter - 100, textTop + 9 + 3, 200, 2, this.smoothedProgress);
-         }
-     }
- 
--    private void drawProgressBar(final GuiGraphicsExtractor graphics, final int left, final int top, final int width, final int height, final float progress) {
-+    private void drawProgressBar(GuiGraphicsExtractor graphics, int left, int top, int width, int height, float progress) {
-         graphics.fill(left, top, left + width, top + height, -16777216);
+@@ -120,9 +133,7 @@
          graphics.fill(left, top, left + Math.round(progress * width), top + height, -16711936);
      }
  
 -    public static void extractChunksForRendering(
--        final GuiGraphicsExtractor graphics, final int xCenter, final int yCenter, final int size, final int margin, final ChunkLoadStatusView statusView
+-        GuiGraphicsExtractor graphics, int xCenter, int yCenter, int size, int margin, ChunkLoadStatusView statusView, boolean showCenter
 -    ) {
-+    public static void extractChunksForRendering(GuiGraphicsExtractor graphics, int xCenter, int yCenter, int size, int margin, ChunkLoadStatusView statusView) {
++    public static void extractChunksForRendering(GuiGraphicsExtractor graphics, int xCenter, int yCenter, int size, int margin, ChunkLoadStatusView statusView, boolean showCenter) {
          int width = size + margin;
          int diameter = statusView.radius() * 2 + 1;
          int totalWidth = diameter * width - margin;
@@ -114,35 +82,30 @@
          for (int x = 0; x < diameter; x++) {
              for (int z = 0; z < diameter; z++) {
                  ChunkStatus status = statusView.get(x, z);
-@@ -144,20 +154,19 @@
-     }
+@@ -145,7 +155,10 @@
  
      @Override
--    public void extractBackground(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
+     public void extractBackground(GuiGraphicsExtractor graphics) {
 -        switch (this.reason) {
-+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
 +        if (this.customLoadingScreen != null) {
 +            this.customLoadingScreen.drawBackground(this.width, this.height);
 +        } else {
 +            switch(this.reason) {
              case NETHER_PORTAL:
--                graphics.blitSprite(
--                    RenderPipelines.GUI_OPAQUE_TEXTURED_BACKGROUND, this.getNetherPortalSprite(), 0, 0, graphics.guiWidth(), graphics.guiHeight()
--                );
-+                    graphics.blitSprite(RenderPipelines.GUI_OPAQUE_TEXTURED_BACKGROUND, this.getNetherPortalSprite(), 0, 0, graphics.guiWidth(), graphics.guiHeight());
+                 graphics.blitSprite(GuiPipeline.OPAQUE_TEXTURED_BACKGROUND, this.getNetherPortalSprite(), 0, 0, graphics.guiWidth(), graphics.guiHeight());
                  break;
-             case END_PORTAL:
+@@ -153,9 +166,7 @@
                  TextureManager textureManager = Minecraft.getInstance().getTextureManager();
-                 AbstractTexture skyTexture = textureManager.getTexture(AbstractEndPortalRenderer.END_SKY_LOCATION);
-                 AbstractTexture portalTexture = textureManager.getTexture(AbstractEndPortalRenderer.END_PORTAL_LOCATION);
+                 TextureHandle skyTexture = textureManager.getTexture(AbstractEndPortalRenderer.END_SKY_LOCATION);
+                 TextureHandle portalTexture = textureManager.getTexture(AbstractEndPortalRenderer.END_PORTAL_LOCATION);
 -                TextureSetup textureSetup = TextureSetup.doubleTexture(
--                    skyTexture.getTextureView(), skyTexture.getSampler(), portalTexture.getTextureView(), portalTexture.getSampler()
+-                    skyTexture.textureView(), skyTexture.sampler(), portalTexture.textureView(), portalTexture.sampler()
 -                );
-+                    TextureSetup textureSetup = TextureSetup.doubleTexture(skyTexture.getTextureView(), skyTexture.getSampler(), portalTexture.getTextureView(), portalTexture.getSampler());
-                 graphics.fill(RenderPipelines.END_PORTAL, textureSetup, 0, 0, this.width, this.height);
++                    TextureSetup textureSetup = TextureSetup.doubleTexture(skyTexture.textureView(), skyTexture.sampler(), portalTexture.textureView(), portalTexture.sampler());
+                 graphics.fill(GuiPipeline.END_PORTAL, textureSetup, 0, 0, this.width, this.height);
                  break;
              case OTHER:
-@@ -166,17 +175,13 @@
+@@ -164,17 +175,13 @@
                  this.extractMenuBackground(graphics);
          }
      }
@@ -162,9 +125,9 @@
          return this.cachedNetherPortalSprite;
      }
  
-@@ -193,8 +198,7 @@
+@@ -190,8 +197,8 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      public enum Reason {
 -        NETHER_PORTAL,
 -        END_PORTAL,
@@ -172,6 +135,5 @@
 +
 +        NETHER_PORTAL, END_PORTAL, OTHER
      }
--}
-\ No newline at end of file
-+}
+ }
++

@@ -1,17 +1,10 @@
 --- a/net/minecraft/client/renderer/feature/ItemFeatureRenderer.java
 +++ b/net/minecraft/client/renderer/feature/ItemFeatureRenderer.java
-@@ -4,6 +4,7 @@
- import com.mojang.blaze3d.vertex.QuadInstance;
- import com.mojang.math.MatrixUtil;
- import java.util.List;
-+import net.minecraft.client.renderer.Lightmap;
- import net.minecraft.client.renderer.feature.submit.TranslucentSubmit;
- import net.minecraft.client.renderer.item.ItemStackRenderState;
- import net.minecraft.client.renderer.rendertype.RenderType;
-@@ -12,26 +13,37 @@
+@@ -12,18 +12,30 @@
  import net.minecraft.world.item.ItemDisplayContext;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
++import net.minecraft.client.renderer.Lightmap;
 +import net.optifine.EmissiveTextures;
  
  @OnlyIn(Dist.CLIENT)
@@ -36,24 +29,12 @@
 +    private static boolean renderItemGui = false;
 +
      @Override
--    protected void buildGroup(final FeatureFrameContext context, final List<ItemFeatureRenderer.Submit> submits) {
-+    protected void buildGroup(FeatureFrameContext context, List<ItemFeatureRenderer.Submit> submits) {
+     protected void buildGroup(FeatureFrameContext context, List<ItemFeatureRenderer.Submit> submits) {
          for (ItemFeatureRenderer.Submit submit : submits) {
-             this.prepareSubmit(submit);
-         }
+@@ -40,18 +52,49 @@
      }
  
--    private void prepareSubmit(final ItemFeatureRenderer.Submit submit) {
-+    private void prepareSubmit(ItemFeatureRenderer.Submit submit) {
-         if (submit.outlineColor() != 0) {
-             this.prepareOutlineSubmit(submit);
-         } else {
-@@ -39,19 +51,50 @@
-         }
-     }
- 
--    private void prepareMainSubmit(final ItemFeatureRenderer.Submit submit) {
-+    private void prepareMainSubmit(ItemFeatureRenderer.Submit submit) {
+     private void prepareMainSubmit(ItemFeatureRenderer.Submit submit) {
 +        setRenderItemGui(submit.displayContext() == ItemDisplayContext.GUI);
 +        if (EmissiveTextures.isActive()) {
 +            EmissiveTextures.beginRender();
@@ -107,24 +88,7 @@
              };
              this.quadInstance.setColor(getLayerColorSafe(submit.tintLayers(), material));
              if (foilType == ItemStackRenderState.FoilType.SPECIAL) {
-@@ -62,7 +105,7 @@
-         }
-     }
- 
--    private void prepareOutlineSubmit(final ItemFeatureRenderer.Submit submit) {
-+    private void prepareOutlineSubmit(ItemFeatureRenderer.Submit submit) {
-         for (BakedQuad quad : submit.quads()) {
-             BakedQuad.MaterialInfo material = quad.materialInfo();
-             RenderType renderType = material.itemRenderType().outline().orElse(null);
-@@ -73,36 +116,35 @@
-         }
-     }
- 
--    private static PoseStack.Pose computeFoilDecalPose(final ItemDisplayContext type, final PoseStack.Pose pose) {
-+    private static PoseStack.Pose computeFoilDecalPose(ItemDisplayContext type, PoseStack.Pose pose) {
-         PoseStack.Pose foilDecalPose = pose.copy();
-         if (type == ItemDisplayContext.GUI) {
-             MatrixUtil.mulComponentWise(foilDecalPose.pose(), 0.5F);
+@@ -80,7 +123,6 @@
          } else if (type.firstPerson()) {
              MatrixUtil.mulComponentWise(foilDecalPose.pose(), 0.75F);
          }
@@ -132,17 +96,10 @@
          return foilDecalPose;
      }
  
--    private static int getLayerColorSafe(final int[] layers, final int layer) {
-+    private static int getLayerColorSafe(int[] layers, int layer) {
-         return layer >= 0 && layer < layers.length ? layers[layer] : -1;
-     }
- 
--    private static int getLayerColorSafe(final int[] tintLayers, final BakedQuad.MaterialInfo material) {
-+    private static int getLayerColorSafe(int[] tintLayers, BakedQuad.MaterialInfo material) {
+@@ -92,16 +134,17 @@
          return material.isTinted() ? getLayerColorSafe(tintLayers, material.tintIndex()) : -1;
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    public record Submit(
 -        PoseStack.Pose pose,
 -        ItemDisplayContext displayContext,
@@ -153,6 +110,7 @@
 -        List<BakedQuad> quads,
 -        ItemStackRenderState.FoilType foilType
 -    ) implements TranslucentSubmit {
++    @OnlyIn(Dist.CLIENT)
 +    public static boolean isRenderItemGui() {
 +        return renderItemGui;
 +    }
@@ -166,10 +124,8 @@
          @Override
          public float distanceToCameraSq() {
              return TranslucentSubmit.computeDistanceToCameraSq(this.pose.pose());
-@@ -113,4 +155,4 @@
-             return ItemFeatureRenderer.TYPE;
+@@ -113,3 +156,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

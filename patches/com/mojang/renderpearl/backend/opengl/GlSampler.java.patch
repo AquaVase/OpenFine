@@ -1,9 +1,11 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlSampler.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlSampler.java
-@@ -10,23 +10,24 @@
+@@ -10,25 +10,26 @@
  
  @OnlyIn(Dist.CLIENT)
- public class GlSampler implements GpuSampler {
+ class GlSampler implements GpuSampler {
++
+     private final GlDevice device;
 +
      private final int id;
 +
@@ -22,18 +24,19 @@
      private boolean closed;
  
 -    public GlSampler(
--        final AddressMode addressModeU,
--        final AddressMode addressModeV,
--        final FilterMode minFilter,
--        final FilterMode magFilter,
--        final int maxAnisotropy,
--        final OptionalDouble maxLod
+-        GlDevice device,
+-        AddressMode addressModeU,
+-        AddressMode addressModeV,
+-        FilterMode minFilter,
+-        FilterMode magFilter,
+-        int maxAnisotropy,
+-        OptionalDouble maxLod
 -    ) {
-+    public GlSampler(AddressMode addressModeU, AddressMode addressModeV, FilterMode minFilter, FilterMode magFilter, int maxAnisotropy, OptionalDouble maxLod) {
++    public GlSampler(GlDevice device, AddressMode addressModeU, AddressMode addressModeV, FilterMode minFilter, FilterMode magFilter, int maxAnisotropy, OptionalDouble maxLod) {
+         this.device = device;
          this.addressModeU = addressModeU;
          this.addressModeV = addressModeV;
-         this.minFilter = minFilter;
-@@ -39,25 +40,22 @@
+@@ -42,25 +43,22 @@
          if (maxAnisotropy > 1) {
              GL33C.glSamplerParameterf(this.id, 34046, maxAnisotropy);
          }
@@ -62,12 +65,10 @@
          }
      }
  
-@@ -107,4 +105,25 @@
+@@ -111,4 +109,26 @@
      public boolean isClosed() {
          return this.closed;
      }
--}
-\ No newline at end of file
 +
 +    public boolean matches(GlSampler sampler) {
 +        if (sampler == null) {
@@ -82,7 +83,7 @@
 +            return false;
 +        } else {
 +            return this.maxAnisotropy != sampler.getMaxAnisotropy() ? false : this.maxLod.equals(sampler.getMaxLod());
-+        }
+ }
 +    }
 +
 +    @Override
@@ -90,3 +91,4 @@
 +        return "modeU: " + this.addressModeU + ", modeV: " + this.addressModeV + ", min: " + this.minFilter + ", mag: " + this.magFilter + ", aniso: " + this.maxAnisotropy + ", lod: " + this.maxLod;
 +    }
 +}
++

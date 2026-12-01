@@ -27,7 +27,7 @@ public class GuiOptionButtonOF extends Button implements IOptionControl {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor graphicsIn, int mouseX, int mouseY, float partialTicks) {
+    protected void extractContents(GuiGraphicsExtractor graphicsIn) {
         this.extractDefaultLabel(graphicsIn.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
     }
 }

@@ -1,23 +1,17 @@
 --- a/net/minecraft/client/renderer/entity/EnderDragonRenderer.java
 +++ b/net/minecraft/client/renderer/entity/EnderDragonRenderer.java
-@@ -5,6 +5,7 @@
- import net.minecraft.client.model.geom.ModelLayers;
- import net.minecraft.client.model.monster.dragon.EnderDragonModel;
- import net.minecraft.client.renderer.SubmitNodeCollector;
-+import net.minecraft.client.renderer.entity.EntityRendererProvider.Context;
- import net.minecraft.client.renderer.entity.state.EnderDragonRenderState;
- import net.minecraft.client.renderer.rendertype.RenderType;
- import net.minecraft.client.renderer.rendertype.RenderTypes;
-@@ -20,7 +21,7 @@
+@@ -20,26 +20,36 @@
  import net.minecraft.world.entity.boss.enderdragon.phases.DragonPhaseInstance;
  import net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase;
  import net.minecraft.world.level.dimension.end.EnderDragonFight;
 -import net.minecraft.world.level.levelgen.Heightmap;
-+import net.minecraft.world.level.levelgen.Heightmap.Types;
  import net.minecraft.world.phys.Vec3;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-@@ -29,28 +30,35 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.joml.Quaternionf;
+ import org.joml.Vector3f;
++import net.minecraft.client.renderer.entity.EntityRendererProvider.Context;
++import net.minecraft.world.level.levelgen.Heightmap.Types;
  
  @OnlyIn(Dist.CLIENT)
  public class EnderDragonRenderer extends EntityRenderer<EnderDragon, EnderDragonRenderState> {
@@ -41,17 +35,13 @@
 +
      private final EnderDragonModel model;
  
--    public EnderDragonRenderer(final EntityRendererProvider.Context context) {
+-    public EnderDragonRenderer(EntityRendererProvider.Context context) {
 +    public EnderDragonRenderer(Context context) {
          super(context);
          this.shadowRadius = 0.5F;
          this.model = new EnderDragonModel(context.bakeLayer(ModelLayers.ENDER_DRAGON));
-     }
- 
--    public void submit(
--        final EnderDragonRenderState state, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final CameraRenderState camera
--    ) {
-+    public void submit(EnderDragonRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
+@@ -48,7 +58,7 @@
+     public void submit(EnderDragonRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
          poseStack.pushPose();
          float yr = state.getHistoricalPos(7).yRot();
 -        float rot2 = (float)(state.getHistoricalPos(5).y() - state.getHistoricalPos(10).y());
@@ -59,7 +49,7 @@
          poseStack.rotateDegrees(Axis.YP, -yr);
          poseStack.rotateDegrees(Axis.XP, rot2 * 10.0F);
          poseStack.translate(0.0F, 0.0F, 1.0F);
-@@ -59,14 +67,14 @@
+@@ -57,14 +67,14 @@
          int overlayCoords = OverlayTexture.pack(0.0F, state.hasRedOverlay);
          if (state.deathTime > 0.0F) {
              int color = ARGB.white(1.0F - state.deathTime / 200.0F);
@@ -80,7 +70,7 @@
          if (state.deathTime > 0.0F) {
              float deathTime = state.deathTime / 200.0F;
              poseStack.pushPose();
-@@ -74,28 +82,15 @@
+@@ -72,28 +82,15 @@
              submitRays(poseStack, deathTime, submitNodeCollector, RenderTypes.dragonRays());
              poseStack.popPose();
          }
@@ -102,17 +92,16 @@
          super.submit(state, poseStack, submitNodeCollector, camera);
      }
  
--    private static void submitRays(final PoseStack poseStack, final float deathTime, final SubmitNodeCollector submitNodeCollector, final RenderType renderType) {
+     private static void submitRays(PoseStack poseStack, float deathTime, SubmitNodeCollector submitNodeCollector, RenderType renderType) {
 -        submitNodeCollector.submitCustomGeometry(
 -            poseStack,
 -            renderType,
 -            (pose, buffer) -> {
-+    private static void submitRays(PoseStack poseStack, float deathTime, SubmitNodeCollector submitNodeCollector, RenderType renderType) {
 +        submitNodeCollector.submitCustomGeometry(poseStack, renderType, (pose, buffer) -> {
                  float overDrive = Math.min(deathTime > 0.8F ? (deathTime - 0.8F) / 0.2F : 0.0F, 1.0F);
                  int innerColor = ARGB.colorFromFloat(1.0F - overDrive, 1.0F, 1.0F, 1.0F);
                  int outerColor = 16711935;
-@@ -106,16 +101,8 @@
+@@ -104,16 +101,8 @@
                  Vector3f outerBottom = new Vector3f();
                  Quaternionf rayRotation = new Quaternionf();
                  int rayCount = Mth.floor((deathTime + deathTime * deathTime) / 2.0F * 60.0F);
@@ -130,7 +119,7 @@
                      pose.rotate(rayRotation);
                      float length = random.nextFloat() * 20.0F + 5.0F + overDrive * 10.0F;
                      float width = random.nextFloat() * 2.0F + 1.0F + overDrive * 2.0F;
-@@ -132,70 +119,37 @@
+@@ -130,64 +119,37 @@
                      buffer.addVertex(pose, outerBottom).setColor(16711935);
                      buffer.addVertex(pose, outerLeft).setColor(16711935);
                  }
@@ -140,13 +129,7 @@
 -    }
  
 -    public static void submitCrystalBeams(
--        final float deltaX,
--        final float deltaY,
--        final float deltaZ,
--        final float timeInTicks,
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final int lightCoords
+-        float deltaX, float deltaY, float deltaZ, float timeInTicks, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords
 -    ) {
 +    public static void submitCrystalBeams(float deltaX, float deltaY, float deltaZ, float timeInTicks, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords) {
          float horizontalLength = Mth.sqrt(deltaX * deltaX + deltaZ * deltaZ);
@@ -212,16 +195,7 @@
          poseStack.popPose();
      }
  
-@@ -203,7 +157,7 @@
-         return new EnderDragonRenderState();
-     }
- 
--    public void extractRenderState(final EnderDragon entity, final EnderDragonRenderState state, final float partialTicks) {
-+    public void extractRenderState(EnderDragon entity, EnderDragonRenderState state, float partialTicks) {
-         super.extractRenderState(entity, state, partialTicks);
-         state.flapTime = Mth.lerp(partialTicks, entity.oFlapTime, entity.flapTime);
-         state.deathTime = entity.dragonDeathTime > 0 ? entity.dragonDeathTime + partialTicks : 0.0F;
-@@ -215,17 +169,16 @@
+@@ -207,11 +169,10 @@
          } else {
              state.beamOffset = null;
          }
@@ -234,12 +208,8 @@
          state.distanceToEgg = egg.distToCenterSqr(entity.position());
          state.partialTicks = entity.isDeadOrDying() ? 0.0F : partialTicks;
          state.flightHistory.copyFrom(entity.flightHistory);
-     }
- 
--    protected boolean affectedByCulling(final EnderDragon entity) {
-+    protected boolean affectedByCulling(EnderDragon entity) {
+@@ -221,3 +182,4 @@
          return false;
      }
--}
-\ No newline at end of file
-+}
+ }
++

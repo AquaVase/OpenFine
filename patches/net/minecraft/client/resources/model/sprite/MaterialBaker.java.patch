@@ -1,14 +1,10 @@
 --- a/net/minecraft/client/resources/model/sprite/MaterialBaker.java
 +++ b/net/minecraft/client/resources/model/sprite/MaterialBaker.java
-@@ -12,6 +12,7 @@
- import net.minecraft.client.renderer.texture.SpriteLoader;
- import net.minecraft.client.renderer.texture.TextureAtlasSprite;
- import net.minecraft.client.resources.model.ModelDebugName;
+@@ -17,35 +17,45 @@
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
 +import net.minecraft.client.resources.model.sprite.Material.Baked;
- import net.minecraft.resources.Identifier;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-@@ -20,32 +21,41 @@
  
  @OnlyIn(Dist.CLIENT)
  public class MaterialBaker {
@@ -31,12 +27,11 @@
 -    private final Map<Material, Material.@Nullable Baked> bakedMaterials = new ConcurrentHashMap<>();
 -    private final Function<Material, Material.@Nullable Baked> bakerFunction = this::bake;
  
--    public MaterialBaker(final SpriteLoader.Preparations blockAtlas, final SpriteLoader.Preparations itemAtlas) {
 +    private final Map<Material, @Nullable Baked> bakedMaterials = new ConcurrentHashMap<>();
 +
 +    private final Function<Material, @Nullable Baked> bakerFunction = this::bake;
 +
-+    public MaterialBaker(SpriteLoader.Preparations blockAtlas, SpriteLoader.Preparations itemAtlas) {
+     public MaterialBaker(SpriteLoader.Preparations blockAtlas, SpriteLoader.Preparations itemAtlas) {
          this.blockAtlas = blockAtlas;
          this.itemAtlas = itemAtlas;
 -        this.missingSprite = new Material.Baked(blockAtlas.missing(), false);
@@ -45,12 +40,12 @@
 +        this.missingSpriteForceTranslucent = new Baked(blockAtlas.missing(), true);
      }
  
--    private Material.Baked replacementForMissingMaterial(final Material material) {
+-    private Material.Baked replacementForMissingMaterial(Material material) {
 +    public Material.Baked replacementForMissingMaterial(Material material) {
          return material.forceTranslucent() ? this.missingSpriteForceTranslucent : this.missingSprite;
      }
  
--    public Material.Baked get(final Material material, final ModelDebugName name) {
+-    public Material.Baked get(Material material, ModelDebugName name) {
 +    public Baked get(Material material, ModelDebugName name) {
          if (material.sprite().equals(MissingTextureAtlasSprite.getLocation())) {
              return this.replacementForMissingMaterial(material);
@@ -60,17 +55,17 @@
              if (baked == null) {
                  this.missingSprites.put(name.debugName(), material.sprite());
                  return this.replacementForMissingMaterial(material);
-@@ -55,42 +65,36 @@
+@@ -55,42 +65,37 @@
          }
      }
  
--    private Material.@Nullable Baked bake(final Material material) {
+-    private Material.@Nullable Baked bake(Material material) {
 +    protected Material.@Nullable Baked bake(Material material) {
          Material.Baked itemMaterial = bakeForAtlas(material, this.itemAtlas);
          return itemMaterial != null ? itemMaterial : bakeForAtlas(material, this.blockAtlas);
      }
  
--    private static Material.@Nullable Baked bakeForAtlas(final Material material, final SpriteLoader.Preparations atlas) {
+-    private static Material.@Nullable Baked bakeForAtlas(Material material, SpriteLoader.Preparations atlas) {
 +    @Nullable
 +    private static Baked bakeForAtlas(Material material, SpriteLoader.Preparations atlas) {
          TextureAtlasSprite sprite = atlas.getSprite(material.sprite());
@@ -78,13 +73,13 @@
 +        return sprite != null ? new Baked(sprite, material.forceTranslucent()) : null;
      }
  
--    public Material.Baked resolveSlot(final TextureSlots slots, final String id, final ModelDebugName name) {
+-    public Material.Baked resolveSlot(TextureSlots slots, String id, ModelDebugName name) {
 +    public Baked resolveSlot(TextureSlots slots, String id, ModelDebugName name) {
          Material resolvedMaterial = slots.getMaterial(id);
          return resolvedMaterial != null ? this.get(resolvedMaterial, name) : this.reportMissingReference(id, name);
      }
  
--    public Material.Baked reportMissingReference(final String reference, final ModelDebugName responsibleModel) {
+-    public Material.Baked reportMissingReference(String reference, ModelDebugName responsibleModel) {
 +    public Baked reportMissingReference(String reference, ModelDebugName responsibleModel) {
          this.missingReferences.put(responsibleModel.debugName(), reference);
          return this.missingSprite;
@@ -110,13 +105,12 @@
 +        this.missingSprites.asMap().forEach((location, sprites) -> LOGGER.warn("Missing textures in model {}: {}", location, sprites.stream().sorted().map(sprite -> "    " + sprite).collect(Collectors.joining("\n"))));
 +        this.missingReferences.asMap().forEach((location, references) -> LOGGER.warn("Missing texture references in model {}: {}", location, references.stream().sorted().map(reference -> "    " + reference).collect(Collectors.joining("\n"))));
      }
--}
-\ No newline at end of file
 +
 +    protected MaterialBaker(TextureAtlasSprite missing) {
 +        this.blockAtlas = null;
 +        this.itemAtlas = null;
 +        this.missingSprite = new Material.Baked(missing, false);
 +        this.missingSpriteForceTranslucent = new Material.Baked(missing, true);
-+    }
+ }
 +}
++

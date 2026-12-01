@@ -1,14 +1,11 @@
 --- a/net/minecraft/client/renderer/state/gui/GuiRenderState.java
 +++ b/net/minecraft/client/renderer/state/gui/GuiRenderState.java
-@@ -16,23 +16,40 @@
- import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.render.GuiRenderListener;
-+import net.optifine.util.StrUtils;
+@@ -19,20 +19,37 @@
  import org.joml.Matrix3x2f;
  import org.joml.Vector4f;
  import org.jspecify.annotations.Nullable;
++import net.optifine.render.GuiRenderListener;
++import net.optifine.util.StrUtils;
  
  @OnlyIn(Dist.CLIENT)
  public class GuiRenderState {
@@ -52,7 +49,7 @@
          this.firstStratumAfterBlur = this.strata.size() - 1;
      }
  
-@@ -54,11 +70,10 @@
+@@ -54,7 +70,6 @@
          if (this.current.up == null) {
              this.current.up = new GuiRenderState.Node(this.current);
          }
@@ -60,44 +57,7 @@
          this.current = this.current.up;
      }
  
--    public void addItem(final GuiItemRenderState itemState) {
-+    public void addItem(GuiItemRenderState itemState) {
-         if (this.findAppropriateNode(itemState)) {
-             this.itemModelIdentities.add(itemState.itemStackRenderState().getModelIdentity());
-             this.current.addItem(itemState);
-@@ -66,93 +81,77 @@
-         }
-     }
- 
--    public void addText(final GuiTextRenderState textState) {
-+    public void addText(GuiTextRenderState textState) {
-         if (this.findAppropriateNode(textState)) {
-             this.current.addText(textState);
-             this.addDebugRectangleIfEnabled(textState.bounds());
-         }
-     }
- 
--    public void addPicturesInPictureState(final PictureInPictureRenderState picturesInPictureState) {
-+    public void addPicturesInPictureState(PictureInPictureRenderState picturesInPictureState) {
-         if (this.findAppropriateNode(picturesInPictureState)) {
-             this.current.addPicturesInPictureState(picturesInPictureState);
-             this.addDebugRectangleIfEnabled(picturesInPictureState.bounds());
-         }
-     }
- 
--    public void addGuiElement(final GuiElementRenderState blitState) {
-+    public void addGuiElement(GuiElementRenderState blitState) {
-         if (this.findAppropriateNode(blitState)) {
-             this.current.addGuiElement(blitState);
-             this.addDebugRectangleIfEnabled(blitState.bounds());
-         }
-     }
- 
--    private void addDebugRectangleIfEnabled(final @Nullable ScreenRectangle bounds) {
-+    private void addDebugRectangleIfEnabled(@Nullable ScreenRectangle bounds) {
-         if (SharedConstants.DEBUG_RENDER_UI_LAYERING_RECTANGLES && bounds != null) {
-             this.up();
-             if (this.windowRectangleForDebug == null) {
+@@ -94,15 +109,9 @@
                  Window window = Minecraft.getInstance().getWindow();
                  this.windowRectangleForDebug = new ScreenRectangle(0, 0, window.getGuiScaledWidth(), window.getGuiScaledHeight());
              }
@@ -107,17 +67,14 @@
 -                this.current
 -                    .addGuiElement(
 -                        new ColoredRectangleRenderState(
--                            RenderPipelines.GUI, TextureSetup.noTexture(), new Matrix3x2f(), 0, 0, 10000, 10000, 2000962815, 2000962815, clippedBounds
+-                            GuiPipeline.DEFAULT, TextureSetup.noTexture(), new Matrix3x2f(), 0, 0, 10000, 10000, 2000962815, 2000962815, clippedBounds
 -                        )
 -                    );
-+                this.current.addGuiElement(new ColoredRectangleRenderState(RenderPipelines.GUI, TextureSetup.noTexture(), new Matrix3x2f(), 0, 0, 10000, 10000, 2000962815, 2000962815, clippedBounds));
++                this.current.addGuiElement(new ColoredRectangleRenderState(GuiPipeline.DEFAULT, TextureSetup.noTexture(), new Matrix3x2f(), 0, 0, 10000, 10000, 2000962815, 2000962815, clippedBounds));
              }
          }
      }
- 
--    private boolean findAppropriateNode(final ScreenArea screenArea) {
-+    private boolean findAppropriateNode(ScreenArea screenArea) {
-         ScreenRectangle bounds = screenArea.bounds();
+@@ -112,40 +121,30 @@
          if (bounds == null) {
              return false;
          }
@@ -132,8 +89,7 @@
          return true;
      }
  
--    private void navigateToAboveHighestElementWithIntersectingBounds(final ScreenRectangle bounds) {
-+    private void navigateToAboveHighestElementWithIntersectingBounds(ScreenRectangle bounds) {
+     private void navigateToAboveHighestElementWithIntersectingBounds(ScreenRectangle bounds) {
          GuiRenderState.Node node = this.strata.getLast();
 -
          while (node.up != null) {
@@ -160,15 +116,7 @@
          this.current = node;
          if (found) {
              this.up();
-         }
-     }
- 
--    private boolean hasIntersection(final ScreenRectangle bounds, final @Nullable List<? extends ScreenArea> states) {
-+    private boolean hasIntersection(ScreenRectangle bounds, @Nullable List<? extends ScreenArea> states) {
-         if (states != null) {
-             for (ScreenArea area : states) {
-                 ScreenRectangle existingBounds = area.bounds();
-@@ -161,15 +160,14 @@
+@@ -161,7 +160,6 @@
                  }
              }
          }
@@ -176,22 +124,9 @@
          return false;
      }
  
--    public void addBlitToCurrentLayer(final BlitRenderState blitState) {
-+    public void addBlitToCurrentLayer(BlitRenderState blitState) {
-         this.current.addGuiElement(blitState);
-     }
+@@ -179,19 +177,16 @@
  
--    public void addGlyphToCurrentLayer(final GuiElementRenderState glyphState) {
-+    public void addGlyphToCurrentLayer(GuiElementRenderState glyphState) {
-         this.current.addGlyph(glyphState);
-     }
- 
-@@ -177,30 +175,26 @@
-         return this.itemModelIdentities;
-     }
- 
--    public void forEachElement(final Consumer<GuiElementRenderState> consumer, final GuiRenderState.TraverseRange range) {
-+    public void forEachElement(Consumer<GuiElementRenderState> consumer, GuiRenderState.TraverseRange range) {
+     public void forEachElement(Consumer<GuiElementRenderState> consumer, GuiRenderState.TraverseRange range) {
          this.traverse(node -> {
 -            if (node.elementStates != null || node.glyphStates != null) {
                  if (node.elementStates != null) {
@@ -209,9 +144,7 @@
          }, range);
      }
  
--    public void forEachItem(final Consumer<GuiItemRenderState> consumer) {
-+    public void forEachItem(Consumer<GuiItemRenderState> consumer) {
-         GuiRenderState.Node currentBackup = this.current;
+@@ -200,7 +195,6 @@
          this.traverse(node -> {
              if (node.itemStates != null) {
                  this.current = node;
@@ -219,22 +152,7 @@
                  for (GuiItemRenderState itemState : node.itemStates) {
                      consumer.accept(itemState);
                  }
-@@ -209,7 +203,7 @@
-         this.current = currentBackup;
-     }
- 
--    public void forEachText(final Consumer<GuiTextRenderState> consumer) {
-+    public void forEachText(Consumer<GuiTextRenderState> consumer) {
-         GuiRenderState.Node currentBackup = this.current;
-         this.traverse(node -> {
-             if (node.textStates != null) {
-@@ -222,12 +216,11 @@
-         this.current = currentBackup;
-     }
- 
--    public void forEachPictureInPicture(final Consumer<PictureInPictureRenderState> consumer) {
-+    public void forEachPictureInPicture(Consumer<PictureInPictureRenderState> consumer) {
-         GuiRenderState.Node currentBackup = this.current;
+@@ -227,7 +221,6 @@
          this.traverse(node -> {
              if (node.picturesInPictureStates != null) {
                  this.current = node;
@@ -242,14 +160,7 @@
                  for (PictureInPictureRenderState pictureInPictureState : node.picturesInPictureStates) {
                      consumer.accept(pictureInPictureState);
                  }
-@@ -236,19 +229,18 @@
-         this.current = currentBackup;
-     }
- 
--    public void sortElements(final Comparator<GuiElementRenderState> comparator) {
-+    public void sortElements(Comparator<GuiElementRenderState> comparator) {
-         this.traverse(node -> {
-             if (node.elementStates != null) {
+@@ -242,7 +235,6 @@
                  if (SharedConstants.DEBUG_SHUFFLE_UI_RENDERING_ORDER) {
                      Collections.shuffle(node.elementStates);
                  }
@@ -257,14 +168,7 @@
                  node.elementStates.sort(comparator);
              }
          }, GuiRenderState.TraverseRange.ALL);
-     }
- 
--    private void traverse(final Consumer<GuiRenderState.Node> consumer, final GuiRenderState.TraverseRange range) {
-+    private void traverse(Consumer<GuiRenderState.Node> consumer, GuiRenderState.TraverseRange range) {
-         int startIndex = 0;
-         int endIndex = this.strata.size();
-         if (range == GuiRenderState.TraverseRange.BEFORE_BLUR) {
-@@ -256,14 +248,19 @@
+@@ -256,12 +248,17 @@
          } else if (range == GuiRenderState.TraverseRange.AFTER_BLUR) {
              startIndex = this.firstStratumAfterBlur;
          }
@@ -281,12 +185,9 @@
      }
 +    }
  
--    private void traverse(final GuiRenderState.Node node, final Consumer<GuiRenderState.Node> consumer) {
-+    private void traverse(GuiRenderState.Node node, Consumer<GuiRenderState.Node> consumer) {
+     private void traverse(GuiRenderState.Node node, Consumer<GuiRenderState.Node> consumer) {
          consumer.accept(node);
-         if (node.up != null) {
-             this.traverse(node.up, consumer);
-@@ -280,65 +277,113 @@
+@@ -280,15 +277,45 @@
          this.windowRectangleForDebug = null;
      }
  
@@ -308,7 +209,6 @@
 +        return "strata: " + this.strata.size() + ", preBlur: " + preBlur + ", postBlur: " + (this.strata.size() - preBlur);
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
      private static class Node {
 +
          public final GuiRenderState.@Nullable Node parent;
@@ -320,7 +220,6 @@
 -        public @Nullable List<GuiTextRenderState> textStates;
 -        public @Nullable List<PictureInPictureRenderState> picturesInPictureStates;
  
--        private Node(final GuiRenderState.@Nullable Node parent) {
 +        @Nullable
 +        public List<GuiElementRenderState> elementStates;
 +
@@ -336,12 +235,10 @@
 +        @Nullable
 +        public List<PictureInPictureRenderState> picturesInPictureStates;
 +
-+        private Node(GuiRenderState.@Nullable Node parent) {
+         private Node(GuiRenderState.@Nullable Node parent) {
              this.parent = parent;
          }
- 
--        public void addItem(final GuiItemRenderState itemState) {
-+        public void addItem(GuiItemRenderState itemState) {
+@@ -297,7 +324,6 @@
              if (this.itemStates == null) {
                  this.itemStates = new ArrayList<>();
              }
@@ -349,8 +246,7 @@
              this.itemStates.add(itemState);
          }
  
--        public void addText(final GuiTextRenderState textState) {
-+        public void addText(GuiTextRenderState textState) {
+@@ -305,7 +331,6 @@
              if (this.textStates == null) {
                  this.textStates = new ArrayList<>();
              }
@@ -358,8 +254,7 @@
              this.textStates.add(textState);
          }
  
--        public void addPicturesInPictureState(final PictureInPictureRenderState picturesInPictureState) {
-+        public void addPicturesInPictureState(PictureInPictureRenderState picturesInPictureState) {
+@@ -313,7 +338,6 @@
              if (this.picturesInPictureStates == null) {
                  this.picturesInPictureStates = new ArrayList<>();
              }
@@ -367,8 +262,7 @@
              this.picturesInPictureStates.add(picturesInPictureState);
          }
  
--        public void addGuiElement(final GuiElementRenderState blitState) {
-+        public void addGuiElement(GuiElementRenderState blitState) {
+@@ -321,7 +345,6 @@
              if (this.elementStates == null) {
                  this.elementStates = new ArrayList<>();
              }
@@ -376,8 +270,7 @@
              this.elementStates.add(blitState);
          }
  
--        public void addGlyph(final GuiElementRenderState glyphState) {
-+        public void addGlyph(GuiElementRenderState glyphState) {
+@@ -329,14 +352,37 @@
              if (this.glyphStates == null) {
                  this.glyphStates = new ArrayList<>();
              }
@@ -410,7 +303,6 @@
 +        }
 +    }
  
-     @OnlyIn(Dist.CLIENT)
      public enum TraverseRange {
 -        ALL,
 -        BEFORE_BLUR,
@@ -418,6 +310,5 @@
 +
 +        ALL, BEFORE_BLUR, AFTER_BLUR
      }
--}
-\ No newline at end of file
-+}
+ }
++

@@ -1,27 +1,13 @@
 --- a/net/minecraft/client/gui/font/providers/BitmapProvider.java
 +++ b/net/minecraft/client/gui/font/providers/BitmapProvider.java
-@@ -3,6 +3,7 @@
- import com.mojang.blaze3d.font.GlyphBitmap;
- import com.mojang.blaze3d.font.GlyphInfo;
- import com.mojang.blaze3d.font.GlyphProvider;
-+import com.mojang.blaze3d.font.UnbakedGlyph.Stitcher;
- import com.mojang.blaze3d.font.UnbakedGlyph;
- import com.mojang.blaze3d.platform.NativeImage;
- import com.mojang.blaze3d.systems.RenderSystem;
-@@ -24,21 +25,27 @@
- import java.util.List;
- import net.minecraft.client.gui.font.CodepointMap;
- import net.minecraft.client.gui.font.glyphs.BakedGlyph;
-+import net.minecraft.client.gui.font.providers.GlyphProviderDefinition.Loader;
-+import net.minecraft.client.gui.font.providers.GlyphProviderDefinition.Reference;
- import net.minecraft.resources.Identifier;
- import net.minecraft.server.packs.resources.ResourceManager;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.util.FontUtils;
+@@ -31,11 +31,18 @@
  import org.jspecify.annotations.Nullable;
  import org.lwjgl.system.MemoryUtil;
  import org.slf4j.Logger;
++import com.mojang.blaze3d.font.UnbakedGlyph.Stitcher;
++import net.minecraft.client.gui.font.providers.GlyphProviderDefinition.Loader;
++import net.minecraft.client.gui.font.providers.GlyphProviderDefinition.Reference;
++import net.optifine.util.FontUtils;
  
  @OnlyIn(Dist.CLIENT)
  public class BitmapProvider implements GlyphProvider {
@@ -32,24 +18,20 @@
 +
      private final CodepointMap<BitmapProvider.Glyph> glyphs;
  
--    private BitmapProvider(final BitmapProvider.ImageDataHolder imageData, final CodepointMap<BitmapProvider.Glyph> glyphs) {
-+    private BitmapProvider(BitmapProvider.ImageDataHolder imageData, CodepointMap<BitmapProvider.Glyph> glyphs) {
-         this.imageData = imageData;
-         this.glyphs = glyphs;
-     }
+     private BitmapProvider(BitmapProvider.ImageDataHolder imageData, CodepointMap<BitmapProvider.Glyph> glyphs) {
 @@ -49,7 +56,8 @@
      }
  
      @Override
--    public @Nullable UnbakedGlyph getGlyph(final int codepoint) {
+-    public @Nullable UnbakedGlyph getGlyph(int codepoint) {
 +    @Nullable
 +    public UnbakedGlyph getGlyph(int codepoint) {
          return this.glyphs.get(codepoint);
      }
  
-@@ -60,67 +68,49 @@
+@@ -59,67 +67,49 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      public record Definition(Identifier file, int height, int ascent, int[][] codepointGrid) implements GlyphProviderDefinition {
 +
          private static final Codec<int[][]> CODEPOINT_GRID_CODEC = Codec.STRING.listOf().xmap(input -> {
@@ -81,14 +63,13 @@
 -            )
 -            .validate(BitmapProvider.Definition::validate);
  
--        private static DataResult<int[][]> validateDimensions(final int[][] grid) {
 +        public static final MapCodec<BitmapProvider.Definition> CODEC = RecordCodecBuilder.<BitmapProvider.Definition>mapCodec(i -> i.group(Identifier.CODEC.fieldOf("file").forGetter(BitmapProvider.Definition::file), Codec.INT.optionalFieldOf("height", 8).forGetter(BitmapProvider.Definition::height), Codec.INT.fieldOf("ascent").forGetter(BitmapProvider.Definition::ascent), CODEPOINT_GRID_CODEC.fieldOf("chars").forGetter(BitmapProvider.Definition::codepointGrid)).apply(i, BitmapProvider.Definition::new)).validate(BitmapProvider.Definition::validate);
 +
 +        public Definition {
 +            file = FontUtils.getHdFontLocation(file);
 +        }
 +
-+        private static DataResult<int[][]> validateDimensions(int[][] grid) {
+         private static DataResult<int[][]> validateDimensions(int[][] grid) {
              int lineCount = grid.length;
              if (lineCount == 0) {
                  return DataResult.error(() -> "Expected to find data in codepoint grid");
@@ -117,16 +98,15 @@
              return DataResult.success(grid);
          }
  
--        private static DataResult<BitmapProvider.Definition> validate(final BitmapProvider.Definition builder) {
+         private static DataResult<BitmapProvider.Definition> validate(BitmapProvider.Definition builder) {
 -            return builder.ascent > builder.height
 -                ? DataResult.error(() -> "Ascent " + builder.ascent + " higher than height " + builder.height)
 -                : DataResult.success(builder);
-+        private static DataResult<BitmapProvider.Definition> validate(BitmapProvider.Definition builder) {
 +            return builder.ascent > builder.height ? DataResult.error(() -> "Ascent " + builder.ascent + " higher than height " + builder.height) : DataResult.success(builder);
          }
  
          @Override
-@@ -129,59 +119,42 @@
+@@ -128,50 +118,34 @@
          }
  
          @Override
@@ -135,8 +115,7 @@
              return Either.left(this::load);
          }
  
--        private GlyphProvider load(final ResourceManager resourceManager) throws IOException {
-+        private GlyphProvider load(ResourceManager resourceManager) throws IOException {
+         private GlyphProvider load(ResourceManager resourceManager) throws IOException {
              Identifier texture = this.file.withPrefix("textures/");
 -
              try (InputStream resource = resourceManager.open(texture)) {
@@ -181,9 +160,7 @@
                  return new BitmapProvider(imageDataHolder, charMap);
              }
          }
- 
--        private int getActualGlyphWidth(final NativeImage image, final int glyphWidth, final int glyphHeight, final int xGlyph, final int yGlyph) {
-+        private int getActualGlyphWidth(NativeImage image, int glyphWidth, int glyphHeight, int xGlyph, int yGlyph) {
+@@ -180,7 +154,6 @@
              int width;
              for (width = glyphWidth - 1; width >= 0; width--) {
                  int xPixel = xGlyph * glyphWidth + width;
@@ -191,7 +168,7 @@
                  for (int y = 0; y < glyphHeight; y++) {
                      int yPixel = yGlyph * glyphHeight + y;
                      if (image.getLuminanceOrAlpha(xPixel, yPixel) != 0) {
-@@ -189,24 +162,22 @@
+@@ -188,23 +161,21 @@
                      }
                  }
              }
@@ -200,7 +177,6 @@
          }
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    private record Glyph(float scale, BitmapProvider.ImageDataHolder imageData, int offsetX, int offsetY, int width, int height, int advance, int ascent)
 -        implements UnbakedGlyph {
 +    private record Glyph(float scale, BitmapProvider.ImageDataHolder imageData, int offsetX, int offsetY, int width, int height, int advance, int ascent) implements UnbakedGlyph {
@@ -211,7 +187,7 @@
          }
  
          @Override
--        public BakedGlyph bake(final UnbakedGlyph.Stitcher stitcher) {
+-        public BakedGlyph bake(UnbakedGlyph.Stitcher stitcher) {
 -            return stitcher.stitch(
 -                this.info(),
 -                new GlyphBitmap() {
@@ -221,11 +197,10 @@
                      @Override
                      public float getOversample() {
                          return 1.0F / Glyph.this.scale;
-@@ -228,41 +199,29 @@
-                     }
+@@ -227,38 +198,26 @@
  
                      @Override
--                    public void upload(final int x, final int y, final GpuTexture texture) {
+                     public void upload(int x, int y, GpuTexture texture) {
 -                        RenderSystem.getDevice()
 -                            .createCommandEncoder()
 -                            .copyBufferToTexture(
@@ -242,7 +217,6 @@
 -                                0,
 -                                0
 -                            );
-+                public void upload(int x, int y, GpuTexture texture) {
 +                    RenderSystem.getDevice().createCommandEncoder().copyBufferToTexture(Glyph.this.imageData.gpuData().slice(), Glyph.this.offsetX, Glyph.this.offsetY, Glyph.this.imageData.image.getWidth(), Glyph.this.imageData.image.getHeight(), texture, x, y, Glyph.this.width, Glyph.this.height, 0, 0);
                      }
  
@@ -256,7 +230,6 @@
          }
 -    }
  
-     @OnlyIn(Dist.CLIENT)
      private static class ImageDataHolder implements AutoCloseable {
 +
          private final Identifier identifier;
@@ -264,15 +237,13 @@
          private final NativeImage image;
 -        private @Nullable GpuBuffer gpuBuffer = null;
  
--        private ImageDataHolder(final Identifier identifier, final NativeImage image) {
 +        @Nullable
 +        private GpuBuffer gpuBuffer = null;
 +
-+        private ImageDataHolder(Identifier identifier, NativeImage image) {
+         private ImageDataHolder(Identifier identifier, NativeImage image) {
              this.identifier = identifier;
              this.image = image;
-         }
-@@ -271,12 +230,10 @@
+@@ -268,12 +227,10 @@
              if (this.gpuBuffer == null) {
                  ByteBuffer imageBytes = this.image.getPixelBytes();
                  this.gpuBuffer = RenderSystem.getDevice().createBuffer(() -> this.identifier + " staging buffer", 22, imageBytes.remaining());
@@ -285,10 +256,8 @@
              return this.gpuBuffer;
          }
  
-@@ -288,4 +245,4 @@
-             }
+@@ -286,3 +243,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

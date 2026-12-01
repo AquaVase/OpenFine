@@ -19,7 +19,7 @@ public class GuiScaleSliderOF extends AbstractSliderButton implements IOptionCon
         this.options = options;
         Minecraft minecraft = Minecraft.getInstance();
         this.maxScale = Math.max(1, minecraft.getWindow().calculateScale(0, minecraft.isEnforceUnicode()));
-        this.value = (double)Mth.clamp(options.guiScale().get(), 0, this.maxScale) / this.maxScale;
+        this.value = (double)Math.clamp(options.guiScale().get(), 0, this.maxScale) / this.maxScale;
         this.updateMessage();
     }
 
@@ -48,7 +48,7 @@ public class GuiScaleSliderOF extends AbstractSliderButton implements IOptionCon
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (this.active && this.canChangeValue && (event.isLeft() || event.isRight())) {
-            int scale = Mth.clamp(this.selectedScale() + (event.isLeft() ? -1 : 1), 0, this.maxScale);
+            int scale = Math.clamp(this.selectedScale() + (event.isLeft() ? -1 : 1), 0, this.maxScale);
             this.setValue((double)scale / this.maxScale);
             this.commitValue();
             return true;

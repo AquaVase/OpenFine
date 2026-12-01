@@ -27,7 +27,7 @@ public class GuiButtonOF extends Button {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor graphicsIn, int mouseX, int mouseY, float partialTicks) {
+    protected void extractContents(GuiGraphicsExtractor graphicsIn) {
         this.extractDefaultSprite(graphicsIn);
         this.extractDefaultLabel(graphicsIn.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
     }

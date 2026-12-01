@@ -1,0 +1,72 @@
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+
+def metadata = tasks.named('downloadMCMeta')
+def cachedMetadata = new File(gradle.gradleUserHomeDir, "caches/neoformruntime/artifacts/minecraft_${mc_version}_version_manifest.json")
+metadata.configure {
+    inputs.property('minecraftVersion', mc_version)
+    onlyIf {
+        if (cachedMetadata.isFile()) {
+            def version = new JsonSlurper().parse(cachedMetadata)
+            if (version.id == mc_version) {
+                def target = output.get().asFile
+                target.parentFile.mkdirs()
+                if (!target.isFile() || !Arrays.equals(target.bytes, cachedMetadata.bytes)) {
+                    target.bytes = cachedMetadata.bytes
+                }
+                return false
+            }
+        }
+        if (gradle.startParameter.offline) {
+            throw new GradleException("Minecraft ${mc_version} metadata is not cached; run setupMCP online first.")
+        }
+        return true
+    }
+}
+
+def vanillaClient = layout.buildDirectory.file("vanilla/${mc_version}/client.jar")
+def downloadVanillaClient = tasks.register('downloadVanillaClient') {
+    group = 'patchgen'
+    description = 'Resolve the exact vanilla client archive used by installer binary patches.'
+    dependsOn metadata
+    inputs.file(metadata.flatMap { it.output })
+    outputs.file(vanillaClient)
+    doLast {
+        def version = new JsonSlurper().parse(metadata.get().output.get().asFile)
+        def client = version.downloads.client
+        def target = vanillaClient.get().asFile
+        def valid = { File candidate ->
+            if (!candidate.isFile() || candidate.length() != client.size) return false
+            def digest = MessageDigest.getInstance('SHA-1')
+            candidate.withInputStream { stream ->
+                byte[] buffer = new byte[65536]
+                for (int count; (count = stream.read(buffer)) != -1;) digest.update(buffer, 0, count)
+            }
+            return HexFormat.of().formatHex(digest.digest()) == client.sha1
+        }
+        if (valid(target)) return
+        def candidates = [
+            new File(gradle.gradleUserHomeDir, "caches/neoformruntime/artifacts/minecraft_${mc_version}_client.jar"),
+            new File(gradle.gradleUserHomeDir, "caches/forge_gradle/minecraft_repo/versions/${mc_version}/client.jar")
+        ]
+        def cached = candidates.find { valid(it) }
+        target.parentFile.mkdirs()
+        if (cached != null) {
+            java.nio.file.Files.copy(cached.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } else {
+            if (gradle.startParameter.offline) throw new GradleException("Minecraft ${mc_version} client is not cached; run setupMCP online first.")
+            def connection = URI.create(client.url).toURL().openConnection()
+            connection.connectTimeout = 15000
+            connection.readTimeout = 30000
+            target.withOutputStream { output -> connection.inputStream.withCloseable { output << it } }
+            if (!valid(target)) {
+                target.delete()
+                throw new GradleException("Minecraft client checksum does not match ${client.sha1}")
+            }
+        }
+    }
+}
+patchgen.baseJar = downloadVanillaClient.flatMap { vanillaClient }
+patchgen.srgBaseJar = downloadVanillaClient.flatMap { vanillaClient }
+tasks.withType(patchgen.gradle.BinaryPatchTask).configureEach { dependsOn downloadVanillaClient }
+tasks.matching { it.name == 'generatePatch2Config' }.configureEach { dependsOn downloadVanillaClient }

@@ -1,51 +1,44 @@
 --- a/net/minecraft/client/gui/components/debug/DebugEntrySimplePerformanceImpactors.java
 +++ b/net/minecraft/client/gui/components/debug/DebugEntrySimplePerformanceImpactors.java
-@@ -9,41 +9,29 @@
- import net.minecraft.world.level.chunk.LevelChunk;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
+@@ -9,31 +9,25 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
++import net.optifine.Config;
  
  @OnlyIn(Dist.CLIENT)
  public class DebugEntrySimplePerformanceImpactors implements DebugScreenEntry {
 +
      @Override
--    public void display(
--        final DebugScreenDisplayer displayer,
--        final @Nullable Level serverOrClientLevel,
--        final @Nullable LevelChunk clientChunk,
--        final @Nullable LevelChunk serverChunk
--    ) {
-+    public void display(DebugScreenDisplayer displayer, @Nullable Level serverOrClientLevel, @Nullable LevelChunk clientChunk, @Nullable LevelChunk serverChunk) {
+     public void display(DebugScreenDisplayer displayer, @Nullable Level serverOrClientLevel, @Nullable LevelChunk clientChunk, @Nullable LevelChunk serverChunk) {
          Minecraft minecraft = Minecraft.getInstance();
          Options options = minecraft.options;
--        displayer.addLine(
--            String.format(
--                Locale.ROOT,
--                "%s%sB: %d",
--                options.improvedTransparency().get() ? "improved-transparency " : "",
--                options.cloudStatus().get() == CloudStatus.OFF ? "" : (options.cloudStatus().get() == CloudStatus.FAST ? "fast-clouds " : "fancy-clouds "),
--                options.biomeBlendRadius().get()
--            )
+         displayer.addFactToGroup(DebugGroups.PERFORMANCE_IMPACTORS, "OIT", fact -> fact.value(options.improvedTransparency().get() ? "On" : "Off"));
+-        displayer.addFactToGroup(
+-            DebugGroups.PERFORMANCE_IMPACTORS,
+-            "Clouds",
+-            fact -> fact.value(options.cloudStatus().get() == CloudStatus.OFF ? "Off" : (options.cloudStatus().get() == CloudStatus.FAST ? "Fast" : "Fancy"))
 -        );
-+        displayer.addLine(String.format(Locale.ROOT, "%s%sB: %d U: %d", options.improvedTransparency().get() ? "improved-transparency " : "", options.cloudStatus().get() == CloudStatus.OFF ? "" : (options.cloudStatus().get() == CloudStatus.FAST ? "fast-clouds " : "fancy-clouds "), options.biomeBlendRadius().get(), Config.getChunkUpdates()));
++        displayer.addFactToGroup(DebugGroups.PERFORMANCE_IMPACTORS, "Clouds", fact -> fact.value(options.cloudStatus().get() == CloudStatus.OFF ? "Off" : (options.cloudStatus().get() == CloudStatus.FAST ? "Fast" : "Fancy")));
+         displayer.addFactToGroup(DebugGroups.PERFORMANCE_IMPACTORS, "Biome Blend", fact -> fact.value(options.biomeBlendRadius().get()));
++        displayer.addFactToGroup(DebugGroups.PERFORMANCE_IMPACTORS, "Chunk updates", fact -> fact.value(Config.getChunkUpdates()));
          TextureFilteringMethod filteringMethod = options.textureFiltering().get();
          if (filteringMethod == TextureFilteringMethod.ANISOTROPIC) {
-             displayer.addLine(String.format(Locale.ROOT, "Filtering: %s %dx", filteringMethod.caption().getString(), options.maxAnisotropyValue()));
+-            displayer.addFactToGroup(
+-                DebugGroups.PERFORMANCE_IMPACTORS,
+-                "Filtering",
+-                fact -> fact.value(filteringMethod.caption().getString()).text(" ").value(options.maxAnisotropyValue()).text("x")
+-            );
++            displayer.addFactToGroup(DebugGroups.PERFORMANCE_IMPACTORS, "Filtering", fact -> fact.value(filteringMethod.caption().getString()).text(" ").value(options.maxAnisotropyValue()).text("x"));
          } else {
-             displayer.addLine(String.format(Locale.ROOT, "Filtering: %s", filteringMethod.caption().getString()));
+             displayer.addFactToGroup(DebugGroups.PERFORMANCE_IMPACTORS, "Filtering", fact -> fact.value(filteringMethod.caption().getString()));
          }
 -
          boolean isMultiDrawIndirect = minecraft.levelRenderer.isChunkRenderingUsingMultiDrawIndirect();
-         displayer.addLine(String.format(Locale.ROOT, "Terrain Rendering: %s", isMultiDrawIndirect ? "multidrawindirect" : "naive"));
+         displayer.addFactToGroup(DebugGroups.PERFORMANCE_IMPACTORS, "Multi-draw", fact -> fact.value(isMultiDrawIndirect ? "On" : "Off"));
      }
- 
-     @Override
--    public boolean isAllowed(final boolean reducedDebugInfo) {
-+    public boolean isAllowed(boolean reducedDebugInfo) {
+@@ -43,3 +37,4 @@
          return true;
      }
--}
-\ No newline at end of file
-+}
+ }
++

@@ -1,22 +1,23 @@
---- a/net/minecraft/client/renderer/texture/AbstractTexture.java
+--- /dev/null
 +++ b/net/minecraft/client/renderer/texture/AbstractTexture.java
-@@ -6,17 +6,23 @@
- import com.mojang.renderpearl.api.textures.GpuSampler;
- import com.mojang.renderpearl.api.textures.GpuTexture;
- import com.mojang.renderpearl.api.textures.GpuTextureView;
+@@ -0,0 +1,109 @@
++package net.minecraft.client.renderer.texture;
++
++import com.mojang.blaze3d.systems.RenderSystem;
++import com.mojang.renderpearl.api.textures.AddressMode;
++import com.mojang.renderpearl.api.textures.FilterMode;
++import com.mojang.renderpearl.api.textures.GpuSampler;
++import com.mojang.renderpearl.api.textures.GpuTexture;
++import com.mojang.renderpearl.api.textures.GpuTextureView;
 +import com.mojang.renderpearl.backend.opengl.GlTexture;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
++import net.minecraftforge.api.distmarker.Dist;
++import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.shaders.MultiTexID;
- import org.jspecify.annotations.Nullable;
- 
- @OnlyIn(Dist.CLIENT)
- public abstract class AbstractTexture implements AutoCloseable {
--    protected @Nullable GpuTexture texture;
--    protected @Nullable GpuTextureView textureView;
--    protected GpuSampler sampler = RenderSystem.getSamplerCache()
--        .getSampler(AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.NEAREST, FilterMode.LINEAR, false);
- 
++import org.jspecify.annotations.Nullable;
++
++@OnlyIn(Dist.CLIENT)
++public abstract class AbstractTexture implements TextureHandle {
++
 +    @Nullable
 +    protected GpuTexture texture;
 +
@@ -25,26 +26,57 @@
 +
 +    protected GpuSampler sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.NEAREST, FilterMode.LINEAR, false);
 +
-     @Override
-     public void close() {
-         this.releaseTextures();
-@@ -25,9 +31,9 @@
-     protected void releaseTextures() {
-         if (this.texture != null) {
-             this.texture.close();
++    @Override
++    public void close() {
++        this.releaseTextures();
++    }
++
++    protected void releaseTextures() {
++        if (this.texture != null) {
++            this.texture.close();
 +            this.texture.setParentTexture(null);
-             this.texture = null;
-         }
--
-         if (this.textureView != null) {
-             this.textureView.close();
-             this.textureView = null;
-@@ -53,4 +59,35 @@
-     public GpuSampler getSampler() {
-         return this.sampler;
-     }
--}
-\ No newline at end of file
++            this.texture = null;
++        }
++        if (this.textureView != null) {
++            this.textureView.close();
++            this.textureView = null;
++        }
++    }
++
++    public GpuTexture getTexture() {
++        if (this.texture == null) {
++            throw new IllegalStateException("Texture does not exist, can't get it before something initializes it");
++        } else {
++            return this.texture;
++        }
++    }
++
++    public GpuTextureView getTextureView() {
++        if (this.textureView == null) {
++            throw new IllegalStateException("Texture view does not exist, can't get it before something initializes it");
++        } else {
++            return this.textureView;
++        }
++    }
++
++    public GpuSampler getSampler() {
++        return this.sampler;
++    }
++
++    @Override
++    public GpuTexture gpuTexture() {
++        return this.getTexture();
++    }
++
++    @Override
++    public GpuTextureView textureView() {
++        return this.getTextureView();
++    }
++
++    @Override
++    public GpuSampler sampler() {
++        return this.getSampler();
++    }
 +
 +    public MultiTexID getMultiTexID() {
 +        return this.texture.getMultiTexID();
@@ -77,3 +109,4 @@
 +        return this.texture + "";
 +    }
 +}
++

@@ -14,7 +14,7 @@ public class ChunkPosComparator implements Comparator<SectionRenderDispatcher.Re
         this.chunkPosX = chunkPosX;
         this.chunkPosZ = chunkPosZ;
         this.yawRad = yawRad;
-        this.pitchNorm = 1.0 - Mth.clamp(Math.abs(pitchRad) / (Math.PI / 2), 0.0, 1.0);
+        this.pitchNorm = 1.0 - Math.clamp(Math.abs(pitchRad) / (Math.PI / 2), 0.0, 1.0);
     }
 
     public int compare(SectionRenderDispatcher.RenderSection rs1, SectionRenderDispatcher.RenderSection rs2) {

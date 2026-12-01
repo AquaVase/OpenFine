@@ -1,23 +1,18 @@
 --- a/net/minecraft/client/renderer/special/SkullSpecialRenderer.java
 +++ b/net/minecraft/client/renderer/special/SkullSpecialRenderer.java
-@@ -6,62 +6,68 @@
- import com.mojang.serialization.codecs.RecordCodecBuilder;
- import java.util.Optional;
- import java.util.function.Consumer;
-+import net.minecraft.client.model.object.skull.SkullModelBase.State;
- import net.minecraft.client.model.object.skull.SkullModelBase;
- import net.minecraft.client.renderer.SubmitNodeCollector;
+@@ -11,49 +11,62 @@
  import net.minecraft.client.renderer.blockentity.SkullBlockRenderer;
  import net.minecraft.client.renderer.rendertype.RenderType;
-+import net.minecraft.client.renderer.special.SpecialModelRenderer.BakingContext;
  import net.minecraft.resources.Identifier;
 -import net.minecraft.world.level.block.SkullBlock;
-+import net.minecraft.world.level.block.SkullBlock.Type;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.entity.model.CustomEntityModels;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.joml.Vector3fc;
  import org.jspecify.annotations.Nullable;
++import net.minecraft.client.model.object.skull.SkullModelBase.State;
++import net.minecraft.client.renderer.special.SpecialModelRenderer.BakingContext;
++import net.minecraft.world.level.block.SkullBlock.Type;
++import net.optifine.entity.model.CustomEntityModels;
  
  @OnlyIn(Dist.CLIENT)
  public class SkullSpecialRenderer implements NoDataSpecialModelRenderer {
@@ -29,12 +24,11 @@
 +
      private final RenderType renderType;
  
--    public SkullSpecialRenderer(final SkullModelBase model, final float animation, final RenderType renderType) {
 +    private Type skullType;
 +
 +    private boolean modelUpdated;
 +
-+    public SkullSpecialRenderer(SkullModelBase model, float animation, RenderType renderType) {
+     public SkullSpecialRenderer(SkullModelBase model, float animation, RenderType renderType) {
 +        this(model, animation, renderType, null);
 +    }
 +
@@ -46,15 +40,7 @@
      }
  
      @Override
--    public void submit(
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final int lightCoords,
--        final int overlayCoords,
--        final boolean hasFoil,
--        final int outlineColor
--    ) {
-+    public void submit(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, int overlayCoords, boolean hasFoil, int outlineColor) {
+     public void submit(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, int overlayCoords, boolean hasFoil, int outlineColor) {
 +        if (CustomEntityModels.isActive() && !this.modelUpdated) {
 +            this.model = SkullBlockRenderer.getGlobalModels().getOrDefault(this.skullType, this.model);
 +            this.modelUpdated = true;
@@ -63,8 +49,7 @@
      }
  
      @Override
--    public void getExtents(final Consumer<Vector3fc> output) {
-+    public void getExtents(Consumer<Vector3fc> output) {
+     public void getExtents(Consumer<Vector3fc> output) {
          PoseStack poseStack = new PoseStack();
 -        SkullModelBase.State modelState = new SkullModelBase.State();
 +        State modelState = new State();
@@ -73,7 +58,6 @@
          this.model.root().getExtentsForGui(poseStack, output);
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    public record Unbaked(SkullBlock.Type kind, Optional<Identifier> textureOverride, float animation) implements NoDataSpecialModelRenderer.Unbaked {
 -        public static final MapCodec<SkullSpecialRenderer.Unbaked> MAP_CODEC = RecordCodecBuilder.mapCodec(
 -            i -> i.group(
@@ -85,18 +69,18 @@
 -        );
 +    public record Unbaked(Type kind, Optional<Identifier> textureOverride, float animation) implements NoDataSpecialModelRenderer.Unbaked {
  
--        public Unbaked(final SkullBlock.Type kind) {
+-        public Unbaked(SkullBlock.Type kind) {
 +        public static final MapCodec<SkullSpecialRenderer.Unbaked> MAP_CODEC = RecordCodecBuilder.mapCodec(i -> i.group(Type.CODEC.fieldOf("kind").forGetter(SkullSpecialRenderer.Unbaked::kind), Identifier.CODEC.optionalFieldOf("texture").forGetter(SkullSpecialRenderer.Unbaked::textureOverride), Codec.FLOAT.optionalFieldOf("animation", 0.0F).forGetter(SkullSpecialRenderer.Unbaked::animation)).apply(i, SkullSpecialRenderer.Unbaked::new));
 +
 +        public Unbaked(Type kind) {
              this(kind, Optional.empty(), 0.0F);
          }
  
-@@ -70,15 +76,15 @@
+@@ -62,15 +75,16 @@
              return MAP_CODEC;
          }
  
--        public @Nullable SkullSpecialRenderer bake(final SpecialModelRenderer.BakingContext context) {
+-        public @Nullable SkullSpecialRenderer bake(SpecialModelRenderer.BakingContext context) {
 +        @Nullable
 +        public SkullSpecialRenderer bake(BakingContext context) {
              SkullModelBase model = SkullBlockRenderer.createModel(context.entityModelSet(), this.kind);
@@ -110,6 +94,5 @@
 +            return new SkullSpecialRenderer(model, this.animation, renderType, this.kind);
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

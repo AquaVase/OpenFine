@@ -25,7 +25,7 @@ public class RenderChunkUtils {
         double countRel = blockCount / 4096.0;
         countRel *= 0.995;
         double weight = countRel * 2.0 - 1.0;
-        weight = Mth.clamp(weight, -1.0, 1.0);
+        weight = Math.clamp(weight, -1.0, 1.0);
         return Math.sqrt(1.0 - weight * weight);
     }
 }

@@ -1,26 +1,66 @@
 --- a/net/minecraft/client/renderer/DynamicGpuDataStorageMapped.java
 +++ b/net/minecraft/client/renderer/DynamicGpuDataStorageMapped.java
-@@ -22,7 +22,7 @@
+@@ -16,16 +16,27 @@
+ 
+ @OnlyIn(Dist.CLIENT)
+ public class DynamicGpuDataStorageMapped<T extends DynamicGpuDataStorage.DynamicGpuData> implements DynamicGpuDataStorage<T> {
++
+     private static final Logger LOGGER = LogUtils.getLogger();
++
+     private final List<MappableRingBuffer> oldBuffers = new ArrayList<>();
++
+     private final int blockSize;
++
      private MappableRingBuffer ringBuffer;
++
      private int nextBlock;
++
      private int capacity;
 -    private @Nullable T lastData;
-+    private @Nullable Object lastData;
++
++    @Nullable
++    private Object lastData;
++
      private final String label;
-     private final @GpuBuffer.Usage int usage;
+-    private final @GpuBuffer.Usage int usage;
  
-@@ -61,7 +61,7 @@
++    @GpuBuffer.Usage
++    private final int usage;
++
+     public DynamicGpuDataStorageMapped(String label, int dataSize, @GpuBuffer.Usage int usage, int initialCapacity) {
+         GpuDevice device = RenderSystem.getDevice();
+         this.usage = usage;
+@@ -45,7 +56,6 @@
+             for (MappableRingBuffer oldBuffer : this.oldBuffers) {
+                 oldBuffer.close();
+             }
+-
+             this.oldBuffers.clear();
+         }
+     }
+@@ -59,134 +69,112 @@
+     }
+ 
      @Override
-     public GpuBufferSlice writeData(final T gpuData) {
+-    public GpuBufferSlice writeData(T gpuData) {
++    public GpuBufferSlice writeData(final T gpuData) {
          if (this.lastData != null && this.lastData.equals(gpuData)) {
 -            return this.ringBuffer.currentBuffer().slice((this.nextBlock - 1) * this.blockSize, this.blockSize);
 +            return this.ringBuffer.currentBuffer().slice((this.nextBlock - 1) * this.blockSize, this.blockSize, this.lastData);
          }
- 
+-
          if (this.nextBlock >= this.capacity) {
-@@ -77,8 +77,8 @@
+             int newCapacity = this.capacity * 2;
+             LOGGER.info("Resizing {}, capacity limit of {} reached during a single frame. New capacity will be {}.", this.label, this.capacity, newCapacity);
+             this.resizeBuffers(newCapacity);
          }
- 
+-
+         int offset = this.nextBlock * this.blockSize;
+-
+         try (GpuBufferSlice.MappedView view = this.ringBuffer.currentBuffer().slice(offset, this.blockSize).map(false, true)) {
+             gpuData.write(view.data());
+         }
+-
          this.nextBlock++;
 -        this.lastData = gpuData;
 -        return this.ringBuffer.currentBuffer().slice(offset, this.blockSize);
@@ -29,8 +69,24 @@
      }
  
      @Override
-@@ -101,14 +101,14 @@
- 
+-    public GpuBufferSlice[] writeData(T[] dataArray) {
++    public GpuBufferSlice[] writeData(final T[] dataArray) {
+         if (dataArray.length == 0) {
+             return new GpuBufferSlice[0];
+         }
+-
+         if (this.nextBlock + dataArray.length > this.capacity) {
+             int newCapacity = Mth.smallestEncompassingPowerOfTwo(Math.max(this.capacity + 1, dataArray.length));
+             LOGGER.info("Resizing {}, capacity limit of {} reached during a single frame. New capacity will be {}.", this.label, this.capacity, newCapacity);
+             this.resizeBuffers(newCapacity);
+         }
+-
+         int firstOffset = this.nextBlock * this.blockSize;
+         GpuBufferSlice[] result = new GpuBufferSlice[dataArray.length];
+-
+         try (GpuBufferSlice.MappedView view = this.ringBuffer.currentBuffer().slice(firstOffset, dataArray.length * this.blockSize).map(false, true)) {
+             ByteBuffer byteBuffer = view.data();
+-
              for (int i = 0; i < dataArray.length; i++) {
                  T data = dataArray[i];
 -                result[i] = this.ringBuffer.currentBuffer().slice(firstOffset + i * this.blockSize, this.blockSize);
@@ -39,35 +95,103 @@
                  data.write(byteBuffer);
              }
          }
- 
+-
          this.nextBlock += dataArray.length;
 -        this.lastData = dataArray[dataArray.length - 1];
 +        this.lastData = result[result.length - 1].getData();
          return result;
      }
  
-@@ -138,7 +138,7 @@
+     @Override
+-    public GpuBufferSlice writeDataBatched(List<T> dataList) {
++    public GpuBufferSlice writeDataBatched(final List<T> dataList) {
+         if (dataList.isEmpty()) {
+             return new GpuBufferSlice(null, 0L, 0L);
          }
- 
+-
+         if (this.nextBlock + dataList.size() > this.capacity) {
+             int newCapacity = Mth.smallestEncompassingPowerOfTwo(Math.max(this.capacity + 1, dataList.size()));
+             LOGGER.info("Resizing {}, capacity limit of {} reached during a single frame. New capacity will be {}.", this.label, this.capacity, newCapacity);
+             this.resizeBuffers(newCapacity);
+         }
+-
+         int firstOffset = this.nextBlock * this.blockSize;
+         GpuBufferSlice result = this.ringBuffer.currentBuffer().slice(firstOffset, dataList.size() * this.blockSize);
+-
+         try (GpuBufferSlice.MappedView view = result.map(false, true)) {
+             ByteBuffer byteBuffer = view.data();
+-
+             for (int i = 0; i < dataList.size(); i++) {
+                 T data = dataList.get(i);
+                 byteBuffer.position(i * this.blockSize);
+                 data.write(byteBuffer);
+             }
+         }
+-
          this.nextBlock = this.nextBlock + dataList.size();
 -        this.lastData = dataList.getLast();
 +        this.lastData = net.optifine.render.ShaderGpuData.snapshot(dataList.getLast());
          return result;
      }
  
-@@ -181,7 +181,7 @@
+     @Override
+-    public GpuBufferSlice[] writeDataBatchedMultiple(List<List<T>> dataLists) {
++    public GpuBufferSlice[] writeDataBatchedMultiple(final List<List<T>> dataLists) {
+         if (dataLists.isEmpty()) {
+             return new GpuBufferSlice[0];
          }
- 
+-
+         int totalCount = 0;
+-
+         for (List<T> data : dataLists) {
+             totalCount += data.size();
+         }
+-
+         if (this.nextBlock + totalCount > this.capacity) {
+             int newCapacity = Mth.smallestEncompassingPowerOfTwo(Math.max(this.capacity + 1, totalCount));
+             LOGGER.info("Resizing {}, capacity limit of {} reached during a single frame. New capacity will be {}.", this.label, this.capacity, newCapacity);
+             this.resizeBuffers(newCapacity);
+         }
+-
+         int offset = this.nextBlock * this.blockSize;
+         GpuBufferSlice[] result = new GpuBufferSlice[dataLists.size()];
+         int bufferPositionIndex = 0;
+-
+         try (GpuBufferSlice.MappedView view = this.ringBuffer.currentBuffer().slice(offset, totalCount * this.blockSize).map(false, true)) {
+             ByteBuffer byteBuffer = view.data();
+-
+             for (int i = 0; i < dataLists.size(); i++) {
+                 List<T> dataList = dataLists.get(i);
+                 result[i] = this.ringBuffer.currentBuffer().slice(offset, dataList.size() * this.blockSize);
+-
+                 for (T data : dataList) {
+                     byteBuffer.position(bufferPositionIndex++ * this.blockSize);
+                     data.write(byteBuffer);
+                 }
+-
+                 offset += dataList.size() * this.blockSize;
+             }
+         }
+-
          this.nextBlock += totalCount;
 -        this.lastData = dataLists.getLast().getLast();
 +        this.lastData = net.optifine.render.ShaderGpuData.snapshot(dataLists.getLast().getLast());
          return result;
      }
  
-@@ -198,4 +198,4 @@
+     @Override
+-    public @GpuBuffer.Usage int usage() {
++    @GpuBuffer.Usage
++    public int usage() {
+         return this.usage;
+     }
  
+@@ -195,7 +183,7 @@
+         for (MappableRingBuffer oldBuffer : this.oldBuffers) {
+             oldBuffer.close();
+         }
+-
          this.ringBuffer.close();
      }
--}
-\ No newline at end of file
-+}
+ }
++

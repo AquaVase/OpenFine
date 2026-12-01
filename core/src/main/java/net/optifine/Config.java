@@ -72,7 +72,7 @@ public class Config {
 
     public static final String OF_NAME = "OptiFine";
 
-    public static final String MC_VERSION = "26.3";
+    public static final String MC_VERSION = "26.4-pre-2";
 
     public static final String OF_EDITION = "HD_U";
 

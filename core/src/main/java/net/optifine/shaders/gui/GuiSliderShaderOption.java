@@ -3,7 +3,7 @@ package net.optifine.shaders.gui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.optifine.shaders.config.ShaderOption;
@@ -26,19 +26,20 @@ public class GuiSliderShaderOption extends GuiButtonShaderOption {
     }
 
     @Override
-    public void extractContents(GuiGraphicsExtractor graphicsIn, int mouseX, int mouseY, float partialTicks) {
+    public void extractContents(GuiGraphicsExtractor graphicsIn) {
+        int mouseX = graphicsIn.mouseX();
         if (this.visible) {
             if (this.dragging && !Minecraft.getInstance().hasShiftDown()) {
                 this.sliderValue = (float)(mouseX - (this.getX() + 4)) / (this.width - 8);
-                this.sliderValue = Mth.clamp(this.sliderValue, 0.0F, 1.0F);
+                this.sliderValue = Math.clamp(this.sliderValue, 0.0F, 1.0F);
                 this.shaderOption.setIndexNormalized(this.sliderValue);
                 this.sliderValue = this.shaderOption.getIndexNormalized();
                 this.setMessage(GuiShaderOptions.getButtonText(this.shaderOption, this.width));
             }
 
-            graphicsIn.blitSprite(RenderPipelines.GUI_TEXTURED, this.getSprite(), this.getX(), this.getY(), this.getWidth(), this.getHeight());
+            graphicsIn.blitSprite(net.minecraft.client.gui.GuiPipeline.TEXTURED, this.getSprite(), this.getX(), this.getY(), this.getWidth(), this.getHeight());
             graphicsIn.blitSprite(
-                RenderPipelines.GUI_TEXTURED, this.getHandleSprite(), this.getX() + (int)(this.sliderValue * (this.width - 8)), this.getY(), 8, this.getHeight()
+                net.minecraft.client.gui.GuiPipeline.TEXTURED, this.getHandleSprite(), this.getX() + (int)(this.sliderValue * (this.width - 8)), this.getY(), 8, this.getHeight()
             );
             this.extractScrollingStringOverContents(graphicsIn.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE), this.message, 2);
         }
@@ -56,7 +57,7 @@ public class GuiSliderShaderOption extends GuiButtonShaderOption {
     public boolean mouseClicked(MouseButtonEvent eventIn, boolean doubleIn) {
         if (super.mouseClicked(eventIn, doubleIn)) {
             this.sliderValue = (float)(eventIn.x() - (this.getX() + 4)) / (this.width - 8);
-            this.sliderValue = Mth.clamp(this.sliderValue, 0.0F, 1.0F);
+            this.sliderValue = Math.clamp(this.sliderValue, 0.0F, 1.0F);
             this.shaderOption.setIndexNormalized(this.sliderValue);
             this.setMessage(GuiShaderOptions.getButtonText(this.shaderOption, this.width));
             this.dragging = true;

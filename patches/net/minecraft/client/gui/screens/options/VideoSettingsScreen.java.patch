@@ -1,13 +1,14 @@
 --- a/net/minecraft/client/gui/screens/options/VideoSettingsScreen.java
 +++ b/net/minecraft/client/gui/screens/options/VideoSettingsScreen.java
-@@ -2,322 +2,295 @@
+@@ -1,339 +1,303 @@
+ package net.minecraft.client.gui.screens.options;
  
  import com.google.common.collect.ImmutableList;
- import com.google.common.collect.Lists;
 -import com.mojang.blaze3d.platform.MacosUtil;
 -import com.mojang.blaze3d.platform.Monitor;
 -import com.mojang.blaze3d.platform.VideoMode;
 -import com.mojang.blaze3d.platform.Window;
+-import java.util.ArrayList;
  import java.util.List;
 -import java.util.Optional;
  import net.minecraft.ChatFormatting;
@@ -16,21 +17,23 @@
  import net.minecraft.client.Options;
  import net.minecraft.client.TextureFilteringMethod;
 -import net.minecraft.client.gui.components.AbstractSliderButton;
-+import net.minecraft.client.gui.GuiGraphicsExtractor;
  import net.minecraft.client.gui.components.AbstractWidget;
 -import net.minecraft.client.gui.components.CycleButton;
  import net.minecraft.client.gui.components.StringWidget;
  import net.minecraft.client.gui.layouts.LinearLayout;
  import net.minecraft.client.gui.screens.Screen;
 -import net.minecraft.client.input.MouseButtonEvent;
-+import net.minecraft.client.gui.screens.options.UnsupportedGraphicsWarningScreen.ButtonOption;
  import net.minecraft.client.renderer.GpuWarnlistManager;
-+import net.minecraft.client.resources.language.I18n;
  import net.minecraft.network.chat.CommonComponents;
  import net.minecraft.network.chat.Component;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+-import net.minecraft.util.Util;
+-import net.neoforged.api.distmarker.Dist;
+-import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
++import com.google.common.collect.Lists;
++import net.minecraft.client.gui.GuiGraphicsExtractor;
++import net.minecraft.client.gui.screens.options.UnsupportedGraphicsWarningScreen.ButtonOption;
++import net.minecraft.client.resources.language.I18n;
 +import net.optifine.Config;
 +import net.optifine.Lang;
 +import net.optifine.config.Option;
@@ -52,7 +55,7 @@
  
 -@OnlyIn(Dist.CLIENT)
 -public class VideoSettingsScreen extends OptionsSubScreen {
-+public class VideoSettingsScreen extends OptionsSubScreen implements IGuiScreenOF {
++public class VideoSettingsScreen extends net.optifine.gui.GuiScreenOF implements IGuiScreenOF {
 +
      private static final Component TITLE = Component.translatable("options.videoTitle");
 +
@@ -93,7 +96,7 @@
 -    private @Nullable StringWidget restartWarning;
 -    private @Nullable Monitor fullscreenModeMonitor;
  
--    private static OptionInstance<?>[] qualityOptions(final Options options) {
+-    private static OptionInstance<?>[] qualityOptions(Options options) {
 -        return new OptionInstance[]{
 -            options.biomeBlendRadius(),
 -            options.renderDistance(),
@@ -108,48 +111,55 @@
 -            options.menuBackgroundBlurriness(),
 -            options.cloudRange(),
 -            options.cutoutLeaves(),
--            options.improvedTransparency(),
+-            options.weatherRadius(),
 -            options.textureFiltering(),
 -            options.maxAnisotropyBit(),
--            options.weatherRadius()
+-            options.improvedFog(),
+-            options.improvedTransparency()
 -        };
 -    }
++    @Nullable
 +    private StringWidget restartWarning;
  
--    private static OptionInstance<?>[] displayOptions(final Options options) {
--        List<OptionInstance<?>> result = Lists.newArrayList(
--            options.framerateLimit(),
--            options.enableVsync(),
--            options.inactivityFpsLimit(),
--            options.guiScale(),
--            options.fullscreen(),
--            options.exclusiveFullscreen(),
--            options.gamma(),
--            options.preferredGraphicsBackend()
+-    private static OptionInstance<?>[] displayOptions(Options options) {
+-        List<OptionInstance<?>> result = new ArrayList<>(
+-            List.of(
+-                options.framerateLimit(),
+-                options.enableVsync(),
+-                options.inactivityFpsLimit(),
+-                options.guiScale(),
+-                options.fullscreen(),
+-                options.exclusiveFullscreen(),
+-                options.gamma(),
+-                options.preferredGraphicsBackend()
+-            )
 -        );
--        if (MacosUtil.IS_MACOS) {
--            result.add(options.macFullscreenMenuVisibility());
+-        if (Util.getPlatform() == Util.OS.WINDOWS) {
+-            result.add(options.preferDXGIPresent());
 -        }
 +    private Screen parentScreen;
  
--        return result.toArray(OptionInstance[]::new);
--    }
+-        if (MacosUtil.IS_MACOS) {
+-            result.add(options.macFullscreenMenuVisibility());
+-        }
 +    private Options options;
  
--    private static OptionInstance<?>[] preferenceOptions(final Options options) {
--        return new OptionInstance[]{options.showAutosaveIndicator(), options.vignette(), options.attackIndicator(), options.chunkSectionFadeInTime()};
+-        return result.toArray(OptionInstance[]::new);
 -    }
 +    private Minecraft minecraft = Minecraft.getInstance();
  
--    public VideoSettingsScreen(final Screen lastScreen, final Minecraft minecraft, final Options options) {
+-    private static OptionInstance<?>[] preferenceOptions(Options options) {
+-        return new OptionInstance[]{options.showAutosaveIndicator(), options.vignette(), options.attackIndicator(), options.chunkSectionFadeInTime()};
+-    }
 +    private TooltipManager tooltipManager = new TooltipManager(this, new TooltipProviderOptions());
-+
+ 
 +    private List<AbstractWidget> buttonList = GuiUtils.getButtonList(this);
 +
 +    protected boolean mousePressed = false;
 +
-+    public VideoSettingsScreen(Screen lastScreen, Minecraft minecraft, Options options) {
-         super(lastScreen, options, TITLE);
+     public VideoSettingsScreen(Screen lastScreen, Minecraft minecraft, Options options) {
+-        super(lastScreen, options, TITLE);
++        super(TITLE);
          this.gpuWarnlistManager = minecraft.getGpuWarnlistManager();
          this.gpuWarnlistManager.resetWarnings();
 +        if (options.improvedTransparency().get()) {
@@ -184,17 +194,7 @@
 +                AbstractWidget guiElement = this.addButton(opt == this.options.GUI_SCALE ? new GuiScaleSliderOF(this.options, x, y, 150) : opt.createButton(this.minecraft.options, x, y, 150));
 +                guiElement.setTooltip(null);
          }
--
--        OptionInstance<Integer> exclusiveFullscreenModeOption = new OptionInstance<>(
--            "options.fullscreen.exclusive.mode",
--            OptionInstance.cachedConstantTooltip(EXCLUSIVE_FULLSCREEN_MODE_TOOLTIP),
--            (caption, value) -> {
--                if (this.fullscreenModeMonitor == null) {
--                    return Component.translatable("options.fullscreen.unavailable");
-                 }
--
--                if (value == -1) {
--                    return Options.genericValueLabel(caption, Component.translatable("options.fullscreen.current"));
++        }
 +        int y = this.height / 6 + 21 * (videoOptions.length / 2) - 12;
 +        int x = 0;
 +        x = this.width / 2 - 155 + 0;
@@ -218,6 +218,22 @@
 +        this.addButton(new GuiScreenButtonOF(222, x, y, Lang.get("of.options.other")));
 +        this.addButton(new GuiButtonOF(200, this.width / 2 - 100, this.height / 6 + 168 + 11, I18n.get("gui.done")));
 +        this.buttonList = GuiUtils.getButtonList(this);
++    }
+ 
+-        OptionInstance<Integer> exclusiveFullscreenModeOption = new OptionInstance<>(
+-            "options.fullscreen.exclusive.mode",
+-            OptionInstance.cachedConstantTooltip(EXCLUSIVE_FULLSCREEN_MODE_TOOLTIP),
+-            (caption, value) -> {
+-                if (this.fullscreenModeMonitor == null) {
+-                    return Component.translatable("options.fullscreen.unavailable");
++    protected void addOptions() {
+                 }
+ 
+-                if (value == -1) {
+-                    return Options.genericValueLabel(caption, Component.translatable("options.fullscreen.current"));
++    @Override
++    public void onClose() {
++        this.minecraft.gui.setScreen(this.parentScreen);
                  }
  
 -                VideoMode mode = this.fullscreenModeMonitor.mode(value);
@@ -237,8 +253,17 @@
 -            value -> {
 -                if (this.fullscreenModeMonitor != null) {
 -                    window.setPreferredFullscreenVideoMode(value == -1 ? Optional.empty() : Optional.of(this.fullscreenModeMonitor.mode(value)));
--                }
--            }
++    private void actionPerformed(GuiButtonOF button, int val) {
++        if (button.active) {
++            if (button.id == 200) {
++                this.minecraft.options.save();
++                this.minecraft.gui.setScreen(this.parentScreen);
+                 }
++            if (button.id == 201) {
++                this.minecraft.options.save();
++                GuiDetailSettingsOF scr = new GuiDetailSettingsOF(this, this.options);
++                this.minecraft.gui.setScreen(scr);
+             }
 -        );
 -        this.list.addBig(exclusiveFullscreenModeOption);
 -        this.list.addSmall(displayOptions(this.options));
@@ -247,138 +272,180 @@
 -        this.list.addSmall(qualityOptions(this.options));
 -        this.list.addHeader(PREFERENCES_HEADER);
 -        this.list.addSmall(preferenceOptions(this.options));
--    }
++            if (button.id == 202) {
++                this.minecraft.options.save();
++                GuiQualitySettingsOF scr = new GuiQualitySettingsOF(this, this.options);
++                this.minecraft.gui.setScreen(scr);
+     }
 -
-     @Override
+-    @Override
 -    protected void addTitle() {
 -        this.header.defaultCellSetting().alignHorizontallyCenter().alignVerticallyMiddle();
 -        this.header.addChild(new StringWidget(this.title, this.font));
 -        if (this.options.isRestartRequiredToApplyVideoSettings()) {
 -            this.restartWarning = new StringWidget(RESTART_REQUIRED, this.font);
 -            this.header.addChild(this.restartWarning);
-+    protected void addOptions() {
++            if (button.id == 211) {
++                this.minecraft.options.save();
++                GuiAnimationSettingsOF scr = new GuiAnimationSettingsOF(this, this.options);
++                this.minecraft.gui.setScreen(scr);
          }
- 
--        this.layout.addToHeader(this.header);
--    }
 -
-     @Override
+-        this.layout.addToHeader(this.header);
++            if (button.id == 212) {
++                this.minecraft.options.save();
++                GuiPerformanceSettingsOF scr = new GuiPerformanceSettingsOF(this, this.options);
++                this.minecraft.gui.setScreen(scr);
+     }
+-
+-    @Override
 -    public void tick() {
 -        if (this.list != null && this.list.findOption(this.options.maxAnisotropyBit()) instanceof AbstractSliderButton maxAnisotropy) {
 -            maxAnisotropy.active = this.options.textureFiltering().get() == TextureFilteringMethod.ANISOTROPIC;
-+    public boolean isMousePressed() {
-+        return this.mousePressed;
++            if (button.id == 220) {
++                this.minecraft.options.save();
++                GuiQuickInfoOF scr = new GuiQuickInfoOF(this);
++                this.minecraft.gui.setScreen(scr);
          }
- 
+-
 -        boolean restartRequired = this.options.isRestartRequiredToApplyVideoSettings();
--        if (restartRequired && (this.restartWarning == null || !this.restartWarning.visible)) {
+-        if (restartRequired && (this.restartWarning == null || !this.restartWarning.isVisible())) {
 -            if (this.restartWarning == null) {
 -                this.restartWarning = new StringWidget(RESTART_REQUIRED, this.font);
 -                this.header.addChild(this.restartWarning);
 -                this.addRenderableWidget(this.restartWarning);
--            }
++            if (button.id == 222) {
++                this.minecraft.options.save();
++                GuiOtherSettingsOF scr = new GuiOtherSettingsOF(this, this.options);
++                this.minecraft.gui.setScreen(scr);
+             }
 -
--            this.restartWarning.visible = true;
+-            this.restartWarning.setVisible(true);
 -            this.repositionElements();
--        } else if (!restartRequired && this.restartWarning != null && this.restartWarning.visible) {
--            this.restartWarning.visible = false;
+-        } else if (!restartRequired && this.restartWarning != null && this.restartWarning.isVisible()) {
+-            this.restartWarning.setVisible(false);
 -            this.repositionElements();
--        }
++            if (button.id == 223) {
++                this.minecraft.options.save();
++                GuiVanillaSettingsOF scr = new GuiVanillaSettingsOF(this, this.options);
++                this.minecraft.gui.setScreen(scr);
+         }
 -
 -        super.tick();
--    }
++            if (button.id == 231) {
++                if (Config.isAntialiasing() || Config.isAntialiasingConfigured()) {
++                    Config.showGuiMessage(Lang.get("of.message.shaders.aa1"), Lang.get("of.message.shaders.aa2"));
++                    return;
+     }
 -
-     @Override
+-    @Override
 -    public void onClose() {
 -        this.minecraft.getWindow().changeFullscreenVideoMode();
 -        super.onClose();
-+    public void setMousePressed(boolean pressed) {
-+        this.mousePressed = pressed;
++                if (Config.isGraphicsFabulous()) {
++                    Config.showGuiMessage(Lang.get("of.message.shaders.gf1"), Lang.get("of.message.shaders.gf2"));
++                    return;
      }
++                this.minecraft.options.save();
++                GuiShaders scr = new GuiShaders(this, this.options);
++                this.minecraft.gui.setScreen(scr);
++            }
++        }
++    }
  
      @Override
--    public void removed() {
+     public void removed() {
 -        if (this.options.mipmapLevels().get() != this.oldMipmaps
 -            || this.options.maxAnisotropyBit().get() != this.oldAnisotropyBit
 -            || this.options.textureFiltering().get() != this.oldTextureFiltering) {
 -            this.minecraft.updateMaxMipLevel(this.options.mipmapLevels().get());
 -            this.minecraft.delayTextureReload();
-+    public void actionPerformed(AbstractWidget button) {
-+        this.checkFabulousWarning();
-+        if (button instanceof GuiButtonOF gbo) {
-+            this.actionPerformed(gbo, 1);
-         }
+-        }
 -
--        super.removed();
++        this.minecraft.options.save();
+         super.removed();
      }
  
--    @Override
--    public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {
+     @Override
+-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 -        if (super.mouseClicked(event, doubleClick)) {
-+    private void checkFabulousWarning() {
-             if (this.gpuWarnlistManager.isShowingWarning()) {
--                List<Component> warningMessage = Lists.newArrayList(WARNING_MESSAGE, CommonComponents.NEW_LINE);
+-            if (this.gpuWarnlistManager.isShowingWarning()) {
+-                List<Component> warningMessage = new ArrayList<>();
+-                warningMessage.add(WARNING_MESSAGE);
+-                warningMessage.add(CommonComponents.NEW_LINE);
 -                String rendererWarnings = this.gpuWarnlistManager.getRendererWarnings();
 -                if (rendererWarnings != null) {
 -                    warningMessage.add(CommonComponents.NEW_LINE);
 -                    warningMessage.add(Component.translatable("options.graphics.warning.renderer", rendererWarnings).withStyle(ChatFormatting.GRAY));
-+            List<Component> list = Lists.newArrayList(WARNING_MESSAGE, CommonComponents.NEW_LINE);
-+            String s = this.gpuWarnlistManager.getRendererWarnings();
-+            if (s != null) {
-+                list.add(CommonComponents.NEW_LINE);
-+                list.add(Component.translatable("options.graphics.warning.renderer", s).withStyle(ChatFormatting.GRAY));
++    public void extractRenderState(GuiGraphicsExtractor graphicsIn, int mouseX, int mouseY, float partialTicks) {
++        this.renderVersion(graphicsIn);
++        super.extractRenderState(graphicsIn, mouseX, mouseY, partialTicks);
++        graphicsIn.centeredText(this.minecraft.font, this.title, this.width / 2, 15, -1);
++        this.tooltipManager.drawTooltips(graphicsIn, mouseX, mouseY, this.buttonList);
                  }
--
+ 
 -                String vendorWarnings = this.gpuWarnlistManager.getVendorWarnings();
 -                if (vendorWarnings != null) {
 -                    warningMessage.add(CommonComponents.NEW_LINE);
 -                    warningMessage.add(Component.translatable("options.graphics.warning.vendor", vendorWarnings).withStyle(ChatFormatting.GRAY));
-+            String s1 = this.gpuWarnlistManager.getVendorWarnings();
-+            if (s1 != null) {
-+                list.add(CommonComponents.NEW_LINE);
-+                list.add(Component.translatable("options.graphics.warning.vendor", s1).withStyle(ChatFormatting.GRAY));
++    private void renderVersion(GuiGraphicsExtractor graphicsIn) {
++        String ver = Config.getVersion();
++        String ed = "HD_U";
++        if (ed.equals("HD")) {
++            ver = "OptiFine HD K2_pre5";
                  }
--
++        if (ed.equals("HD_U")) {
++            ver = "OptiFine HD K2_pre5 Ultra";
++        }
++        if (ed.equals("L")) {
++            ver = "OptiFine K2_pre5 Light";
++        }
++        graphicsIn.text(this.minecraft.font, ver, 2, this.height - 10, -6250336);
++        String verMc = "Minecraft " + Config.MC_VERSION;
++        int lenMc = this.minecraft.font.width(verMc);
++        graphicsIn.text(this.minecraft.font, verMc, this.width - lenMc - 2, this.height - 10, -6250336);
++    }
+ 
 -                String versionWarnings = this.gpuWarnlistManager.getVersionWarnings();
 -                if (versionWarnings != null) {
 -                    warningMessage.add(CommonComponents.NEW_LINE);
 -                    warningMessage.add(Component.translatable("options.graphics.warning.version", versionWarnings).withStyle(ChatFormatting.GRAY));
-+            String s2 = this.gpuWarnlistManager.getVersionWarnings();
-+            if (s2 != null) {
-+                list.add(CommonComponents.NEW_LINE);
-+                list.add(Component.translatable("options.graphics.warning.version", s2).withStyle(ChatFormatting.GRAY));
++    @Override
++    public void extractBackground(GuiGraphicsExtractor graphicsIn, int mouseX, int mouseY, float partialTicks) {
++        super.extractBackground(graphicsIn, mouseX, mouseY, partialTicks);
                  }
--
+ 
 -                this.minecraft
 -                    .gui
 -                    .setScreen(
 -                        new UnsupportedGraphicsWarningScreen(
 -                            WARNING_TITLE, warningMessage, ImmutableList.of(new UnsupportedGraphicsWarningScreen.ButtonOption(BUTTON_ACCEPT, btn -> {
-+            this.minecraft.gui.setScreen(new UnsupportedGraphicsWarningScreen(WARNING_TITLE, list, ImmutableList.of(new ButtonOption(BUTTON_ACCEPT, btn -> {
-                                 this.options.improvedTransparency().set(true);
-                                 Minecraft.getInstance().levelExtractor.allChanged();
-                                 this.gpuWarnlistManager.dismissWarning();
-                                 this.minecraft.gui.setScreen(this);
+-                                this.options.improvedTransparency().set(true);
+-                                Minecraft.getInstance().levelExtractor.allChanged();
+-                                this.gpuWarnlistManager.dismissWarning();
+-                                this.minecraft.gui.setScreen(this);
 -                            }), new UnsupportedGraphicsWarningScreen.ButtonOption(BUTTON_CANCEL, btn -> {
-+            }), new ButtonOption(BUTTON_CANCEL, btn -> {
-                                 this.gpuWarnlistManager.dismissWarning();
+-                                this.gpuWarnlistManager.dismissWarning();
 -                                this.options.improvedTransparency().set(false);
 -                                this.updateTransparencyButton();
-                                 this.minecraft.gui.setScreen(this);
+-                                this.minecraft.gui.setScreen(this);
 -                            }))
 -                        )
 -                    );
-+            }))));
++    public void updateFullscreenButton(boolean valueIn) {
              }
--
+ 
 -            return true;
 -        } else {
 -            return false;
++    @Override
++    public boolean isMousePressed() {
++        return this.mousePressed;
          }
 -    }
  
      @Override
--    public boolean mouseScrolled(final double x, final double y, final double scrollX, final double scrollY) {
+-    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
 -        if (this.minecraft.hasControlDown()) {
 -            OptionInstance<Integer> guiScale = this.options.guiScale();
 -            if (guiScale.values() instanceof OptionInstance.ClampingLazyMaxIntRange clampingLazyMaxIntRange) {
@@ -392,119 +459,82 @@
 -                        cycleButton.setValue(newValue);
 -                        this.list.setScrollAmount(0.0);
 -                        return true;
-+    protected void repositionElements() {
-+        this.init();
++    public void setMousePressed(boolean pressed) {
++        this.mousePressed = pressed;
                      }
-+
-+    private void actionPerformed(GuiButtonOF button, int val) {
-+        if (button.active) {
-+            if (button.id == 200) {
-+                this.minecraft.options.save();
-+                this.minecraft.gui.setScreen(this.parentScreen);
-                 }
-+            if (button.id == 201) {
-+                this.minecraft.options.save();
-+                GuiDetailSettingsOF scr = new GuiDetailSettingsOF(this, this.options);
-+                this.minecraft.gui.setScreen(scr);
-             }
--
+-                }
+-            }
+ 
 -            return false;
 -        } else {
 -            return super.mouseScrolled(x, y, scrollX, scrollY);
-+            if (button.id == 202) {
-+                this.minecraft.options.save();
-+                GuiQualitySettingsOF scr = new GuiQualitySettingsOF(this, this.options);
-+                this.minecraft.gui.setScreen(scr);
++    @Override
++    public void actionPerformed(AbstractWidget button) {
++        this.checkFabulousWarning();
++        if (button instanceof GuiButtonOF gbo) {
++            this.actionPerformed(gbo, 1);
          }
-+            if (button.id == 211) {
-+                this.minecraft.options.save();
-+                GuiAnimationSettingsOF scr = new GuiAnimationSettingsOF(this, this.options);
-+                this.minecraft.gui.setScreen(scr);
      }
--
--    public void updateFullscreenButton(final boolean fullscreen) {
+ 
+-    public void updateFullscreenButton(boolean fullscreen) {
 -        if (this.list != null) {
 -            AbstractWidget fullscreenWidget = this.list.findOption(this.options.fullscreen());
 -            if (fullscreenWidget != null) {
 -                CycleButton<Boolean> fullscreenButton = (CycleButton<Boolean>)fullscreenWidget;
 -                fullscreenButton.setValue(fullscreen);
-+            if (button.id == 212) {
-+                this.minecraft.options.save();
-+                GuiPerformanceSettingsOF scr = new GuiPerformanceSettingsOF(this, this.options);
-+                this.minecraft.gui.setScreen(scr);
++    private void checkFabulousWarning() {
++        if (this.gpuWarnlistManager.isShowingWarning()) {
++            List<Component> list = Lists.newArrayList(WARNING_MESSAGE, CommonComponents.NEW_LINE);
++            String s = this.gpuWarnlistManager.getRendererWarnings();
++            if (s != null) {
++                list.add(CommonComponents.NEW_LINE);
++                list.add(Component.translatable("options.graphics.warning.renderer", s).withStyle(ChatFormatting.GRAY));
              }
-+            if (button.id == 220) {
-+                this.minecraft.options.save();
-+                GuiQuickInfoOF scr = new GuiQuickInfoOF(this);
-+                this.minecraft.gui.setScreen(scr);
+-
+-            AbstractWidget exclusiveFullscreenWidget = this.list.findOption(this.options.exclusiveFullscreen());
+-            if (exclusiveFullscreenWidget != null) {
+-                CycleButton<Boolean> exclusiveFullscreenButton = (CycleButton<Boolean>)exclusiveFullscreenWidget;
+-                exclusiveFullscreenButton.setValue(this.options.exclusiveFullscreen().get());
++            String s1 = this.gpuWarnlistManager.getVendorWarnings();
++            if (s1 != null) {
++                list.add(CommonComponents.NEW_LINE);
++                list.add(Component.translatable("options.graphics.warning.vendor", s1).withStyle(ChatFormatting.GRAY));
+             }
++            String s2 = this.gpuWarnlistManager.getVersionWarnings();
++            if (s2 != null) {
++                list.add(CommonComponents.NEW_LINE);
++                list.add(Component.translatable("options.graphics.warning.version", s2).withStyle(ChatFormatting.GRAY));
          }
-+            if (button.id == 222) {
-+                this.minecraft.options.save();
-+                GuiOtherSettingsOF scr = new GuiOtherSettingsOF(this, this.options);
-+                this.minecraft.gui.setScreen(scr);
++            this.minecraft.gui.setScreen(new UnsupportedGraphicsWarningScreen(WARNING_TITLE, list, ImmutableList.of(new ButtonOption(BUTTON_ACCEPT, btn -> {
++                this.options.improvedTransparency().set(true);
++                Minecraft.getInstance().levelExtractor.allChanged();
++                this.gpuWarnlistManager.dismissWarning();
++                this.minecraft.gui.setScreen(this);
++            }), new ButtonOption(BUTTON_CANCEL, btn -> {
++                this.gpuWarnlistManager.dismissWarning();
++                this.minecraft.gui.setScreen(this);
++            }))));
      }
-+            if (button.id == 223) {
-+                this.minecraft.options.save();
-+                GuiVanillaSettingsOF scr = new GuiVanillaSettingsOF(this, this.options);
-+                this.minecraft.gui.setScreen(scr);
-+            }
-+            if (button.id == 231) {
-+                if (Config.isAntialiasing() || Config.isAntialiasingConfigured()) {
-+                    Config.showGuiMessage(Lang.get("of.message.shaders.aa1"), Lang.get("of.message.shaders.aa2"));
-+                    return;
-+                }
-+                if (Config.isGraphicsFabulous()) {
-+                    Config.showGuiMessage(Lang.get("of.message.shaders.gf1"), Lang.get("of.message.shaders.gf2"));
-+                    return;
-+                }
-+                this.minecraft.options.save();
-+                GuiShaders scr = new GuiShaders(this, this.options);
-+                this.minecraft.gui.setScreen(scr);
-+            }
-+        }
 +    }
  
      @Override
--    protected void repositionElements() {
+     protected void repositionElements() {
 -        super.repositionElements();
 -        Monitor monitor = this.minecraft.getWindow().findBestMonitor();
 -        if (monitor != this.fullscreenModeMonitor) {
 -            if (this.list != null) {
 -                this.list.applyUnsavedChanges();
-+    public void removed() {
-+        this.minecraft.options.save();
-+        super.removed();
++        this.init();
              }
  
 -            this.layout.removeChildren();
 -            this.header.removeChildren();
 -            this.restartWarning = null;
 -            this.rebuildWidgets();
-+    @Override
-+    public void extractRenderState(GuiGraphicsExtractor graphicsIn, int mouseX, int mouseY, float partialTicks) {
-+        this.renderVersion(graphicsIn);
-+        super.extractRenderState(graphicsIn, mouseX, mouseY, partialTicks);
-+        graphicsIn.centeredText(this.minecraft.font, this.title, this.width / 2, 15, -1);
-+        this.tooltipManager.drawTooltips(graphicsIn, mouseX, mouseY, this.buttonList);
++    private AbstractWidget addButton(AbstractWidget btn) {
++        return this.addRenderableWidget(btn);
          }
-+
-+    private void renderVersion(GuiGraphicsExtractor graphicsIn) {
-+        String ver = Config.getVersion();
-+        String ed = "HD_U";
-+        if (ed.equals("HD")) {
-+            ver = "OptiFine HD K2_pre5";
      }
-+        if (ed.equals("HD_U")) {
-+            ver = "OptiFine HD K2_pre5 Ultra";
-+        }
-+        if (ed.equals("L")) {
-+            ver = "OptiFine K2_pre5 Light";
-+        }
-+        graphicsIn.text(this.minecraft.font, ver, 2, this.height - 10, -6250336);
-+        String verMc = "Minecraft " + Config.MC_VERSION;
-+        int lenMc = this.minecraft.font.width(verMc);
-+        graphicsIn.text(this.minecraft.font, verMc, this.width - lenMc - 2, this.height - 10, -6250336);
-+    }
  
 -    public void updateTransparencyButton() {
 -        if (this.list != null) {
@@ -513,17 +543,7 @@
 -            if (widget != null) {
 -                CycleButton<Boolean> button = (CycleButton<Boolean>)widget;
 -                button.setValue(option.get());
-+    @Override
-+    public void extractBackground(GuiGraphicsExtractor graphicsIn, int mouseX, int mouseY, float partialTicks) {
-+        super.extractBackground(graphicsIn, mouseX, mouseY, partialTicks);
-             }
-+
-+    public void updateFullscreenButton(boolean valueIn) {
-         }
-+
-+    private AbstractWidget addButton(AbstractWidget btn) {
-+        return this.addRenderableWidget(btn);
-     }
+-            }
+-        }
+-    }
 -}
-\ No newline at end of file
-+}

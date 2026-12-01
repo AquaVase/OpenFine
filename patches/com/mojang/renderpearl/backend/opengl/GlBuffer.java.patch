@@ -1,20 +1,19 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlBuffer.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlBuffer.java
-@@ -6,19 +6,27 @@
- import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
- import com.mojang.renderpearl.backend.common.BaseGpuBuffer;
- import java.nio.ByteBuffer;
-+import java.util.function.Supplier;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.util.GpuMemory;
+@@ -10,15 +10,24 @@
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
  import org.lwjgl.system.MemoryUtil;
++import java.util.function.Supplier;
++import net.optifine.util.GpuMemory;
  
  @OnlyIn(Dist.CLIENT)
- public abstract class GlBuffer extends BaseGpuBuffer {
+-abstract class GlBuffer extends BaseGpuBuffer {
++abstract public class GlBuffer extends BaseGpuBuffer {
 +
      protected static final MemoryPool MEMORY_POOL = TracyClient.createMemoryPool("GPU Buffers");
++
+     protected final GlDevice device;
 +
      private final int handle;
 +
@@ -22,14 +21,12 @@
 +
      protected int mappingRefCount = 0;
  
--    protected GlBuffer(final @GpuBuffer.Usage int usage, final long size, final int handle, final boolean canPersistentMap) {
 +    public Supplier<String> label = () -> "";
 +
-+    protected GlBuffer(@GpuBuffer.Usage int usage, long size, int handle, boolean canPersistentMap) {
+     protected GlBuffer(GlDevice device, @GpuBuffer.Usage int usage, long size, int handle, boolean canPersistentMap) {
          super(usage, size);
-         this.handle = handle;
-         this.canPersistentMap = canPersistentMap;
-@@ -30,47 +38,89 @@
+         this.device = device;
+@@ -32,41 +41,88 @@
  
      @Override
      public void checkCanBeUsed() {
@@ -85,8 +82,7 @@
 +        return this.label.get() + ", " + usageStr + ", " + this.size();
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
-     public static class Direct extends GlBuffer {
+     static class Direct extends GlBuffer {
 +
          private boolean closed;
 +
@@ -96,19 +92,14 @@
 -        protected @Nullable ByteBuffer mappedBuffer;
  
 -        protected Direct(
--            final GlHeuristics heuristics,
--            final DirectStateAccess dsa,
--            final @GpuBuffer.Usage int usage,
--            final long size,
--            final int handle,
--            final boolean canPersistentMap
+-            GlDevice device, GlHeuristics heuristics, DirectStateAccess dsa, @GpuBuffer.Usage int usage, long size, int handle, boolean canPersistentMap
 -        ) {
 +        @Nullable
 +        protected ByteBuffer mappedBuffer;
 +
 +        private long allocatedSize;
 +
-+        protected Direct(GlHeuristics heuristics, DirectStateAccess dsa, @GpuBuffer.Usage int usage, long size, int handle, boolean canPersistentMap) {
++        protected Direct(GlDevice device, GlHeuristics heuristics, DirectStateAccess dsa, @GpuBuffer.Usage int usage, long size, int handle, boolean canPersistentMap) {
              this.dsa = dsa;
 -            int clampedSize = (int)Math.min(size, 2147483647L);
 +            int clampedSize = (int) Math.min(size, 2147483647L);
@@ -132,9 +123,9 @@
              }
 -
              this.mappingFlags = mappingFlags;
-             super(usage, size, handle, canPersistentMap);
+             super(device, usage, size, handle, canPersistentMap);
              if (canPersistentMap && (usage & 3) != 0) {
-@@ -90,62 +140,45 @@
+@@ -86,14 +142,13 @@
                  if (this.canPersistentMap && (this.usage() & 3) != 0) {
                      this.unmap();
                  }
@@ -143,15 +134,15 @@
                      throw new IllegalStateException("Attempt to close a mapped buffer");
                  }
 -
-                 GlStateManager._glDeleteBuffers(this.handle());
+                 this.device.ensureCurrent();
+-                GlStateManager._glDeleteBuffers(this.handle());
++                OptiFineGlStateManager._glDeleteBuffers(this.handle());
                  MEMORY_POOL.free(this.handle());
 +                GpuMemory.bufferFreed(this.allocatedSize);
              }
          }
  
-         @Override
--        public GpuBufferSlice.MappedView map(final long offset, final long length, final boolean read, final boolean write) {
-+        public GpuBufferSlice.MappedView map(long offset, long length, boolean read, boolean write) {
+@@ -102,48 +157,32 @@
              if (this.isClosed()) {
                  throw new IllegalStateException("Buffer already closed");
              }
@@ -188,11 +179,12 @@
              if (offset >= 0L && length >= 0L) {
                  this.mappingRefCount++;
                  if (this.mappedBuffer == null) {
+                     this.device.ensureCurrent();
 -                    GlStateManager.clearGlErrors();
                      this.mappedBuffer = this.dsa.mapBufferRange(this.handle(), 0L, this.size(), this.mappingFlags, this.usage());
                      if (this.mappedBuffer == null) {
 -                        throw new IllegalStateException("Failed to map buffer");
-+                        throw new IllegalStateException("Failed to map buffer, OpenGL error " + GlStateManager._getError());
++                        throw new IllegalStateException("Failed to map buffer, OpenGL error " + OptiFineGlStateManager._getError());
                      }
                  }
 +                return new GpuBufferSlice.MappedView(this.slice(offset, length), MemoryUtil.memSlice(this.mappedBuffer, (int) offset, (int) length), new Runnable() {
@@ -202,7 +194,7 @@
                          private boolean closed = false;
  
                          @Override
-@@ -155,8 +188,7 @@
+@@ -153,8 +192,7 @@
                                  Direct.this.unmap();
                              }
                          }
@@ -212,10 +204,8 @@
              } else {
                  throw new IllegalArgumentException("Offset or length must be positive integer values");
              }
-@@ -170,4 +202,4 @@
-             }
+@@ -170,3 +208,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

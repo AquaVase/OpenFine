@@ -1,30 +1,21 @@
 --- a/net/minecraft/client/gui/screens/ChatScreen.java
 +++ b/net/minecraft/client/gui/screens/ChatScreen.java
-@@ -1,7 +1,7 @@
+@@ -1,7 +1,6 @@
  package net.minecraft.client.gui.screens;
  
  import net.minecraft.ChatFormatting;
 -import net.minecraft.client.gui.ActiveTextCollector;
-+import net.minecraft.client.gui.ActiveTextCollector.ClickableStyleFinder;
  import net.minecraft.client.gui.GuiGraphicsExtractor;
  import net.minecraft.client.gui.components.ChatComponent;
  import net.minecraft.client.gui.components.CommandSuggestions;
-@@ -13,6 +13,7 @@
- import net.minecraft.client.input.MouseButtonEvent;
- import net.minecraft.client.multiplayer.chat.ChatAbilities;
- import net.minecraft.client.multiplayer.chat.ChatListener;
-+import net.minecraft.network.chat.ClickEvent.Custom;
- import net.minecraft.network.chat.ClickEvent;
- import net.minecraft.network.chat.CommonComponents;
- import net.minecraft.network.chat.Component;
-@@ -23,30 +24,49 @@
- import net.minecraft.util.StringUtil;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
-+import net.optifine.shaders.Shaders;
+@@ -24,22 +23,42 @@
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.apache.commons.lang3.StringUtils;
  import org.jspecify.annotations.Nullable;
++import net.minecraft.client.gui.ActiveTextCollector.ClickableStyleFinder;
++import net.minecraft.network.chat.ClickEvent.Custom;
++import net.optifine.Config;
++import net.optifine.shaders.Shaders;
  
  @OnlyIn(Dist.CLIENT)
  public class ChatScreen extends Screen {
@@ -32,8 +23,6 @@
      public static final double MOUSE_SCROLL_SPEED = 7.0;
 +
      private static final Component USAGE_TEXT = Component.translatable("chat_screen.usage");
-+
-     private static final Component RESTRICTED_NARRATION_TEXT = Component.translatable("chat_screen.restricted.narration");
 +
      public static final int USAGE_BACKGROUND_COLOR = -805306368;
 +
@@ -55,21 +44,14 @@
 +
      private CommandSuggestions commandSuggestions;
  
--    public ChatScreen(final String initial, final boolean isDraft) {
 +    private static final String CMD_RELOAD_SHADERS = "/reloadShaders";
 +
 +    private static final String CMD_RELOAD_CHUNKS = "/reloadChunks";
 +
-+    public ChatScreen(String initial, boolean isDraft) {
+     public ChatScreen(String initial, boolean isDraft) {
          this(initial, isDraft, true);
      }
- 
--    public ChatScreen(final String initial, final boolean isDraft, final boolean closeOnSubmit) {
-+    public ChatScreen(String initial, boolean isDraft, boolean closeOnSubmit) {
-         super(Component.translatable("chat_screen.title"));
-         this.closeOnSubmit = closeOnSubmit;
-         this.initial = initial;
-@@ -57,6 +77,7 @@
+@@ -55,6 +74,7 @@
      protected void init() {
          this.historyPos = this.minecraft.gui.hud.getChat().getRecentChat().size();
          this.input = new EditBox(this.minecraft.fontFilterFishy, 4, this.height - 12, this.width - 4, 12, Component.translatable("chat.editBox")) {
@@ -77,16 +59,15 @@
              @Override
              protected MutableComponent createNarrationMessage() {
                  return super.createNarrationMessage().append(ChatScreen.this.commandSuggestions.getNarrationMessage());
-@@ -84,7 +105,7 @@
+@@ -78,7 +98,6 @@
+         } else {
+             this.displayMode = ChatComponent.DisplayMode.FOREGROUND;
+         }
+-
+         this.commandSuggestions.setRestrictions(chatAbilities.canSendMessages(), chatAbilities.canSendCommands());
+         this.commandSuggestions.updateCommandInfo();
      }
- 
-     @Override
--    public void resize(final int width, final int height) {
-+    public void resize(int width, int height) {
-         this.initial = this.input.getValue();
-         this.init(width, height);
-     }
-@@ -107,37 +128,32 @@
+@@ -112,8 +131,7 @@
      }
  
      protected boolean shouldDiscardDraft() {
@@ -95,16 +76,8 @@
 +        return this.exitReason != ChatScreen.ExitReason.INTERRUPTED && (this.exitReason != ChatScreen.ExitReason.INTENTIONAL || !this.minecraft.options.saveChatDrafts().get());
      }
  
--    private void onEdited(final String value) {
-+    private void onEdited(String value) {
-         this.commandSuggestions.setAllowSuggestions(true);
-         this.commandSuggestions.updateCommandInfo();
-         this.isDraft = false;
-     }
- 
-     @Override
--    public boolean keyPressed(final KeyEvent event) {
-+    public boolean keyPressed(KeyEvent event) {
+     private void onEdited(String value) {
+@@ -127,22 +145,18 @@
          if (this.commandSuggestions.keyPressed(event)) {
              return true;
          }
@@ -127,7 +100,7 @@
              this.handleChatInput(this.input.getValue(), true);
              if (this.closeOnSubmit) {
                  this.exitReason = ChatScreen.ExitReason.DONE;
-@@ -146,10 +162,9 @@
+@@ -151,10 +165,9 @@
                  this.input.setValue("");
                  this.minecraft.gui.hud.getChat().resetChatScroll();
              }
@@ -139,7 +112,7 @@
                  case 1073741899:
                      this.minecraft.gui.hud.getChat().scrollChat(this.minecraft.gui.hud.getChat().getLinesPerPage() - 1);
                      break;
-@@ -168,36 +183,31 @@
+@@ -173,7 +186,6 @@
                  case 1073741906:
                      this.moveInHistory(-1);
              }
@@ -147,11 +120,7 @@
              return true;
          }
      }
- 
-     @Override
--    public boolean mouseScrolled(final double x, final double y, final double scrollX, double scrollY) {
-+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-         scrollY = Mth.clamp(scrollY, -1.0, 1.0);
+@@ -184,12 +196,10 @@
          if (this.commandSuggestions.mouseScrolled(scrollY)) {
              return true;
          }
@@ -165,14 +134,12 @@
          return true;
      }
  
-     @Override
--    public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {
-+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+@@ -198,11 +208,9 @@
          if (this.commandSuggestions.mouseClicked(event)) {
              return true;
          }
 -
-         if (event.button() == 1) {
+         if (event.isLeftMouse()) {
              int screenHeight = this.minecraft.getWindow().getGuiScaledHeight();
 -            ActiveTextCollector.ClickableStyleFinder finder = new ActiveTextCollector.ClickableStyleFinder(this.getFont(), (int)event.x(), (int)event.y())
 -                .includeInsertions(this.insertionClickMode());
@@ -180,7 +147,7 @@
              this.minecraft.gui.hud.getChat().captureClickableText(finder, screenHeight, this.minecraft.gui.hud.getGuiTicks(), this.displayMode);
              Style clicked = finder.result();
              if (clicked != null && this.handleComponentClicked(clicked, this.insertionClickMode())) {
-@@ -205,7 +215,6 @@
+@@ -210,7 +218,6 @@
                  return true;
              }
          }
@@ -188,15 +155,7 @@
          return super.mouseClicked(event, doubleClick);
      }
  
-@@ -213,35 +222,33 @@
-         return this.minecraft.hasShiftDown();
-     }
- 
--    private boolean handleComponentClicked(final Style clicked, final boolean allowInsertions) {
-+    private boolean handleComponentClicked(Style clicked, boolean allowInsertions) {
-         ClickEvent event = clicked.getClickEvent();
-         if (allowInsertions) {
-             if (clicked.getInsertion() != null) {
+@@ -225,23 +232,21 @@
                  this.insertText(clicked.getInsertion(), false);
              }
          } else if (event != null) {
@@ -223,22 +182,7 @@
          return false;
      }
  
-     @Override
--    public void insertText(final String text, final boolean replace) {
-+    public void insertText(String text, boolean replace) {
-         if (replace) {
-             this.input.setValue(text);
-         } else {
-@@ -249,7 +256,7 @@
-         }
-     }
- 
--    public void moveInHistory(final int dir) {
-+    public void moveInHistory(int dir) {
-         int newPos = this.historyPos + dir;
-         int max = this.minecraft.gui.hud.getChat().getRecentChat().size();
-         newPos = Mth.clamp(newPos, 0, max);
-@@ -261,7 +268,6 @@
+@@ -266,7 +271,6 @@
                  if (this.historyPos == max) {
                      this.historyBuffer = this.input.getValue();
                  }
@@ -246,45 +190,29 @@
                  this.input.setValue(this.minecraft.gui.hud.getChat().getRecentChat().get(newPos));
                  this.commandSuggestions.setAllowSuggestions(false);
                  this.historyPos = newPos;
-@@ -269,24 +275,21 @@
+@@ -274,18 +278,15 @@
          }
      }
  
--    private @Nullable FormattedCharSequence formatChat(final String text, final int offset) {
+-    private @Nullable FormattedCharSequence formatChat(String text, int offset) {
 +    @Nullable
 +    private FormattedCharSequence formatChat(String text, int offset) {
          return this.isDraft ? FormattedCharSequence.forward(text, Style.EMPTY.withColor(ChatFormatting.GRAY).withItalic(true)) : null;
      }
  
      @Override
--    public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
-+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+     public void extractRenderState(GuiGraphicsExtractor graphics) {
          graphics.fill(2, this.height - 14, this.width - 2, this.height - 2, this.minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
 -        this.minecraft
 -            .gui
 -            .hud
 -            .getChat()
--            .extractRenderState(graphics, this.font, this.minecraft.gui.hud.getGuiTicks(), mouseX, mouseY, this.displayMode, this.insertionClickMode());
-+        this.minecraft.gui.hud.getChat().extractRenderState(graphics, this.font, this.minecraft.gui.hud.getGuiTicks(), mouseX, mouseY, this.displayMode, this.insertionClickMode());
-         super.extractRenderState(graphics, mouseX, mouseY, a);
-         this.commandSuggestions.extractRenderState(graphics, mouseX, mouseY);
+-            .extractRenderState(graphics, this.font, this.minecraft.gui.hud.getGuiTicks(), this.displayMode, this.insertionClickMode());
++        this.minecraft.gui.hud.getChat().extractRenderState(graphics, this.font, this.minecraft.gui.hud.getGuiTicks(), this.displayMode, this.insertionClickMode());
+         super.extractRenderState(graphics);
+         this.commandSuggestions.extractRenderState(graphics);
      }
- 
-     @Override
--    public void extractBackground(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
-+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-     }
- 
-     @Override
-@@ -300,27 +303,28 @@
-     }
- 
-     @Override
--    protected void updateNarrationState(final NarrationElementOutput output) {
-+    protected void updateNarrationState(NarrationElementOutput output) {
-         output.add(NarratedElementType.TITLE, this.getTitle());
-         if (this.displayMode.showRestrictedPrompt) {
-             output.add(NarratedElementType.USAGE, CommonComponents.joinForNarration(USAGE_TEXT, RESTRICTED_NARRATION_TEXT));
+@@ -312,7 +313,6 @@
          } else {
              output.add(NarratedElementType.USAGE, USAGE_TEXT);
          }
@@ -292,11 +220,10 @@
          String value = this.input.getValue();
          if (!value.isEmpty()) {
              output.nest().add(NarratedElementType.TITLE, Component.translatable("chat_screen.message", value));
-         }
+@@ -320,12 +320,14 @@
      }
  
--    public void handleChatInput(String msg, final boolean addToRecent) {
-+    public void handleChatInput(String msg, boolean addToRecent) {
+     public void handleChatInput(String msg, boolean addToRecent) {
 +        if (this.checkCustomCommand(msg)) {
 +            this.minecraft.gui.hud.getChat().addRecentChat(msg);
 +        } else {
@@ -309,14 +236,13 @@
              if (msg.startsWith("/")) {
                  this.minecraft.player.connection.sendCommand(msg.substring(1));
              } else {
-@@ -328,21 +332,41 @@
+@@ -333,19 +335,40 @@
              }
          }
      }
 +    }
  
--    public String normalizeChatMessage(final String message) {
-+    public String normalizeChatMessage(String message) {
+     public String normalizeChatMessage(String message) {
          return StringUtil.trimChatMessage(StringUtils.normalizeSpace(message.trim()));
      }
  
@@ -340,14 +266,12 @@
 +    }
 +
      @FunctionalInterface
-     @OnlyIn(Dist.CLIENT)
      public interface ChatConstructor<T extends ChatScreen> {
 -        T create(String initial, boolean isDraft);
 +
 +        T create(String var1, boolean var2);
      }
  
-     @OnlyIn(Dist.CLIENT)
      protected enum ExitReason {
 -        INTENTIONAL,
 -        INTERRUPTED,
@@ -355,6 +279,5 @@
 +
 +        INTENTIONAL, INTERRUPTED, DONE
      }
--}
-\ No newline at end of file
-+}
+ }
++

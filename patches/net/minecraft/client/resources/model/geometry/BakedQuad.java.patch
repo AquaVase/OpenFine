@@ -1,21 +1,18 @@
 --- a/net/minecraft/client/resources/model/geometry/BakedQuad.java
 +++ b/net/minecraft/client/resources/model/geometry/BakedQuad.java
-@@ -5,55 +5,243 @@
- import java.lang.annotation.Retention;
- import java.lang.annotation.RetentionPolicy;
- import java.lang.annotation.Target;
-+import net.minecraft.client.model.geom.builders.UVPair;
- import net.minecraft.client.renderer.Sheets;
- import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+@@ -10,69 +10,251 @@
  import net.minecraft.client.renderer.rendertype.RenderType;
  import net.minecraft.client.renderer.texture.TextureAtlas;
  import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 -import net.minecraft.client.resources.model.sprite.Material;
+ import net.minecraft.core.Direction;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.joml.Vector3fc;
+ import org.jspecify.annotations.Nullable;
++import net.minecraft.client.model.geom.builders.UVPair;
 +import net.minecraft.client.resources.model.cuboid.FaceBakery;
 +import net.minecraft.client.resources.model.sprite.Material.Baked;
- import net.minecraft.core.Direction;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.model.BakedQuadRetextured;
 +import net.optifine.model.BlockModelCustomizer;
 +import net.optifine.model.PositionUv;
@@ -24,8 +21,6 @@
 +import net.optifine.render.QuadVertexPositions;
 +import net.optifine.render.VertexPosition;
 +import org.joml.Vector3f;
- import org.joml.Vector3fc;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
 -public record BakedQuad(
@@ -48,18 +43,17 @@
 +
      public static final int FLAG_ANIMATED = 2;
  
--    public Vector3fc position(final int vertex) {
++    public BakedQuad(Vector3fc position0, Vector3fc position1, Vector3fc position2, Vector3fc position3, long packedUV0, long packedUV1, long packedUV2, long packedUV3, Direction direction, BakedQuad.MaterialInfo materialInfo) {
++        this(position0, position1, position2, position3, packedUV0, packedUV1, packedUV2, packedUV3, direction, materialInfo, new QuadProperties());
++    }
++
+     public Vector3fc position(int vertex) {
 -        return switch (vertex) {
 -            case 0 -> this.position0;
 -            case 1 -> this.position1;
 -            case 2 -> this.position2;
 -            case 3 -> this.position3;
 -            default -> throw new IndexOutOfBoundsException(vertex);
-+    public BakedQuad(Vector3fc position0, Vector3fc position1, Vector3fc position2, Vector3fc position3, long packedUV0, long packedUV1, long packedUV2, long packedUV3, Direction direction, BakedQuad.MaterialInfo materialInfo) {
-+        this(position0, position1, position2, position3, packedUV0, packedUV1, packedUV2, packedUV3, direction, materialInfo, new QuadProperties());
-+    }
-+
-+    public Vector3fc position(int vertex) {
 +        return switch(vertex) {
 +            case 0 ->
 +                this.position0;
@@ -74,14 +68,13 @@
          };
      }
  
--    public long packedUV(final int vertex) {
+     public long packedUV(int vertex) {
 -        return switch (vertex) {
 -            case 0 -> this.packedUV0;
 -            case 1 -> this.packedUV1;
 -            case 2 -> this.packedUV2;
 -            case 3 -> this.packedUV3;
 -            default -> throw new IndexOutOfBoundsException(vertex);
-+    public long packedUV(int vertex) {
 +        return switch(vertex) {
 +            case 0 ->
 +                this.packedUV0;
@@ -120,7 +113,11 @@
 +        long uv1 = posUvs[1].packedUv();
 +        long uv2 = posUvs[2].packedUv();
 +        long uv3 = posUvs[3].packedUv();
-+        return new BakedQuad(pos0, pos1, pos2, pos3, uv0, uv1, uv2, uv3, this.direction, this.materialInfo);
++        BakedQuad.MaterialInfo material = new BakedQuad.MaterialInfo(spriteIn, this.materialInfo.layer,
++                this.materialInfo.itemRenderType, this.materialInfo.itemGlintRenderType,
++                this.materialInfo.itemGlintSpecialRenderType, this.materialInfo.tintIndex,
++                this.materialInfo.shadeDirectionOverride, this.materialInfo.lightEmission);
++        return new BakedQuad(pos0, pos1, pos2, pos3, uv0, uv1, uv2, uv3, this.direction, material);
 +    }
 +
 +    public BakedQuad makeCopy(long[] uvs, TextureAtlasSprite spriteIn) {
@@ -270,11 +267,11 @@
 +
      @Retention(RetentionPolicy.CLASS)
      @Target(ElementType.TYPE_USE)
-     @OnlyIn(Dist.CLIENT)
-@@ -61,23 +249,9 @@
+-    @org.intellij.lang.annotations.MagicConstant(flags = {FLAG_TRANSLUCENT, FLAG_ANIMATED})
++    @org.intellij.lang.annotations.MagicConstant(flags = { FLAG_TRANSLUCENT, FLAG_ANIMATED })
+     public @interface MaterialFlags {
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    public record MaterialInfo(
 -        TextureAtlasSprite sprite,
 -        ChunkSectionLayer layer,
@@ -286,11 +283,7 @@
 -        int lightEmission
 -    ) {
 -        public static BakedQuad.MaterialInfo of(
--            final Material.Baked material,
--            final Transparency transparency,
--            final int tintIndex,
--            final @Nullable Direction shadeDirectionOverride,
--            final int lightEmission
+-            Material.Baked material, Transparency transparency, int tintIndex, @Nullable Direction shadeDirectionOverride, int lightEmission
 -        ) {
 +    public record MaterialInfo(TextureAtlasSprite sprite, ChunkSectionLayer layer, RenderType itemRenderType, RenderType itemGlintRenderType, RenderType itemGlintSpecialRenderType, int tintIndex, @Nullable Direction shadeDirectionOverride, int lightEmission) {
 +
@@ -298,7 +291,7 @@
              ChunkSectionLayer layer = ChunkSectionLayer.byTransparency(transparency);
              RenderType itemRenderType;
              RenderType itemGlintRenderType;
-@@ -85,28 +259,24 @@
+@@ -80,28 +262,25 @@
              if (material.sprite().atlasLocation().equals(TextureAtlas.LOCATION_BLOCKS)) {
                  itemRenderType = transparency.hasTranslucent() ? Sheets.translucentBlockItemSheet() : Sheets.cutoutBlockItemSheet();
                  itemGlintRenderType = transparency.hasTranslucent() ? Sheets.translucentBlockItemGlintSheet() : Sheets.cutoutBlockItemGlintSheet();
@@ -330,6 +323,5 @@
              return flags | (this.sprite.contents().isAnimated() ? 2 : 0);
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

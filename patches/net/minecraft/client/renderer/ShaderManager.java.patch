@@ -1,43 +1,19 @@
 --- a/net/minecraft/client/renderer/ShaderManager.java
 +++ b/net/minecraft/client/renderer/ShaderManager.java
-@@ -1,8 +1,8 @@
- package net.minecraft.client.renderer;
- 
-+import com.google.common.collect.ImmutableMap.Builder;
- import com.google.common.collect.ImmutableMap;
- import com.google.common.collect.Sets;
--import com.google.common.collect.ImmutableMap.Builder;
- import com.google.gson.JsonElement;
- import com.google.gson.JsonParseException;
- import com.google.gson.JsonSyntaxException;
-@@ -20,10 +20,10 @@
- import java.util.ArrayList;
- import java.util.HashMap;
- import java.util.List;
-+import java.util.Map.Entry;
- import java.util.Map;
- import java.util.Optional;
- import java.util.Set;
--import java.util.Map.Entry;
- import java.util.concurrent.CompletableFuture;
- import java.util.concurrent.Executor;
- import java.util.function.Consumer;
-@@ -39,84 +39,78 @@
- import net.minecraft.util.Util;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
+@@ -44,20 +44,33 @@
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
++import net.optifine.Config;
  
  @OnlyIn(Dist.CLIENT)
  public class ShaderManager implements PreparableReloadListener, AutoCloseable {
 +
      private static final Logger LOGGER = LogUtils.getLogger();
 +
-     public static final int MAX_LOG_LENGTH = 32768;
-+
      public static final String SHADER_PATH = "shaders";
++
+     private static final ShaderType[] SHADER_TYPES = ShaderType.values();
 +
      public static final String SHADER_INCLUDE_PATH = "shaders/include/";
 +
@@ -57,74 +33,70 @@
 +
      private final ProjectionMatrixBuffer postChainProjectionMatrixBuffer = new ProjectionMatrixBuffer("post");
  
--    public ShaderManager(final TextureManager textureManager, final Consumer<Exception> recoveryHandler) {
-+    public ShaderManager(TextureManager textureManager, Consumer<Exception> recoveryHandler) {
-         this.textureManager = textureManager;
-         this.recoveryHandler = recoveryHandler;
-         this.postChainProjection.setupOrtho(0.1F, 1000.0F, 1.0F, 1.0F, false);
+     public ShaderManager(TextureManager textureManager, Consumer<Exception> recoveryHandler) {
+@@ -67,32 +80,16 @@
      }
  
      @Override
 -    public final CompletableFuture<Void> reload(
--        final PreparableReloadListener.SharedState currentReload,
--        final Executor taskExecutor,
--        final PreparableReloadListener.PreparationBarrier preparationBarrier,
--        final Executor reloadExecutor
+-        PreparableReloadListener.SharedState currentReload,
+-        Executor taskExecutor,
+-        PreparableReloadListener.PreparationBarrier preparationBarrier,
+-        Executor reloadExecutor
 -    ) {
 +    public final CompletableFuture<Void> reload(PreparableReloadListener.SharedState currentReload, Executor taskExecutor, PreparableReloadListener.PreparationBarrier preparationBarrier, Executor reloadExecutor) {
          ResourceManager manager = currentReload.resourceManager();
-         GpuDevice device = RenderSystem.getDevice();
+         ShaderManager.PipelineCompilationContext context = preparePipelineCompilationContext();
+         PipelineBuilder pipelineBuilder = RenderSystem.getPipelineBuilder();
 -        return CompletableFuture.<ShaderManager.Configs>supplyAsync(() -> loadConfigs(manager), taskExecutor)
 -            .thenComposeAsync(
 -                configs -> {
 +        return CompletableFuture.<ShaderManager.Configs>supplyAsync(() -> loadConfigs(manager), taskExecutor).thenComposeAsync(configs -> {
-                     List<RenderPipeline> requiredPipelines = RenderPipelines.requiredPipelines();
-                     List<RenderPipeline> optionalPipelines = RenderPipelines.optionalPipelines();
--                    return compilePipelines(device, configs, requiredPipelines, taskExecutor, reloadExecutor)
--                        .thenCombine(
--                            compilePipelines(device, configs, optionalPipelines, taskExecutor, reloadExecutor),
--                            (compiledRequiredPipelines, compiledOptionalPipelines) -> new ShaderManager.PendingResults(
--                                configs,
--                                requiredPipelines,
--                                optionalPipelines,
--                                (List<CompiledRenderPipeline>)compiledRequiredPipelines,
--                                (List<CompiledRenderPipeline>)compiledOptionalPipelines
+                     Stream<PipelineCache.Key> staticPipelines = RenderPipelines.staticPipelinesToPrecompile();
+                     Stream<PipelineCache.Key> dynamicPipelines = RenderPipelines.dynamicPipelinesToPrecompile(context);
+                     List<PipelineCache.Key> requiredPipelines = Streams.<PipelineCache.Key>concat(staticPipelines, dynamicPipelines).toList();
+-                    return compilePipelines(pipelineBuilder, configs, requiredPipelines, taskExecutor, reloadExecutor)
+-                        .thenApply(
+-                            compiledRequiredPipelines -> new ShaderManager.PendingResults(
+-                                configs, requiredPipelines, (List<CompiledRenderPipeline>)compiledRequiredPipelines
 -                            )
 -                        );
 -                },
 -                reloadExecutor
 -            )
 -            .thenCompose(preparationBarrier::wait)
--            .thenAcceptAsync(compilations -> this.apply(device, compilations), reloadExecutor);
-+            return compilePipelines(device, configs, requiredPipelines, taskExecutor, reloadExecutor).thenCombine(compilePipelines(device, configs, optionalPipelines, taskExecutor, reloadExecutor), (compiledRequiredPipelines, compiledOptionalPipelines) -> new ShaderManager.PendingResults(configs, requiredPipelines, optionalPipelines, (List<CompiledRenderPipeline>) compiledRequiredPipelines, (List<CompiledRenderPipeline>) compiledOptionalPipelines));
-+        }, reloadExecutor).thenCompose(preparationBarrier::wait).thenAcceptAsync(compilations -> this.apply(device, compilations), reloadExecutor);
+-            .thenAcceptAsync(compilations -> this.apply(pipelineBuilder, compilations), reloadExecutor);
++            return compilePipelines(pipelineBuilder, configs, requiredPipelines, taskExecutor, reloadExecutor).thenApply(compiledRequiredPipelines -> new ShaderManager.PendingResults(configs, requiredPipelines, (List<CompiledRenderPipeline>) compiledRequiredPipelines));
++        }, reloadExecutor).thenCompose(preparationBarrier::wait).thenAcceptAsync(compilations -> this.apply(pipelineBuilder, compilations), reloadExecutor);
+     }
+ 
+     private static ShaderManager.PipelineCompilationContext preparePipelineCompilationContext() {
+@@ -101,24 +98,32 @@
+         return new ShaderManager.PipelineCompilationContext(optionsRenderState, RenderSystem.isMultidrawIndirectAvailable());
      }
  
 -    private static CompletableFuture<List<@Nullable CompiledRenderPipeline>> compilePipelines(
--        final GpuDevice device,
--        final ShaderSource shaderSource,
--        final List<RenderPipeline> pipelines,
--        final Executor taskExecutor,
--        final Executor reloadExecutor
+-        PipelineBuilder pipelineBuilder, ShaderSource shaderSource, List<PipelineCache.Key> pipelines, Executor taskExecutor, Executor reloadExecutor
 -    ) {
 -        return Util.sequence(
 -            pipelines.stream()
 -                .map(
--                    pipeline -> device.compilePipeline(pipeline, shaderSource, taskExecutor)
+-                    pipelineKey -> pipelineBuilder.compilePipeline(pipelineKey.pipeline(), pipelineKey.subpass(), shaderSource, taskExecutor)
 -                        .thenApplyAsync(CompiledRenderPipeline.Pending::finishCompile, reloadExecutor)
 -                )
 -                .toList()
 -        );
-+    private static CompletableFuture<List<@Nullable CompiledRenderPipeline>> compilePipelines(GpuDevice device, ShaderSource shaderSource, List<RenderPipeline> pipelines, Executor taskExecutor, Executor reloadExecutor) {
-+        return Util.sequence(pipelines.stream().map(pipeline -> device.compilePipeline(pipeline, shaderSource, taskExecutor).thenApplyAsync(CompiledRenderPipeline.Pending::finishCompile, reloadExecutor)).toList());
++    private static CompletableFuture<List<@Nullable CompiledRenderPipeline>> compilePipelines(PipelineBuilder pipelineBuilder, ShaderSource shaderSource, List<PipelineCache.Key> pipelines, Executor taskExecutor, Executor reloadExecutor) {
++        return Util.sequence(pipelines.stream().map(pipelineKey -> pipelineBuilder.compilePipeline(pipelineKey.pipeline(), pipelineKey.subpass(), shaderSource, taskExecutor).thenApplyAsync(CompiledRenderPipeline.Pending::finishCompile, reloadExecutor)).toList());
      }
  
--    private static ShaderManager.Configs loadConfigs(final ResourceManager manager) {
-+    private static ShaderManager.Configs loadConfigs(ResourceManager manager) {
+     private static ShaderManager.Configs loadConfigs(ResourceManager manager) {
          Builder<ShaderManager.ShaderSourceKey, String> shaderSources = ImmutableMap.builder();
          Builder<Identifier, ShaderSource.CachedIncludeSource> includeSources = ImmutableMap.builder();
          Map<Identifier, Resource> files = manager.listResources("shaders", var0 -> true);
 -
++        Identifier expandedTerrain = Identifier.withDefaultNamespace("shaders/core/terrain_expanded.vsh");
++        manager.getResource(expandedTerrain).ifPresent(resource -> files.put(expandedTerrain, resource));
 +        String[] postShadersOF = new String[] { "fxaa_of_2x", "fxaa_of_4x" };
 +        String[] postTypes = new String[] { ".vsh", ".fsh" };
 +        for (int i = 0; i < postShadersOF.length; i++) {
@@ -143,8 +115,8 @@
 +        }
          for (Entry<Identifier, Resource> entry : files.entrySet()) {
              Identifier location = entry.getKey();
-             ShaderType shaderType = ShaderType.byLocation(location);
-@@ -126,19 +120,26 @@
+             ShaderType shaderType = shaderTypeByLocation(location);
+@@ -128,13 +133,22 @@
                  loadInclude(location, entry.getValue(), includeSources);
              }
          }
@@ -171,111 +143,55 @@
          return new ShaderManager.Configs(shaderSources.build(), includeSources.build(), postChains.build());
      }
  
--    private static void loadShader(
--        final Identifier location, final Resource resource, final ShaderType type, final Builder<ShaderManager.ShaderSourceKey, String> output
--    ) {
-+    private static void loadShader(Identifier location, Resource resource, ShaderType type, Builder<ShaderManager.ShaderSourceKey, String> output) {
-         try {
-             String contents = resource.readAllAsString();
-             Identifier id = type.idConverter().fileToId(location);
-@@ -148,7 +149,7 @@
-         }
-     }
+@@ -160,7 +174,6 @@
  
--    private static void loadInclude(final Identifier location, final Resource resource, final Builder<Identifier, ShaderSource.CachedIncludeSource> output) {
-+    private static void loadInclude(Identifier location, Resource resource, Builder<Identifier, ShaderSource.CachedIncludeSource> output) {
-         try {
-             String contents = resource.readAllAsString();
-             Identifier id = includeShaderLocationToId(location);
-@@ -158,9 +159,8 @@
-         }
-     }
- 
--    private static void loadPostChain(final Identifier location, final Resource resource, final Builder<Identifier, PostChainConfig> output) {
-+    private static void loadPostChain(Identifier location, Resource resource, Builder<Identifier, PostChainConfig> output) {
+     private static void loadPostChain(Identifier location, Resource resource, Builder<Identifier, PostChainConfig> output) {
          Identifier id = POST_CHAIN_ID_CONVERTER.fileToId(location);
 -
          try (Reader reader = resource.openAsReader()) {
              JsonElement json = StrictJsonParser.parse(reader);
              output.put(id, PostChainConfig.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow(JsonSyntaxException::new));
-@@ -169,7 +169,7 @@
-         }
-     }
- 
--    public static Map<Identifier, ShaderSource.CachedIncludeSource> listAllIncludes(final ResourceManager resourceManager) {
-+    public static Map<Identifier, ShaderSource.CachedIncludeSource> listAllIncludes(ResourceManager resourceManager) {
-         Map<Identifier, ShaderSource.CachedIncludeSource> includes = new HashMap<>();
-         SHADER_INCLUDE_CONVERTER.listMatchingResources(resourceManager).forEach((location, resource) -> {
-             try {
-@@ -183,16 +183,15 @@
-         return includes;
-     }
- 
--    private static Identifier includeShaderLocationToId(final Identifier location) {
-+    private static Identifier includeShaderLocationToId(Identifier location) {
+@@ -187,13 +200,13 @@
          return SHADER_INCLUDE_CONVERTER.fileToId(location).withSuffix(".glsl");
      }
  
--    private void apply(final GpuDevice device, final ShaderManager.PendingResults compilations) {
-+    private void apply(GpuDevice device, ShaderManager.PendingResults compilations) {
-         ShaderManager.PostChainCache newPostChains = new ShaderManager.PostChainCache(compilations.configs);
+-    private static @Nullable ShaderType shaderTypeByLocation(Identifier location) {
++    @Nullable
++    private static ShaderType shaderTypeByLocation(Identifier location) {
+         for (ShaderType type : SHADER_TYPES) {
+             if (location.getPath().endsWith(type.getExtension())) {
+                 return type;
+             }
+         }
+-
+         return null;
+     }
+ 
+@@ -202,7 +215,6 @@
          List<Identifier> failedLoads = new ArrayList<>();
-         PipelineCache pipelineCache = new PipelineCache(device, compilations.configs);
+         PipelineCache pipelineCache = new PipelineCache(pipelineBuilder, compilations.configs);
          pipelineCache.clear();
 -
          for (int i = 0; i < compilations.requiredPipelines.size(); i++) {
-             RenderPipeline pipeline = compilations.requiredPipelines.get(i);
+             PipelineCache.Key pipeline = compilations.requiredPipelines.get(i);
              CompiledRenderPipeline compiled = compilations.compiledRequiredPipelines.get(i);
-@@ -202,18 +201,14 @@
-                 failedLoads.add(pipeline.getLocation());
+@@ -212,14 +224,10 @@
+                 failedLoads.add(pipeline.pipeline().getLocation());
              }
          }
 -
          if (!failedLoads.isEmpty()) {
-             for (CompiledRenderPipeline builtPipeline : compilations.compiledOptionalPipelines) {
-                 if (builtPipeline != null) {
-                     builtPipeline.close();
-                 }
-             }
--
              pipelineCache.close();
 -            throw new RuntimeException(
 -                "Failed to load required shader programs:\n" + failedLoads.stream().map(entry -> " - " + entry).collect(Collectors.joining("\n"))
 -            );
 +            throw new RuntimeException("Failed to load required shader programs:\n" + failedLoads.stream().map(entry -> " - " + entry).collect(Collectors.joining("\n")));
-         } else {
-             for (int i = 0; i < compilations.optionalPipelines.size(); i++) {
-                 RenderPipeline pipeline = compilations.optionalPipelines.get(i);
-@@ -224,11 +219,9 @@
-                     failedLoads.add(pipeline.getLocation());
-                 }
-             }
--
-             if (!failedLoads.isEmpty()) {
-                 LOGGER.warn("Failed to load optional shader programs:\n{}", failedLoads.stream().map(entry -> " - " + entry).collect(Collectors.joining("\n")));
-             }
--
-             this.postChains.close();
-             this.postChains = newPostChains;
-             PipelineCache oldPipelineCache = RenderSystem.setCurrentPipelineCache(pipelineCache);
-@@ -243,14 +236,14 @@
-         return "Shader Loader";
-     }
- 
--    private void tryTriggerRecovery(final Exception exception) {
-+    private void tryTriggerRecovery(Exception exception) {
-         if (!this.postChains.triggeredRecovery) {
-             this.recoveryHandler.accept(exception);
-             this.postChains.triggeredRecovery = true;
          }
-     }
- 
--    public boolean isPostEffectValid(final Identifier id, final Set<Identifier> allowedTargets) {
-+    public boolean isPostEffectValid(Identifier id, Set<Identifier> allowedTargets) {
-         PostChainConfig postChainConfig = this.postChains.configs.postChains.get(id);
-         if (postChainConfig == null) {
-             LOGGER.warn("Requested post effect does not exist: {}", id);
-@@ -258,11 +251,7 @@
+-
+         this.postChains.close();
+         this.postChains = newPostChains;
+         PipelineCache oldPipelineCache = RenderSystem.setCurrentPipelineCache(pipelineCache);
+@@ -248,11 +256,7 @@
          } else {
              Set<Identifier> invalidExternalTargets = Sets.difference(PostChain.getReferencedExternalTargets(postChainConfig), allowedTargets);
              if (!invalidExternalTargets.isEmpty()) {
@@ -288,28 +204,26 @@
                  return false;
              } else {
                  return true;
-@@ -270,7 +259,8 @@
+@@ -260,7 +264,8 @@
          }
      }
  
--    public @Nullable PostChain getPostChain(final Identifier id, final Set<Identifier> allowedTargets) {
+-    public @Nullable PostChain getPostChain(Identifier id, Set<Identifier> allowedTargets) {
 +    @Nullable
 +    public PostChain getPostChain(Identifier id, Set<Identifier> allowedTargets) {
          try {
              return this.postChains.getOrLoadPostChain(id, allowedTargets);
          } catch (ShaderManager.CompilationException e) {
-@@ -293,26 +283,24 @@
+@@ -282,16 +287,14 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      public static class CompilationException extends Exception {
--        public CompilationException(final String message) {
 +
-+        public CompilationException(String message) {
+         public CompilationException(String message) {
              super(message);
          }
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    public record Configs(
 -        Map<ShaderManager.ShaderSourceKey, String> shaderSources,
 -        Map<Identifier, ShaderSource.CachedIncludeSource> includeSources,
@@ -320,32 +234,19 @@
          public static final ShaderManager.Configs EMPTY = new ShaderManager.Configs(Map.of(), Map.of(), Map.of());
  
          @Override
--        public String getShader(final Identifier id, final ShaderType type) {
-+        public String getShader(Identifier id, ShaderType type) {
-             return this.shaderSources.get(new ShaderManager.ShaderSourceKey(id, type));
+@@ -310,51 +313,45 @@
          }
- 
-         @Override
--        public ShaderSource.CachedIncludeSource getInclude(final Identifier id) {
-+        public ShaderSource.CachedIncludeSource getInclude(Identifier id) {
-             return this.includeSources.get(id);
-         }
- 
-@@ -323,53 +311,43 @@
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    private record PendingResults(
--        ShaderManager.Configs configs,
--        List<RenderPipeline> requiredPipelines,
--        List<RenderPipeline> optionalPipelines,
--        List<@Nullable CompiledRenderPipeline> compiledRequiredPipelines,
--        List<@Nullable CompiledRenderPipeline> compiledOptionalPipelines
+-        ShaderManager.Configs configs, List<PipelineCache.Key> requiredPipelines, List<@Nullable CompiledRenderPipeline> compiledRequiredPipelines
 -    ) {
-+    private record PendingResults(ShaderManager.Configs configs, List<RenderPipeline> requiredPipelines, List<RenderPipeline> optionalPipelines, List<@Nullable CompiledRenderPipeline> compiledRequiredPipelines, List<@Nullable CompiledRenderPipeline> compiledOptionalPipelines) {
++    private record PendingResults(ShaderManager.Configs configs, List<PipelineCache.Key> requiredPipelines, List<@Nullable CompiledRenderPipeline> compiledRequiredPipelines) {
      }
  
-     @OnlyIn(Dist.CLIENT)
+     public record PipelineCompilationContext(OptionsRenderState options, boolean multidraw) {
+     }
+ 
      private class PostChainCache implements AutoCloseable {
 +
          private final ShaderManager.Configs configs;
@@ -354,12 +255,11 @@
 +
          private boolean triggeredRecovery;
  
--        private PostChainCache(final ShaderManager.Configs configs) {
-+        private PostChainCache(ShaderManager.Configs configs) {
+         private PostChainCache(ShaderManager.Configs configs) {
              this.configs = configs;
          }
  
--        public @Nullable PostChain getOrLoadPostChain(final Identifier id, final Set<Identifier> allowedTargets) throws ShaderManager.CompilationException {
+-        public @Nullable PostChain getOrLoadPostChain(Identifier id, Set<Identifier> allowedTargets) throws ShaderManager.CompilationException {
 +        @Nullable
 +        public PostChain getOrLoadPostChain(Identifier id, Set<Identifier> allowedTargets) throws ShaderManager.CompilationException {
              Optional<PostChain> cached = this.postChains.get(id);
@@ -372,7 +272,7 @@
              return postChain;
          }
  
--        private @Nullable PostChain loadPostChain(final Identifier id, final Set<Identifier> allowedTargets) throws ShaderManager.CompilationException {
+-        private @Nullable PostChain loadPostChain(Identifier id, Set<Identifier> allowedTargets) throws ShaderManager.CompilationException {
 +        @Nullable
 +        private PostChain loadPostChain(Identifier id, Set<Identifier> allowedTargets) throws ShaderManager.CompilationException {
              PostChainConfig config = this.configs.postChains.get(id);
@@ -395,9 +295,9 @@
              }
          }
  
-@@ -386,9 +364,10 @@
+@@ -370,9 +367,11 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      private record ShaderSourceKey(Identifier id, ShaderType type) {
 +
          @Override
@@ -405,6 +305,5 @@
              return this.id + " (" + this.type + ")";
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

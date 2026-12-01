@@ -1,7 +1,7 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlRenderPass.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlRenderPass.java
-@@ -20,26 +20,49 @@
- import org.lwjgl.PointerBuffer;
+@@ -23,26 +23,50 @@
+ import org.lwjgl.opengl.GL33C;
  
  @OnlyIn(Dist.CLIENT)
 -class GlRenderPass implements RenderPassBackend {
@@ -13,13 +13,13 @@
 +
      private final ScissorState defaultScissorState;
 -    protected @Nullable GlRenderPipeline pipeline;
--    protected final @Nullable GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[16];
+-    protected final @Nullable GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[CompiledRenderPipeline.CreateInfo.MAX_VERTEX_BUFFERS];
 +
 +    @Nullable
 +    protected GlRenderPipeline pipeline;
 +
 +    @Nullable
-+    protected final GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[16];
++    protected final GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[CompiledRenderPipeline.CreateInfo.MAX_VERTEX_BUFFERS];
 +
      protected boolean vertexBufferDirty = true;
 -    protected @Nullable GpuBuffer indexBuffer;
@@ -35,7 +35,7 @@
 +
      protected boolean scissorStateDirty = true;
 +
-     protected final ReferenceList<Object> uniforms = new ReferenceArrayList<>();
+     protected final ReferenceList<@Nullable Object> uniforms = new ReferenceArrayList<>();
 +
      protected final BooleanList dirtyUniforms = new BooleanArrayList();
 +
@@ -47,37 +47,19 @@
 +
      protected boolean pushConstantsDirty = false;
 +
-     protected final int colorAttachmentCount;
+     private final RenderPassLayout renderPassLayout;
++
+     private int currentSubpass = 0;
  
--    public GlRenderPass(final GlCommandEncoder encoder, final GlDevice device, final int colorAttachmentCount, final ScissorState defaultScissorState) {
 +    public boolean bindFramebuffer = true;
 +
-+    public GlRenderPass(GlCommandEncoder encoder, GlDevice device, int colorAttachmentCount, ScissorState defaultScissorState) {
+     public GlRenderPass(GlCommandEncoder encoder, GlDevice device, ScissorState defaultScissorState, RenderPassLayout renderPassLayout) {
          this.encoder = encoder;
          this.device = device;
-         this.colorAttachmentCount = colorAttachmentCount;
-@@ -48,7 +71,7 @@
-     }
- 
-     @Override
--    public void pushDebugGroup(final Supplier<String> label) {
-+    public void pushDebugGroup(Supplier<String> label) {
-         this.device.debugLabels().pushDebugGroup(label);
-     }
- 
-@@ -58,7 +81,7 @@
-     }
- 
-     @Override
--    public void setPipeline(final BackendRenderPipeline pipeline) {
-+    public void setPipeline(BackendRenderPipeline pipeline) {
-         if (!(pipeline instanceof GlRenderPipeline glRenderPipeline)) {
-             throw new IllegalArgumentException("Pipeline must be instance of GlRenderPipeline");
-         } else {
-@@ -67,14 +90,11 @@
-                 this.uniforms.size(glRenderPipeline.program().uniformCount());
+@@ -79,14 +103,11 @@
+                 this.uniforms.size(glRenderPipeline.program().maxUniformBinding() + 1);
                  this.dirtyUniforms.clear();
-                 this.dirtyUniforms.size(glRenderPipeline.program().uniformCount());
+                 this.dirtyUniforms.size(glRenderPipeline.program().maxUniformBinding() + 1);
 -
                  for (int i = 0; i < this.dirtyUniforms.size(); i++) {
                      this.dirtyUniforms.set(i, true);
@@ -89,38 +71,7 @@
              this.pipeline = glRenderPipeline;
              this.vertexBufferDirty = true;
              this.indexBufferDirty = this.indexBuffer != null;
-@@ -82,20 +102,20 @@
-     }
- 
-     @Override
--    public void setUniform(final int index, final @Nullable Object value) {
-+    public void setUniform(int index, @Nullable Object value) {
-         this.uniforms.set(index, value);
-         this.dirtyUniforms.set(index, true);
-         this.anyUniformDirty = true;
-     }
- 
-     @Override
--    public void pushConstants(final ByteBuffer value) {
-+    public void pushConstants(ByteBuffer value) {
-         this.pushConstants = this.encoder.transientMemory().uploadGpu(value, this.device.getDeviceInfo().limits().minUniformOffsetAlignment(), 128);
-         this.pushConstantsDirty = true;
-     }
- 
-     @Override
--    public void enableScissor(final int x, final int y, final int width, final int height) {
-+    public void enableScissor(int x, int y, int width, int height) {
-         this.scissorState.enable(x, y, width, height);
-         this.scissorStateDirty = true;
-     }
-@@ -127,64 +147,126 @@
-     }
- 
-     @Override
--    public void setVertexBuffer(final int slot, final @Nullable GpuBufferSlice vertexBuffer) {
-+    public void setVertexBuffer(int slot, @Nullable GpuBufferSlice vertexBuffer) {
-         GpuBuffer inputBuffer = vertexBuffer != null ? vertexBuffer.buffer() : null;
-         GpuBuffer existingBuffer = this.vertexBuffers[slot] != null ? this.vertexBuffers[slot].buffer() : null;
+@@ -150,6 +171,7 @@
          long inputOffset = vertexBuffer != null ? vertexBuffer.offset() : 0L;
          long exitingOffset = this.vertexBuffers[slot] != null ? this.vertexBuffers[slot].offset() : 0L;
          this.vertexBufferDirty |= inputBuffer != existingBuffer || inputOffset != exitingOffset;
@@ -128,131 +79,126 @@
          this.vertexBuffers[slot] = vertexBuffer;
      }
  
-     @Override
--    public void setIndexBuffer(final @Nullable GpuBuffer indexBuffer, final IndexType indexType) {
-+    public void setIndexBuffer(@Nullable GpuBuffer indexBuffer, IndexType indexType) {
-         this.indexBuffer = indexBuffer;
-         this.indexType = indexType;
-         this.indexBufferDirty = true;
-     }
+@@ -177,7 +199,7 @@
  
      @Override
--    public void drawIndexed(final int indexCount, final int instanceCount, final int firstIndex, final int vertexOffset, final int firstInstance) {
-+    public void drawIndexed(int indexCount, int instanceCount, int firstIndex, int vertexOffset, int firstInstance) {
-         this.encoder.executeDraw(this, vertexOffset, firstIndex, indexCount, this.indexType, instanceCount, firstInstance);
-     }
- 
-     @Override
--    public void multiDrawIndexed(final IntBuffer drawParameters, final int instanceCount, final int firstInstance, final int drawCount) {
-+    public void multiDrawIndexed(IntBuffer drawParameters, int instanceCount, int firstInstance, int drawCount) {
-         throw new UnsupportedOperationException("OpenGL does not support the multiDrawDirectInterleaved device feature");
-     }
- 
-     @Override
--    public void multiDrawIndexed(final PointerBuffer firstIndexOffsets, final IntBuffer indexCounts, final IntBuffer vertexOffsets, final int drawCount) {
-+    public void multiDrawIndexed(PointerBuffer firstIndexOffsets, IntBuffer indexCounts, IntBuffer vertexOffsets, int drawCount) {
-         this.encoder.executeDraws(this, this.indexType, firstIndexOffsets, indexCounts, vertexOffsets, drawCount);
-     }
- 
-     @Override
--    public void drawIndexedIndirect(final GpuBufferSlice commands, final int drawCount) {
+     public void drawIndexedIndirect(GpuBufferSlice commands, int drawCount) {
 -        this.encoder.executeDrawIndirect(this, this.indexType, (GlBuffer)commands.buffer(), commands.offset(), drawCount);
-+    public void drawIndexedIndirect(GpuBufferSlice commands, int drawCount) {
 +        this.encoder.executeDrawIndirect(this, this.indexType, (GlBuffer) commands.buffer(), commands.offset(), drawCount);
      }
  
      @Override
--    public void draw(final int vertexCount, final int instanceCount, final int firstVertex, final int firstInstance) {
-+    public void draw(int vertexCount, int instanceCount, int firstVertex, int firstInstance) {
-         this.encoder.executeDraw(this, firstVertex, 0, vertexCount, null, instanceCount, firstInstance);
-     }
+@@ -197,11 +219,111 @@
  
      @Override
--    public void multiDraw(final IntBuffer drawParameters, final int instanceCount, final int firstInstance, final int drawCount) {
-+    public void multiDraw(IntBuffer drawParameters, int instanceCount, int firstInstance, int drawCount) {
-         throw new UnsupportedOperationException("OpenGL does not support the multiDrawDirectInterleaved device feature");
-     }
- 
-     @Override
--    public void multiDraw(final IntBuffer firstVertices, final IntBuffer vertexCounts, final int drawCount) {
-+    public void multiDraw(IntBuffer firstVertices, IntBuffer vertexCounts, int drawCount) {
-         this.encoder.executeDraws(this, null, null, vertexCounts, firstVertices, drawCount);
-     }
- 
-     @Override
--    public void drawIndirect(final GpuBufferSlice commands, final int drawCount) {
+     public void drawIndirect(GpuBufferSlice commands, int drawCount) {
 -        this.encoder.executeDrawIndirect(this, null, (GlBuffer)commands.buffer(), commands.offset(), drawCount);
-+    public void drawIndirect(GpuBufferSlice commands, int drawCount) {
 +        this.encoder.executeDrawIndirect(this, null, (GlBuffer) commands.buffer(), commands.offset(), drawCount);
      }
  
      @Override
--    public void writeTimestamp(final GpuQueryPool pool, final int index) {
+     public void writeTimestamp(GpuQueryPool pool, int index) {
 -        ((GlQueryPool)pool).writeTimestamp(index);
-+    public void writeTimestamp(GpuQueryPool pool, int index) {
 +        ((GlQueryPool) pool).writeTimestamp(index);
      }
--}
-\ No newline at end of file
 +
-+    com.mojang.renderpearl.api.pipeline.RenderPipeline shaderPipeline;
-+    private final java.util.Map<String,Object> shaderUniforms = new java.util.HashMap<>();
++    com.mojang.blaze3d.pipeline.RenderPipeline shaderPipeline;
++
++    private final java.util.Map<String, Object> shaderUniforms = new java.util.HashMap<>();
++
 +    private final java.util.Map<Integer, com.mojang.renderpearl.util.TextureViewAndSampler> shaderTextures = new java.util.HashMap<>();
++
 +    private VertexArrayCache.VertexArray shaderVertexArray;
++
 +    private boolean shaderVertexBufferDirty = true;
++
 +    private boolean shaderTerrainPipeline;
-+    public void setShaderPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,java.util.Map<String,Integer> indices){
++
++    private int baseSamplerBinding = -1;
++
++    int baseTextureUnit() {
++        if (net.optifine.Config.isShaders()) return 0;
++        if (this.pipeline != null && this.baseSamplerBinding >= 0
++                && this.pipeline.program().getUniform(this.baseSamplerBinding) instanceof Uniform.Sampler sampler) {
++            return sampler.samplerIndex();
+ }
++        throw new IllegalStateException("Multi-texture terrain pipeline has no base sampler");
++    }
++
++    public void setShaderPipeline(com.mojang.blaze3d.pipeline.RenderPipeline pipeline, java.util.Map<String, Integer> indices) {
++        this.baseSamplerBinding = indices.getOrDefault("Sampler0", -1);
 +        if (this.shaderPipeline != pipeline) {
 +            this.shaderVertexBufferDirty = true;
 +            this.shaderTerrainPipeline = com.mojang.renderpearl.api.pipeline.BindGroupLayout.flattenUniforms(pipeline.getBindGroupLayouts()).stream().anyMatch(uniform -> uniform.name().equals("TerrainUniform"));
 +        }
-+        this.shaderPipeline=pipeline;
++        this.shaderPipeline = pipeline;
 +    }
-+    public void setShaderUniform(String name,Object value){
-+        if(value==null)this.shaderUniforms.remove(name);else this.shaderUniforms.put(name,value);
++
++    public void setShaderUniform(String name, Object value) {
++        if (value == null)
++            this.shaderUniforms.remove(name);
++        else
++            this.shaderUniforms.put(name, value);
 +        int unit = net.optifine.render.ShaderGpuData.samplerUnit(name);
 +        if (unit >= 0) {
-+            if (value instanceof com.mojang.renderpearl.util.TextureViewAndSampler pair) this.shaderTextures.put(unit, pair);
-+            else this.shaderTextures.remove(unit);
++            if (value instanceof com.mojang.renderpearl.util.TextureViewAndSampler pair)
++                this.shaderTextures.put(unit, pair);
++            else
++                this.shaderTextures.remove(unit);
 +        }
 +    }
-+    public void drawMultiTexture(com.mojang.renderpearl.api.commands.RenderPass.Draw<?> draw){this.encoder.drawMultiTexture(this,draw);}
-+    void applyShaderState(){
++
++    public void drawMultiTexture(com.mojang.renderpearl.api.commands.RenderPass.Draw<?> draw) {
++        this.encoder.drawMultiTexture(this, draw);
++    }
++
++    void applyShaderState() {
 +        this.applyShaderState(true);
 +    }
-+    void applyShaderState(boolean bindVertexBuffers){
-+        if(!net.optifine.Config.isShaders()||net.optifine.shaders.Shaders.activeProgramID<=0||this.shaderPipeline==null)return;
++
++    void applyShaderState(boolean bindVertexBuffers) {
++        if (!net.optifine.Config.isShaders() || net.optifine.shaders.Shaders.activeProgramID <= 0 || this.shaderPipeline == null)
++            return;
 +        net.optifine.shaders.backend.ShaderRenderState.applyPipelineColorState(this.shaderPipeline);
 +        if (bindVertexBuffers) {
 +            if (this.shaderVertexBufferDirty || this.shaderVertexArray == null) {
-+                this.shaderVertexArray = this.device.vertexArrayCache().bindVertexArray(this.shaderPipeline.getVertexFormatBindings().toArray(com.mojang.renderpearl.api.vertex.VertexFormat[]::new),this.vertexBuffers,null);
++                this.shaderVertexArray = this.device.vertexArrayCache().bindVertexArray(this.shaderPipeline.getVertexFormatBindings().toArray(com.mojang.blaze3d.vertex.VertexFormat[]::new), this.vertexBuffers, null);
 +                this.shaderVertexBufferDirty = false;
-+            } else this.shaderVertexArray.bind();
-+            if (this.indexBuffer != null) GlStateManager._glBindBuffer(34963, ((GlBuffer)this.indexBuffer).handle());
++            } else
++                this.shaderVertexArray.bind();
++            if (this.indexBuffer != null)
++                OptiFineGlStateManager._glBindBuffer(34963, ((GlBuffer) this.indexBuffer).handle());
 +        }
-+        GlStateManager._glUseProgram(net.optifine.shaders.Shaders.activeProgramID);
-+        boolean flush=net.optifine.render.RenderUtils.setFlushRenderBuffers(false);
-+        try{
-+            net.optifine.render.ShaderGpuData.apply(this.shaderPipeline,this.shaderUniforms,this.shaderTerrainPipeline);
-+            net.optifine.shaders.Shaders.uniform_atlasSize.setValue(net.optifine.shaders.Shaders.atlasSizeX,net.optifine.shaders.Shaders.atlasSizeY);
-+            for(var entry:this.shaderTextures.entrySet()){
-+                    var pair = entry.getValue();
-+                    int unit=entry.getKey();
-+                    if(unit==1&&net.optifine.shaders.Shaders.isOverlayDisabled())continue;
-+                    GlStateManager._activeTexture(33984+unit);
-+                    GlTexture texture=(GlTexture)pair.view().texture();
-+                    if(unit==0)net.optifine.shaders.ShadersTex.bindTexture(texture);else GlStateManager._bindTexture(texture.id);
-+                    texture.applySampler((GlSampler)pair.sampler());
-+                    GlStateManager.bindSampler(unit,0);
++        OptiFineGlStateManager._glUseProgram(net.optifine.shaders.Shaders.activeProgramID);
++        boolean flush = net.optifine.render.RenderUtils.setFlushRenderBuffers(false);
++        try {
++            net.optifine.render.ShaderGpuData.apply(this.shaderPipeline, this.shaderUniforms, this.shaderTerrainPipeline);
++            net.optifine.shaders.Shaders.uniform_atlasSize.setValue(net.optifine.shaders.Shaders.atlasSizeX, net.optifine.shaders.Shaders.atlasSizeY);
++            for (var entry : this.shaderTextures.entrySet()) {
++                var pair = entry.getValue();
++                int unit = entry.getKey();
++                if (unit == 1 && net.optifine.shaders.Shaders.isOverlayDisabled())
++                    continue;
++                OptiFineGlStateManager._activeTexture(33984 + unit);
++                GlTexture texture = (GlTexture) pair.view().texture();
++                if (unit == 0)
++                    net.optifine.shaders.ShadersTex.bindTexture(texture);
++                else
++                    OptiFineGlStateManager._bindTexture(texture.id);
++                texture.applySampler((GlSampler) pair.sampler());
++                OptiFineGlStateManager.bindSampler(unit, 0);
 +            }
-+        }finally{net.optifine.render.RenderUtils.setFlushRenderBuffers(flush);}
++        } finally {
++            net.optifine.render.RenderUtils.setFlushRenderBuffers(flush);
++        }
 +    }
 +
-+
-+    public void drawRegion(net.optifine.render.RegionRenderData region){this.encoder.drawRegion(this,region);}
++    public void drawRegion(net.optifine.render.RegionRenderData region) {
++        this.encoder.drawRegion(this, region);
++    }
 +
 +    public void bindRegionVertexBuffer(int buffer) {
 +        this.pipeline.vertexArray().bindRawVertexBuffer(0, buffer, 0L);
 +    }
-+
 +}
++

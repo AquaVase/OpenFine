@@ -6,7 +6,7 @@ import java.io.InputStream;
 import java.util.Properties;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.ReloadableTexture;
 import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -53,7 +53,7 @@ public class EmissiveTextures {
             return locationIn;
         }
 
-        AbstractTexture texture = textureManager.getTexture(locationIn);
+        TextureHandle texture = textureManager.getTexture(locationIn);
         if (texture instanceof TextureAtlas) {
             return locationIn;
         }

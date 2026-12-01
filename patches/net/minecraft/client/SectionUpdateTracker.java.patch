@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/SectionUpdateTracker.java
 +++ b/net/minecraft/client/SectionUpdateTracker.java
-@@ -1,36 +1,32 @@
+@@ -1,7 +1,6 @@
  package net.minecraft.client;
  
  import net.minecraft.client.multiplayer.ClientLevel;
@@ -8,51 +8,32 @@
  import net.minecraft.core.SectionPos;
  import net.minecraft.world.level.LevelHeightAccessor;
  import net.minecraft.world.level.chunk.ChunkAccess;
- import net.minecraft.world.level.chunk.status.ChunkStatus;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
+@@ -9,18 +8,15 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
++import net.optifine.Config;
  
  @OnlyIn(Dist.CLIENT)
  public class SectionUpdateTracker {
 +
      private final RotatingSectionStorage<SectionUpdateTracker.SectionDirtyState> storage;
  
--    public SectionUpdateTracker(final LevelHeightAccessor levelHeightAccessor, final int renderDistance) {
+     public SectionUpdateTracker(LevelHeightAccessor levelHeightAccessor, int renderDistance) {
 -        this.storage = new RotatingSectionStorage<>(
 -            renderDistance,
 -            levelHeightAccessor.getMinSectionY(),
 -            levelHeightAccessor.getMaxSectionY(),
 -            (index, sectionNode) -> new SectionUpdateTracker.SectionDirtyState(true, false, sectionNode)
 -        );
-+    public SectionUpdateTracker(LevelHeightAccessor levelHeightAccessor, int renderDistance) {
 +        this.storage = new RotatingSectionStorage<>(renderDistance, levelHeightAccessor.getMinSectionY(), levelHeightAccessor.getMaxSectionY(), (index, sectionNode) -> new SectionUpdateTracker.SectionDirtyState(true, false, sectionNode));
      }
  
--    public void setDirty(final int sectionX, final int sectionY, final int sectionZ, final boolean playerChanged) {
-+    public void setDirty(int sectionX, int sectionY, int sectionZ, boolean playerChanged) {
-         SectionUpdateTracker.SectionDirtyState section = this.storage.getValue(sectionX, sectionY, sectionZ);
-         if (section != null) {
-             section.setDirty(playerChanged);
-         }
+     public void setDirty(int sectionX, int sectionY, int sectionZ, boolean playerChanged) {
+@@ -43,14 +39,7 @@
      }
  
--    public void repositionCamera(final SectionPos cameraSectionPos) {
-+    public void repositionCamera(SectionPos cameraSectionPos) {
-         this.storage.repositionCenter(cameraSectionPos);
-     }
- 
-@@ -38,51 +34,53 @@
-         return this.storage.size();
-     }
- 
--    public SectionUpdateTracker.@Nullable SectionDirtyState getDirtyState(final long sectionNode) {
-+    public SectionUpdateTracker.@Nullable SectionDirtyState getDirtyState(long sectionNode) {
-         return this.storage.getValue(sectionNode);
-     }
- 
--    public boolean hasAllNeighbors(final ClientLevel level, final long sectionNode) {
+     public boolean hasAllNeighbors(ClientLevel level, long sectionNode) {
 -        return this.doesChunkExistAt(level, SectionPos.offset(sectionNode, Direction.WEST))
 -            && this.doesChunkExistAt(level, SectionPos.offset(sectionNode, Direction.NORTH))
 -            && this.doesChunkExistAt(level, SectionPos.offset(sectionNode, Direction.EAST))
@@ -61,17 +42,13 @@
 -            && this.doesChunkExistAt(level, SectionPos.offset(sectionNode, -1, 0, 1))
 -            && this.doesChunkExistAt(level, SectionPos.offset(sectionNode, 1, 0, -1))
 -            && this.doesChunkExistAt(level, SectionPos.offset(sectionNode, 1, 0, 1));
-+    public boolean hasAllNeighbors(ClientLevel level, long sectionNode) {
 +        return this.doesChunkExistAt(level, sectionNode);
      }
  
--    private boolean doesChunkExistAt(final ClientLevel level, final long sectionNode) {
-+    private boolean doesChunkExistAt(ClientLevel level, long sectionNode) {
-         ChunkAccess chunk = level.getChunk(SectionPos.x(sectionNode), SectionPos.z(sectionNode), ChunkStatus.FULL, false);
-         return chunk != null && level.getLightEngine().lightOnInColumn(SectionPos.getZeroNode(sectionNode));
+     private boolean doesChunkExistAt(ClientLevel level, long sectionNode) {
+@@ -59,10 +48,15 @@
      }
  
-     @OnlyIn(Dist.CLIENT)
      public static class SectionDirtyState implements RotatingSectionStorage.Value {
 +
          private boolean isDirty;
@@ -80,17 +57,12 @@
 +
          private long sectionNode;
  
--        private SectionDirtyState(final boolean isDirty, final boolean isDirtyFromPlayer, final long sectionNode) {
 +        private boolean playerUpdate = false;
 +
-+        private SectionDirtyState(boolean isDirty, boolean isDirtyFromPlayer, long sectionNode) {
+         private SectionDirtyState(boolean isDirty, boolean isDirtyFromPlayer, long sectionNode) {
              this.isDirty = isDirty;
              this.isDirtyFromPlayer = isDirtyFromPlayer;
-             this.sectionNode = sectionNode;
-         }
- 
--        public void setDirty(final boolean fromPlayer) {
-+        public void setDirty(boolean fromPlayer) {
+@@ -73,11 +67,15 @@
              boolean wasDirty = this.isDirty;
              this.isDirty = true;
              this.isDirtyFromPlayer = fromPlayer | (wasDirty && this.isDirtyFromPlayer);
@@ -106,12 +78,7 @@
          }
  
          @Override
--        public void setSectionNode(final long sectionNode) {
-+        public void setSectionNode(long sectionNode) {
-             if (this.sectionNode != sectionNode) {
-                 this.sectionNode = sectionNode;
-                 this.isDirty = true;
-@@ -102,5 +100,10 @@
+@@ -101,5 +99,11 @@
          public boolean isDirtyFromPlayer() {
              return this.isDirtyFromPlayer;
          }
@@ -120,7 +87,6 @@
 +            ClientLevel worldClient = Config.getMinecraft().level;
 +            return worldClient == null ? false : worldClient.isPlayerUpdate();
      }
--}
-\ No newline at end of file
-+    }
+ }
 +}
++

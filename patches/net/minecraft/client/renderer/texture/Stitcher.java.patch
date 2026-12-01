@@ -1,19 +1,11 @@
 --- a/net/minecraft/client/renderer/texture/Stitcher.java
 +++ b/net/minecraft/client/renderer/texture/Stitcher.java
-@@ -1,6 +1,7 @@
- package net.minecraft.client.renderer.texture;
- 
- import com.google.common.collect.ImmutableList;
-+import com.mojang.logging.LogUtils;
- import java.util.ArrayList;
- import java.util.Comparator;
- import java.util.List;
-@@ -8,27 +9,38 @@
- import net.minecraft.util.Mth;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
+@@ -9,26 +9,38 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
++import com.mojang.logging.LogUtils;
++import net.optifine.Config;
 +import org.slf4j.Logger;
  
  @OnlyIn(Dist.CLIENT)
@@ -40,29 +32,26 @@
 +
      private final int padding;
  
--    public Stitcher(final int maxWidth, final int maxHeight, final int mipLevel, final int anisotropyBit) {
 +    private static final Logger LOGGER = LogUtils.getLogger();
 +
-+    public Stitcher(int maxWidth, int maxHeight, int mipLevel, int anisotropyBit) {
+     public Stitcher(int maxWidth, int maxHeight, int mipLevel, int anisotropyBit) {
          this.mipLevel = mipLevel;
          this.maxWidth = maxWidth;
          this.maxHeight = maxHeight;
--        this.padding = 1 << mipLevel << Mth.clamp(anisotropyBit - 1, 0, 4);
-+        this.padding = Config.isMultiTexture() ? 0 : 1 << mipLevel << Mth.clamp(anisotropyBit - 1, 0, 4);
+-        this.padding = 1 << mipLevel << Math.clamp(anisotropyBit - 1, 0, 4);
++        this.padding = Config.isMultiTexture() ? 0 : 1 << mipLevel << Math.clamp(anisotropyBit - 1, 0, 4);
      }
  
      public int getWidth() {
-@@ -39,47 +51,49 @@
-         return this.storageY;
+@@ -40,24 +52,27 @@
      }
  
--    public void registerSprite(final T entry) {
+     public void registerSprite(T entry) {
 -        Stitcher.Holder<T> holder = new Stitcher.Holder<>(
 -            entry,
 -            smallestFittingMinTexel(entry.width() + this.padding * 2, this.mipLevel),
 -            smallestFittingMinTexel(entry.height() + this.padding * 2, this.mipLevel)
 -        );
-+    public void registerSprite(T entry) {
 +        Stitcher.Holder<T> holder = new Stitcher.Holder<>(entry, smallestFittingMinTexel(entry.width() + this.padding * 2, this.mipLevel), smallestFittingMinTexel(entry.height() + this.padding * 2, this.mipLevel));
          this.texturesToBeStitched.add(holder);
      }
@@ -87,22 +76,9 @@
      }
 +    }
  
--    public void gatherSprites(final Stitcher.SpriteLoader<T> loader) {
-+    public void gatherSprites(Stitcher.SpriteLoader<T> loader) {
+     public void gatherSprites(Stitcher.SpriteLoader<T> loader) {
          for (Stitcher.Region<T> topRegion : this.storage) {
-             topRegion.walk(loader, this.padding);
-         }
-     }
- 
--    private static int smallestFittingMinTexel(final int input, final int maxMipLevel) {
-+    private static int smallestFittingMinTexel(int input, int maxMipLevel) {
-         return (input >> maxMipLevel) + ((input & (1 << maxMipLevel) - 1) == 0 ? 0 : 1) << maxMipLevel;
-     }
- 
--    private boolean addToStorage(final Stitcher.Holder<T> holder) {
-+    private boolean addToStorage(Stitcher.Holder<T> holder) {
-         for (Stitcher.Region<T> region : this.storage) {
-             if (region.add(holder)) {
+@@ -75,7 +90,6 @@
                  return true;
              }
          }
@@ -110,12 +86,7 @@
          return this.expand(holder);
      }
  
--    private boolean expand(final Stitcher.Holder<T> holder) {
-+    private boolean expand(Stitcher.Holder<T> holder) {
-         int xCurrentSize = Mth.smallestEncompassingPowerOfTwo(this.storageX);
-         int yCurrentSize = Mth.smallestEncompassingPowerOfTwo(this.storageY);
-         int xNewSize = Mth.smallestEncompassingPowerOfTwo(this.storageX + holder.width);
-@@ -89,29 +103,25 @@
+@@ -89,35 +103,32 @@
          if (!xCanGrow && !yCanGrow) {
              return false;
          }
@@ -146,17 +117,16 @@
          slot.add(holder);
          this.storage.add(slot);
          return true;
-@@ -119,6 +129,7 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      public interface Entry {
 +
          int width();
  
          int height();
-@@ -132,14 +143,21 @@
+@@ -129,11 +140,18 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      public static class Region<T extends Stitcher.Entry> {
 +
          private final int originX;
@@ -173,17 +143,8 @@
 +
          private Stitcher.@Nullable Holder<T> holder;
  
--        public Region(final int originX, final int originY, final int width, final int height) {
-+        public Region(int originX, int originY, int width, int height) {
-             this.originX = originX;
-             this.originY = originY;
-             this.width = width;
-@@ -154,11 +172,10 @@
-             return this.originY;
-         }
- 
--        public boolean add(final Stitcher.Holder<T> holder) {
-+        public boolean add(Stitcher.Holder<T> holder) {
+         public Region(int originX, int originY, int width, int height) {
+@@ -155,7 +173,6 @@
              if (this.holder != null) {
                  return false;
              }
@@ -191,7 +152,7 @@
              int textureWidth = holder.width;
              int textureHeight = holder.height;
              if (textureWidth <= this.width && textureHeight <= this.height) {
-@@ -166,7 +183,6 @@
+@@ -163,7 +180,6 @@
                      this.holder = holder;
                      return true;
                  }
@@ -199,7 +160,7 @@
                  if (this.subSlots == null) {
                      this.subSlots = new ArrayList<>(1);
                      this.subSlots.add(new Stitcher.Region<>(this.originX, this.originY, textureWidth, textureHeight));
-@@ -188,20 +204,18 @@
+@@ -185,13 +201,11 @@
                          this.subSlots.add(new Stitcher.Region<>(this.originX + textureWidth, this.originY, spareWidth, textureHeight));
                      }
                  }
@@ -213,15 +174,7 @@
                  return false;
              } else {
                  return false;
-             }
-         }
- 
--        public void walk(final Stitcher.SpriteLoader<T> output, final int padding) {
-+        public void walk(Stitcher.SpriteLoader<T> output, int padding) {
-             if (this.holder != null) {
-                 output.load(this.holder.entry, this.getX(), this.getY(), padding);
-             } else if (this.subSlots != null) {
-@@ -213,24 +227,13 @@
+@@ -210,23 +224,13 @@
  
          @Override
          public String toString() {
@@ -242,12 +195,10 @@
          }
      }
  
-     @OnlyIn(Dist.CLIENT)
      public interface SpriteLoader<T extends Stitcher.Entry> {
 -        void load(T entry, int x, int z, int padding);
 +
 +        void load(T var1, int var2, int var3, int var4);
      }
--}
-\ No newline at end of file
-+}
+ }
++

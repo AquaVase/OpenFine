@@ -312,7 +312,7 @@ public final class ShaderRenderState {
     }
 
     public static void applyPipelineColorState(
-            com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline) {
+            com.mojang.blaze3d.pipeline.RenderPipeline pipeline) {
         var states = pipeline.getColorTargetStates();
         for (int i = 0; i < states.size(); i++) {
             var state = states.get(i);

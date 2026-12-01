@@ -5,7 +5,7 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -50,8 +50,8 @@ public interface ShaderTextureBackend {
             int height,
             ByteBuffer data) {
         var texture = net.optifine.util.TextureUtils.getTexture(location);
-        if (texture == null || texture.getTexture().isClosed()) return false;
-        ShaderTextureUploads.uploadAnimation(texture.getTexture(), x, y, width, height, data);
+        if (texture == null || texture.gpuTexture().isClosed()) return false;
+        ShaderTextureUploads.uploadAnimation(texture.gpuTexture(), x, y, width, height, data);
         return true;
     }
 
@@ -94,7 +94,7 @@ public interface ShaderTextureBackend {
 
     void bindTextureUnit(int unit, GpuTexture texture, GpuSampler sampler);
 
-    void releaseCustomTexture(net.minecraft.client.renderer.texture.AbstractTexture texture);
+    void releaseCustomTexture(net.minecraft.client.renderer.texture.TextureHandle texture);
 
     int legacyId(GpuTexture texture);
 
@@ -112,7 +112,7 @@ public interface ShaderTextureBackend {
 
     void bindTexture(GpuTexture texture);
 
-    void bindTexture(AbstractTexture texture);
+    void bindTexture(TextureHandle texture);
 
     default void initTextureNS(MultiTexID multiTex, int width, int height) {
         ShaderTextureUploads.initializeMaterial(multiTex, width, height);

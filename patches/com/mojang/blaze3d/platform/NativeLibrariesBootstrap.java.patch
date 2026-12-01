@@ -1,19 +1,11 @@
 --- a/com/mojang/blaze3d/platform/NativeLibrariesBootstrap.java
 +++ b/com/mojang/blaze3d/platform/NativeLibrariesBootstrap.java
-@@ -31,10 +31,12 @@
- import net.minecraft.ReportedException;
- import net.minecraft.SharedConstants;
- import net.minecraft.SuppressForbidden;
+@@ -53,13 +53,20 @@
+ import org.lwjgl.util.vma.Vma;
+ import org.lwjgl.vulkan.VK;
+ import org.slf4j.Logger;
 +import net.minecraft.util.NativeModuleLister.NativeModuleVersion;
- import net.minecraft.util.NativeModuleLister;
- import net.minecraft.util.RandomSource;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.util.DebugUtils;
- import org.apache.commons.io.output.TeeOutputStream;
- import org.jspecify.annotations.Nullable;
- import org.lwjgl.Version;
-@@ -54,11 +56,17 @@
  
  @OnlyIn(Dist.CLIENT)
  public class NativeLibrariesBootstrap {
@@ -21,17 +13,15 @@
      private static final Logger LOGGER = LogUtils.getLogger();
 +
      private static final HexFormat HEX_FORMAT = HexFormat.of().withUpperCase();
-+
-     private static boolean vulkanLoaderAvailable;
  
      public static void loadLibraries() throws IOException {
 +        if (Boolean.getBoolean("renderdoc.wait")) {
 +            DebugUtils.waitRenderDoc();
 +        }
          Stopwatch stopwatch = Stopwatch.createStarted();
-         configureLWJGLLibraryPath();
-         createAndCheckDirectory(Configuration.SHARED_LIBRARY_EXTRACT_PATH.get(""));
-@@ -69,12 +77,10 @@
+         createAndCheckDirectory(System.getProperty("jna.tmpdir", ""));
+         loadJNA();
+@@ -71,12 +78,10 @@
          Supplier<String> stopCapturing = setupLWJGLCapture();
          int libraryIndex = -1;
          List<NativeLibrariesBootstrap.LibraryLoadEntry> entries = new ArrayList<>();
@@ -41,11 +31,11 @@
                  throw new UnsatisfiedLinkError("Simulated debug crash");
              }
 -
-             loadLibrary(stopCapturing, "LWJGL system", NativeLibrariesBootstrap::loadLWJGLSystem);
-             vulkanLoaderAvailable = tryLoadingVulkan();
+             loadLWJGLLibrary(stopCapturing, "LWJGL system", NativeLibrariesBootstrap::loadLWJGLSystem);
+             boolean vulkanLoaderAvailable = tryLoadingVulkan();
              entries.add(new NativeLibrariesBootstrap.LibraryLoadEntry("SDL", NativeLibrariesBootstrap::loadSdl));
-@@ -87,9 +93,7 @@
-                 entries.add(new NativeLibrariesBootstrap.LibraryLoadEntry("spvc", NativeLibrariesBootstrap::loadSpvc));
+@@ -90,9 +95,7 @@
+                 VulkanFeatureSets.bootstrap();
                  entries.add(new NativeLibrariesBootstrap.LibraryLoadEntry("vma", NativeLibrariesBootstrap::loadVma));
              }
 -
@@ -53,8 +43,8 @@
 -
              for (libraryIndex = 0; libraryIndex < entries.size(); libraryIndex++) {
                  NativeLibrariesBootstrap.LibraryLoadEntry e = entries.get(libraryIndex);
-                 loadLibrary(stopCapturing, e.name(), e.loader());
-@@ -97,21 +101,18 @@
+                 loadLWJGLLibrary(stopCapturing, e.name(), e.loader());
+@@ -100,18 +103,15 @@
          } catch (Throwable t) {
              CrashReport crashReport = CrashReport.forThrowable(t, "Loading libraries");
              CrashReportCategory librariesLoaded = crashReport.addCategory("Libraries loaded");
@@ -75,12 +65,16 @@
 +        LOGGER.debug("Library load time: {} ms", var131);
      }
  
--    private static void createAndCheckDirectory(final String libraryDir) throws IOException {
-+    private static void createAndCheckDirectory(String libraryDir) throws IOException {
-         if (!libraryDir.isEmpty()) {
-             Path libraryDirPath = Path.of(libraryDir);
-             Files.createDirectories(libraryDirPath);
-@@ -120,24 +121,14 @@
+     private static void loadJNA() {
+@@ -124,7 +124,6 @@
+                 CrashReportCategory libraryInfoCategory = crashReport.addCategory("Library directory contents");
+                 libraryInfoCategory.setDetail("Contents of JNA library directory", () -> listLibrariesDirectory(jnaDir));
+             }
+-
+             throw new ReportedException(crashReport);
+         }
+     }
+@@ -138,24 +137,14 @@
              Path probeFile = libraryDirPath.resolve(trollFileName);
              byte[] expectedBytes = Ints.toByteArray(randomSource.nextInt());
              Files.write(probeFile, expectedBytes);
@@ -108,11 +102,11 @@
                  }
              } finally {
                  Files.delete(probeFile);
-@@ -145,20 +136,19 @@
+@@ -163,20 +152,19 @@
          }
      }
  
--    private static @Nullable FileLock tryLock(final FileChannel fc) throws IOException {
+-    private static @Nullable FileLock tryLock(FileChannel fc) throws IOException {
 +    @Nullable
 +    private static FileLock tryLock(FileChannel fc) throws IOException {
          for (int i = 0; i < 5; i++) {
@@ -131,16 +125,7 @@
          return null;
      }
  
-@@ -184,7 +174,7 @@
-         }
-     }
- 
--    private static void loadLibrary(final Supplier<String> debugCapture, final String name, final Runnable loader) {
-+    private static void loadLibrary(Supplier<String> debugCapture, String name, Runnable loader) {
-         try {
-             LOGGER.debug("Loading {}", name);
-             loader.run();
-@@ -199,59 +189,47 @@
+@@ -217,17 +205,14 @@
                  libraryInfoCategory.setDetail("Contents of java.library.path ", () -> listLibrariesDirectory(systemPropertyDir));
                  libraryInfoCategory.setDetail("Contents of org.lwjgl.librarypath", () -> listLibrariesDirectory(lwjglPropertyDir));
              }
@@ -158,9 +143,7 @@
              throw new ReportedException(crashReport);
          }
      }
- 
--    private static String listLibrariesDirectory(final @Nullable String libraryDirProperty) throws IOException {
-+    private static String listLibrariesDirectory(@Nullable String libraryDirProperty) throws IOException {
+@@ -236,40 +221,31 @@
          if (libraryDirProperty == null || libraryDirProperty.isEmpty()) {
              return "<not set>";
          }
@@ -188,8 +171,7 @@
 +        return contents.isEmpty() ? "<empty>" : "\n" + contents.stream().map(s -> "\t\t" + s.getFirst().getFileName() + ": " + s.getSecond()).collect(Collectors.joining("\n"));
      }
  
--    private static String identifyFileContents(final Path path) {
-+    private static String identifyFileContents(Path path) {
+     private static String identifyFileContents(Path path) {
          try {
              if (Files.isRegularFile(path)) {
                  if (path.getFileName().toString().endsWith(".dll")) {
@@ -204,7 +186,7 @@
                  return Objects.requireNonNullElse(Files.probeContentType(path), "unknown type");
              } else {
                  return "not a file";
-@@ -289,7 +267,6 @@
+@@ -307,7 +283,6 @@
          if (Configuration.VULKAN_EXPLICIT_INIT.get() == null) {
              Configuration.VULKAN_EXPLICIT_INIT.set(true);
          }
@@ -212,21 +194,17 @@
          try {
              VK.create();
              return true;
-@@ -324,9 +301,10 @@
+@@ -337,6 +312,7 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      private static class CapturingPrintStream extends PrintStream {
 +
          private final NativeLibrariesBootstrap.CapturingStream collector;
  
--        public CapturingPrintStream(final OutputStream out) {
-+        public CapturingPrintStream(OutputStream out) {
-             NativeLibrariesBootstrap.CapturingStream logStream = new NativeLibrariesBootstrap.CapturingStream();
-             super(new TeeOutputStream(out, logStream), false, StandardCharsets.UTF_8);
-             this.collector = logStream;
-@@ -345,17 +323,19 @@
+         public CapturingPrintStream(OutputStream out) {
+@@ -357,8 +333,10 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      private static class CapturingStream extends OutputStream {
 -        private @Nullable ByteArrayOutputStream buffer;
  
@@ -234,23 +212,10 @@
 +        private ByteArrayOutputStream buffer;
 +
          @Override
--        public void write(final byte[] b, final int off, final int len) {
-+        public void write(byte[] b, int off, int len) {
+         public void write(byte[] b, int off, int len) {
              if (this.buffer != null) {
-                 this.buffer.write(b, off, len);
-             }
-         }
- 
-         @Override
--        public void write(final int b) {
-+        public void write(int b) {
-             if (this.buffer != null) {
-                 this.buffer.write(b);
-             }
-@@ -365,4 +345,4 @@
-     @OnlyIn(Dist.CLIENT)
+@@ -377,3 +355,4 @@
      private record LibraryLoadEntry(String name, Runnable loader) {
      }
--}
-\ No newline at end of file
-+}
+ }
++

@@ -1,21 +1,17 @@
 --- a/com/mojang/renderpearl/backend/vulkan/VulkanCommandEncoder.java
 +++ b/com/mojang/renderpearl/backend/vulkan/VulkanCommandEncoder.java
-@@ -38,6 +38,7 @@
- import org.lwjgl.vulkan.VkImageCopy;
- import org.lwjgl.vulkan.VkImageSubresourceLayers;
- import org.lwjgl.vulkan.VkImageSubresourceRange;
-+import org.lwjgl.vulkan.VkMemoryBarrier2.Buffer;
- import org.lwjgl.vulkan.VkMemoryBarrier2;
- import org.lwjgl.vulkan.VkRect2D;
- import org.lwjgl.vulkan.VkRenderingAttachmentInfo;
-@@ -45,29 +46,43 @@
- import org.lwjgl.vulkan.VkSemaphoreCreateInfo;
- import org.lwjgl.vulkan.VkSemaphoreTypeCreateInfo;
- import org.lwjgl.vulkan.VkSemaphoreWaitInfo;
--import org.lwjgl.vulkan.VkMemoryBarrier2.Buffer;
+@@ -47,31 +47,53 @@
+ import org.lwjgl.vulkan.VkSubpassEndInfoKHR;
+ import org.lwjgl.vulkan.VkMemoryBarrier2.Buffer;
+ import org.slf4j.Logger;
++import com.mojang.renderpearl.api.textures.GpuTextureView;
++import org.lwjgl.vulkan.VkClearAttachment;
++import org.lwjgl.vulkan.VkClearRect;
  
  @OnlyIn(Dist.CLIENT)
  public class VulkanCommandEncoder implements CommandEncoderBackend, Destroyable {
++
+     private static final Logger LOGGER = LogUtils.getLogger();
 +
      public static final int MAX_SUBMITS_IN_FLIGHT = 2;
 +
@@ -38,19 +34,24 @@
      private final VulkanCommandPool[] commandPools = new VulkanCommandPool[2];
 -    private @Nullable VkCommandBuffer currentInitCommandBuffer;
 -    private @Nullable VkCommandBuffer currentCommandBuffer;
--    private @Nullable VulkanRenderPass currentRenderPass;
- 
--    public VulkanCommandEncoder(final VulkanDevice device) {
++
 +    @Nullable
 +    private VkCommandBuffer currentInitCommandBuffer;
 +
 +    @Nullable
 +    private VkCommandBuffer currentCommandBuffer;
 +
+     private final ReferenceList<DescriptorPool> freeDescriptorPools = new ReferenceArrayList<>();
+-    private @Nullable DescriptorPool currentDescriptorPool;
+-    private @Nullable VulkanRenderPass currentRenderPass;
+ 
++    @Nullable
++    private DescriptorPool currentDescriptorPool;
++
 +    @Nullable
 +    private VulkanRenderPass currentRenderPass;
 +
-+    public VulkanCommandEncoder(VulkanDevice device) {
+     public VulkanCommandEncoder(VulkanDevice device) {
          this.device = device;
          this.transientMemory = new VulkanTransientMemory(device, this);
          MemoryStack baseStack = MemoryStack.stackGet();
@@ -58,7 +59,7 @@
          try (MemoryStack stack = baseStack.push()) {
              VkSemaphoreTypeCreateInfo semaphoreTypeCreateInfo = VkSemaphoreTypeCreateInfo.calloc(stack).sType$Default();
              semaphoreTypeCreateInfo.semaphoreType(1);
-@@ -75,16 +90,12 @@
+@@ -79,16 +101,12 @@
              VkSemaphoreCreateInfo semaphoreCreateInfo = VkSemaphoreCreateInfo.calloc(stack).sType$Default();
              semaphoreCreateInfo.pNext(semaphoreTypeCreateInfo);
              LongBuffer semaphoreHandlePtr = stack.callocLong(1);
@@ -76,7 +77,7 @@
          this.checkpointStorage = device.checkpointExtension().createStorage(device, device.graphicsQueue(), 2);
          this.submissionBuilder = device.graphicsQueue().beginSubmit();
          this.transientMemory.beginSubmit();
-@@ -98,20 +109,18 @@
+@@ -102,15 +120,12 @@
          this.destroyQueue.close();
          this.transientMemory.destroy();
          this.destroyQueue.close();
@@ -85,12 +86,14 @@
              this.commandPools[i].destroy();
          }
 -
+         if (this.currentDescriptorPool != null) {
+             this.currentDescriptorPool.destroy();
+         }
+-
+         this.freeDescriptorPools.forEach(DescriptorPool::destroy);
          VK12.vkDestroySemaphore(this.device.vkDevice(), this.submitSemaphore, null);
      }
- 
--    public void queueForDestroy(final Destroyable destroyable) {
-+    public void queueForDestroy(Destroyable destroyable) {
-         this.destroyQueue.add(destroyable);
+@@ -120,7 +135,7 @@
      }
  
      private VulkanCommandPool currentCommandPool() {
@@ -99,7 +102,7 @@
      }
  
      public VkCommandBuffer allocateAndBeginTransientCommandBuffer() {
-@@ -128,11 +137,9 @@
+@@ -137,11 +152,9 @@
          if (this.currentCommandBuffer != null) {
              return this.currentCommandBuffer;
          }
@@ -111,7 +114,7 @@
          this.currentCommandBuffer = this.allocateAndBeginTransientCommandBuffer();
          return this.currentCommandBuffer;
      }
-@@ -141,7 +148,6 @@
+@@ -150,7 +163,6 @@
          if (this.currentInitCommandBuffer != null) {
              return this.currentInitCommandBuffer;
          }
@@ -119,7 +122,7 @@
          this.currentInitCommandBuffer = this.allocateAndBeginTransientCommandBuffer();
          return this.currentInitCommandBuffer;
      }
-@@ -151,17 +157,14 @@
+@@ -160,17 +172,14 @@
              if (this.currentRenderPass != null) {
                  throw new IllegalStateException("Cannot end command buffer while inside RenderPass");
              }
@@ -137,12 +140,7 @@
              if (this.currentCommandBuffer != null) {
                  VulkanUtils.crashIfFailure(this.device, VK12.vkEndCommandBuffer(this.currentCommandBuffer), "Failed to end VkCommandBuffer");
                  this.submissionBuilder.executeCommands(this.currentCommandBuffer);
-@@ -170,38 +173,35 @@
-         }
-     }
- 
--    public void waitSemaphore(final long vkSemaphore, final long value, final long stageMask) {
-+    public void waitSemaphore(long vkSemaphore, long value, long stageMask) {
+@@ -183,7 +192,6 @@
          if (this.currentRenderPass != null) {
              throw new IllegalStateException("Cannot add semaphore operation while inside RenderPass");
          }
@@ -150,9 +148,7 @@
          this.endCommandBuffer();
          this.submissionBuilder.waitSemaphore(vkSemaphore, value, stageMask);
      }
- 
--    public void execute(final VkCommandBuffer commandBuffer) {
-+    public void execute(VkCommandBuffer commandBuffer) {
+@@ -192,7 +200,6 @@
          if (this.currentRenderPass != null) {
              throw new IllegalStateException("Cannot execute command buffer while inside RenderPass");
          }
@@ -160,9 +156,7 @@
          this.endCommandBuffer();
          this.submissionBuilder.executeCommands(commandBuffer);
      }
- 
--    public void signalSemaphore(final long vkSemaphore, final long value, final long stageMask) {
-+    public void signalSemaphore(long vkSemaphore, long value, long stageMask) {
+@@ -201,7 +208,6 @@
          if (this.currentRenderPass != null) {
              throw new IllegalStateException("Cannot add semaphore operation while inside RenderPass");
          }
@@ -170,110 +164,112 @@
          this.endCommandBuffer();
          this.submissionBuilder.signalSemaphore(vkSemaphore, value, stageMask);
      }
- 
--    private void memoryBarrier(final MemoryStack stack) {
-+    private void memoryBarrier(MemoryStack stack) {
-         memoryBarrier(this.commandBuffer(), stack);
+@@ -226,10 +232,8 @@
+             if (this.freeDescriptorPools.isEmpty()) {
+                 this.freeDescriptorPools.add(new DescriptorPool(this.device));
+             }
+-
+             this.currentDescriptorPool = this.freeDescriptorPools.removeLast();
+         }
+-
+         return this.currentDescriptorPool;
      }
  
--    public static void memoryBarrier(final VkCommandBuffer commandBuffer, final MemoryStack stack) {
-+    public static void memoryBarrier(VkCommandBuffer commandBuffer, MemoryStack stack) {
-         Buffer memoryBarrier = VkMemoryBarrier2.calloc(1, stack).sType$Default();
-         memoryBarrier.srcStageMask(65536L);
-         memoryBarrier.srcAccessMask(98304L);
-@@ -224,7 +224,6 @@
-             List<CheckpointExtension.QueueCheckpoints> checkpoints = this.device.checkpointExtension().retrieveCheckpoints(false);
-             throw new IllegalStateException("5s timeout reached when waiting for VK semaphore: " + VulkanUtils.formatCheckpoints(checkpoints));
+@@ -265,7 +269,6 @@
+                 this.freeDescriptorPools.add(oldPool);
+             });
+         }
+-
+         this.currentDescriptorPool = null;
+         this.submissionBuilder.close();
+         this.submissionBuilder = this.device.graphicsQueue().beginSubmit();
+@@ -277,7 +280,6 @@
+                 throw new IllegalStateException("6s timeout reached when waiting for VK semaphore: " + VulkanUtils.formatCheckpoints(checkpoints));
+             }
          }
 -
          this.currentCommandPool().reset();
          this.destroyQueue.rotate();
          this.checkpointStorage.rotate();
-@@ -237,19 +236,18 @@
-     }
+@@ -291,64 +293,14 @@
  
      @Override
--    public RenderPassBackend createRenderPass(final RenderPassDescriptor descriptor) {
-+    public RenderPassBackend createRenderPass(RenderPassDescriptor descriptor) {
-+        RenderPassDescriptor requestedDescriptor = descriptor;
+     public RenderPassBackend createRenderPass(RenderPassDescriptor descriptor) {
++        RenderPassDescriptor requested = descriptor;
 +        descriptor = net.optifine.shaders.vulkan.VulkanShaderRuntime.redirectRenderPass(descriptor);
-         List<RenderPassDescriptor.Attachment<Optional<Vector4fc>>> colorAttachments = descriptor.colorAttachments();
-         VulkanGpuTextureView[] colorTextures = new VulkanGpuTextureView[colorAttachments.size()];
--
-         for (int i = 0; i < colorAttachments.size(); i++) {
-             RenderPassDescriptor.Attachment<Optional<Vector4fc>> attachment = colorAttachments.get(i);
--            colorTextures[i] = attachment != null ? (VulkanGpuTextureView)attachment.textureView() : null;
-+            colorTextures[i] = attachment != null ? (VulkanGpuTextureView) attachment.textureView() : null;
-         }
--
-         RenderPassDescriptor.Attachment<OptionalDouble> depthAttachment = descriptor.depthAttachment();
          this.device.instance().debug().beginDebugGroup(this.commandBuffer(), descriptor.label());
          this.checkpointStorage.recordCheckpoint(this.commandBuffer(), CheckpointExtension.CheckpointType.BEGIN_RENDER_PASS, descriptor.label());
 -
-         try (MemoryStack stack = MemoryStack.stackPush()) {
-             int width = 0;
-             int height = 0;
-@@ -265,13 +263,11 @@
-                 width = depthAttachment.textureView().getWidth(0);
-                 height = depthAttachment.textureView().getHeight(0);
-             }
+-        try (MemoryStack stack = MemoryStack.stackPush()) {
++        long nativePass = this.beginNativeRenderPass(descriptor);
+             int width = descriptor.attachments().getFirst().textureView().getWidth(0);
+             int height = descriptor.attachments().getFirst().textureView().getHeight(0);
+-            VkRect2D vkRenderArea = VkRect2D.calloc(stack);
+-            RenderPass.RenderArea renderArea = descriptor.renderArea();
+-            vkRenderArea.extent().set(renderArea.width(), renderArea.height());
+-            vkRenderArea.offset().set(renderArea.x(), renderArea.y());
+-            LongBuffer attachments = stack.callocLong(descriptor.attachments().size());
+-            org.lwjgl.vulkan.VkClearValue.Buffer clearValues = VkClearValue.calloc(descriptor.attachments().size(), stack);
 -
-             VkRect2D vkRenderArea = VkRect2D.calloc(stack);
-             RenderPass.RenderArea renderArea = descriptor.renderArea();
-             vkRenderArea.extent().set(renderArea.width(), renderArea.height());
-             vkRenderArea.offset().set(renderArea.x(), renderArea.y());
-             org.lwjgl.vulkan.VkRenderingAttachmentInfo.Buffer colorAttachmentInfo = VkRenderingAttachmentInfo.calloc(colorAttachments.size(), stack);
+-            for (int attachmentIndex = 0; attachmentIndex < descriptor.attachments().size(); attachmentIndex++) {
+-                RenderPassDescriptor.Attachment attachment = descriptor.attachments().get(attachmentIndex);
+-                attachments.put(attachmentIndex, ((VulkanGpuTextureView)attachment.textureView()).vkImageView());
+-                if (attachment.clearValue() != null) {
+-                    VkClearValue clearValue = clearValues.get(attachmentIndex);
+-                    GpuFormat format = attachment.textureView().texture().getFormat();
+-                    if (format.hasColorAspect()) {
+-                        VkClearColorValue vkColorClear = clearValue.color();
+-                        VulkanUtils.putRGBA(vkColorClear, attachment.clearValue().color());
+-                    }
 -
-             for (int i = 0; i < colorAttachments.size(); i++) {
-                 colorAttachmentInfo.position(i).sType$Default();
-                 VulkanGpuTextureView colorTexture = colorTextures[i];
-@@ -296,7 +292,6 @@
-                     colorAttachmentInfo.loadOp(2);
-                 }
-             }
+-                    if (format.hasDepthAspect() || format.hasStencilAspect()) {
+-                        VkClearDepthStencilValue depthStencilClear = clearValue.depthStencil();
+-                        depthStencilClear.depth(attachment.clearValue().depth());
+-                        depthStencilClear.stencil(attachment.clearValue().stencil());
+-                    }
+-                }
+-            }
 -
-             colorAttachmentInfo.position(0);
-             VkRenderingInfo renderingInfo = VkRenderingInfo.calloc(stack).sType$Default();
-             renderingInfo.renderArea(vkRenderArea);
-@@ -305,29 +300,24 @@
-             renderingInfo.pColorAttachments(colorAttachmentInfo);
-             if (depthAttachment != null) {
-                 VkRenderingAttachmentInfo depthAttachmentInfo = VkRenderingAttachmentInfo.calloc(stack).sType$Default();
--                VulkanGpuTextureView vulkanDepthAttachment = (VulkanGpuTextureView)depthAttachment.textureView();
-+                VulkanGpuTextureView vulkanDepthAttachment = (VulkanGpuTextureView) depthAttachment.textureView();
-                 depthAttachmentInfo.imageView(vulkanDepthAttachment.vkImageView());
-                 depthAttachmentInfo.imageLayout(1);
-                 depthAttachmentInfo.storeOp(0);
-                 OptionalDouble clearValue = depthAttachment.clearValue();
-                 if (clearValue.isPresent()) {
-                     double color = clearValue.getAsDouble();
--                    VkClearDepthStencilValue vkClearColor = VkClearDepthStencilValue.calloc(stack).depth((float)color);
-+                    VkClearDepthStencilValue vkClearColor = VkClearDepthStencilValue.calloc(stack).depth((float) color);
-                     depthAttachmentInfo.loadOp(1);
-                     depthAttachmentInfo.clearValue(VkClearValue.calloc(stack).depthStencil(vkClearColor));
-                 } else {
-                     depthAttachmentInfo.loadOp(0);
-                 }
--
-                 renderingInfo.pDepthAttachment(depthAttachmentInfo);
-             }
--
-             KHRDynamicRendering.vkCmdBeginRenderingKHR(this.commandBuffer(), renderingInfo);
--            this.currentRenderPass = new VulkanRenderPass(
--                this.device, this, this.commandBuffer(), this.checkpointStorage, renderArea, width, height, depthAttachment != null, descriptor.label()
+-            long renderPass = this.device.renderpassCache().getRenderPass(descriptor.layout(), descriptor.attachments());
+-            VkFramebufferCreateInfo framebufferCreateInfo = VkFramebufferCreateInfo.calloc(stack).sType$Default();
+-            framebufferCreateInfo.renderPass(renderPass);
+-            framebufferCreateInfo.pAttachments(attachments);
+-            framebufferCreateInfo.width(width);
+-            framebufferCreateInfo.height(height);
+-            framebufferCreateInfo.layers(1);
+-            LongBuffer framebufferReturn = stack.callocLong(1);
+-            VulkanUtils.crashIfFailure(
+-                this.device, VK12.vkCreateFramebuffer(this.device.vkDevice(), framebufferCreateInfo, null, framebufferReturn), "Failed to create VkFramebuffer"
 -            );
-+            this.currentRenderPass = new VulkanRenderPass(this.device, this, this.commandBuffer(), this.checkpointStorage, renderArea, width, height, depthAttachment != null, descriptor.label(), descriptor, requestedDescriptor);
-         }
+-            long framebuffer = framebufferReturn.get(0);
+-            this.queueForDestroy(() -> VK12.vkDestroyFramebuffer(this.device.vkDevice(), framebuffer, null));
+-            VkRenderPassBeginInfo beginInfo = VkRenderPassBeginInfo.calloc(stack).sType$Default();
+-            beginInfo.renderPass(renderPass);
+-            beginInfo.framebuffer(framebuffer);
+-            beginInfo.renderArea(vkRenderArea);
+-            beginInfo.pClearValues(clearValues);
+-            VkSubpassBeginInfo subpassBeginInfo = VkSubpassBeginInfo.calloc(stack).sType$Default();
+-            subpassBeginInfo.contents(0);
+-            VK12.vkCmdBeginRenderPass2(this.commandBuffer(), beginInfo, subpassBeginInfo);
+-            this.currentRenderPass = new VulkanRenderPass(
+-                this.device, this, this.commandBuffer(), this.checkpointStorage, renderArea, width, height, descriptor.label()
+-            );
+-        }
 -
++        this.currentRenderPass = new VulkanRenderPass(this.device, this, this.commandBuffer(), this.checkpointStorage, descriptor.renderArea(), width, height, descriptor.label(), descriptor, requested, nativePass);
          return this.currentRenderPass;
      }
  
-@@ -336,151 +326,161 @@
+@@ -357,16 +309,13 @@
          if (this.currentRenderPass == null) {
              throw new IllegalStateException("Cannot submit a renderpass if one hasn't been started!");
          }
 -
-         KHRDynamicRendering.vkCmdEndRenderingKHR(this.commandBuffer());
+         try (MemoryStack stack = MemoryStack.stackPush()) {
+             VkSubpassEndInfoKHR endInfo = VkSubpassEndInfoKHR.calloc(stack).sType$Default();
+             VK12.vkCmdEndRenderPass2(this.commandBuffer(), endInfo);
+         }
+-
          this.device.instance().debug().endDebugGroup(this.commandBuffer());
          this.checkpointStorage.recordCheckpoint(this.commandBuffer(), CheckpointExtension.CheckpointType.END_RENDER_PASS, this.currentRenderPass.getLabel());
          this.currentRenderPass = null;
@@ -281,11 +277,8 @@
          try (MemoryStack stack = MemoryStack.stackPush()) {
              this.memoryBarrier(stack);
          }
-     }
- 
--    private void clearColorTextureUnsynced(final MemoryStack stack, final GpuTexture colorTexture, final Vector4fc clearColor) {
-+    private void clearColorTextureUnsynced(MemoryStack stack, GpuTexture colorTexture, Vector4fc clearColor) {
-         VkClearColorValue vkClearColor = VulkanUtils.putArgb(VkClearColorValue.calloc(stack), clearColor);
+@@ -376,28 +325,37 @@
+         VkClearColorValue vkClearColor = VulkanUtils.putRGBA(VkClearColorValue.calloc(stack), clearColor);
          VkImageSubresourceRange subresourceRange = VkImageSubresourceRange.calloc(stack);
          subresourceRange.baseMipLevel(0);
 -        subresourceRange.levelCount(colorTexture.getMipLevels());
@@ -297,9 +290,8 @@
 +        VK12.vkCmdClearColorImage(this.commandBuffer(), ((VulkanGpuTexture) colorTexture).vkImage(), 1, vkClearColor, subresourceRange);
      }
  
--    public void clearDepthTextureUnsynced(final MemoryStack stack, final GpuTexture depthTexture, final double clearDepth) {
+     public void clearDepthTextureUnsynced(MemoryStack stack, GpuTexture depthTexture, double clearDepth) {
 -        VkClearDepthStencilValue vkClearDepth = VkClearDepthStencilValue.calloc(stack).depth((float)clearDepth);
-+    public void clearDepthTextureUnsynced(MemoryStack stack, GpuTexture depthTexture, double clearDepth) {
 +        VkClearDepthStencilValue vkClearDepth = VkClearDepthStencilValue.calloc(stack).depth((float) clearDepth);
          VkImageSubresourceRange subresourceRange = VkImageSubresourceRange.calloc(stack);
          subresourceRange.baseMipLevel(0);
@@ -313,8 +305,7 @@
      }
  
      @Override
--    public void clearColorTexture(final GpuTexture colorTexture, final Vector4fc clearColor) {
-+    public void clearColorTexture(GpuTexture colorTexture, Vector4fc clearColor) {
+     public void clearColorTexture(GpuTexture colorTexture, Vector4fc clearColor) {
          try (MemoryStack stack = MemoryStack.stackPush()) {
 +            var target = net.optifine.shaders.vulkan.VulkanShaderRuntime.redirectMainTarget(colorTexture, null);
 +            if (target != null) {
@@ -329,10 +320,9 @@
              this.memoryBarrier(stack);
          }
      }
- 
+@@ -405,8 +363,20 @@
      @Override
--    public void clearColorAndDepthTextures(final GpuTexture colorTexture, final Vector4fc clearColor, final GpuTexture depthTexture, final double clearDepth) {
-+    public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth) {
+     public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth) {
          try (MemoryStack stack = MemoryStack.stackPush()) {
 +            var target = net.optifine.shaders.vulkan.VulkanShaderRuntime.redirectMainTarget(colorTexture, depthTexture);
 +            if (target != null) {
@@ -351,88 +341,9 @@
              this.memoryBarrier(stack);
          }
      }
- 
+@@ -414,7 +384,12 @@
      @Override
--    public void clearColorAndDepthTextures(
--        final GpuTexture colorTexture,
--        final Vector4fc clearColor,
--        final GpuTexture depthTexture,
--        final double clearDepth,
--        final int regionX,
--        final int regionY,
--        final int regionWidth,
--        final int regionHeight,
--        final int mipLevel
--    ) {
--        try (
--            GpuTextureView colorTextureView = this.device.createTextureView(colorTexture, mipLevel, 1);
-+    public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth, int regionX, int regionY, int regionWidth, int regionHeight, int mipLevel) {
-+        try (GpuTextureView colorTextureView = this.device.createTextureView(colorTexture, mipLevel, 1);
-             GpuTextureView depthTextureView = this.device.createTextureView(depthTexture, mipLevel, 1);
--            MemoryStack stack = MemoryStack.stackPush();
--        ) {
--            this.createRenderPass(
--                RenderPassDescriptor.builder(() -> "ClearColorDepthTextures")
--                    .withColorAttachment(colorTextureView)
--                    .withDepthAttachment(depthTextureView)
--                    .withRenderArea(new RenderPass.RenderArea(0, 0, colorTexture.getWidth(mipLevel), colorTexture.getHeight(mipLevel)))
--                    .build()
--            );
-+            MemoryStack stack = MemoryStack.stackPush()) {
-+            var descriptor = net.optifine.shaders.vulkan.VulkanShaderRuntime.redirectMainTarget(colorTexture, depthTexture);
-+            if (descriptor == null) {
-+                descriptor = RenderPassDescriptor.builder(() -> "ClearColorDepthTextures").withColorAttachment(colorTextureView).withDepthAttachment(depthTextureView).withRenderArea(new RenderPass.RenderArea(0, 0, colorTexture.getWidth(mipLevel), colorTexture.getHeight(mipLevel))).build();
-+            }
-+            var area = descriptor.renderArea();
-+            int x = Math.max(regionX, area.x());
-+            int y = Math.max(regionY, area.y());
-+            int width = Math.min(regionX + regionWidth, area.x() + area.width()) - x;
-+            int height = Math.min(regionY + regionHeight, area.y() + area.height()) - y;
-+            if (width <= 0 || height <= 0) {
-+                return;
-+            }
-+            this.createRenderPass(descriptor);
-             assert this.currentRenderPass != null;
-             org.lwjgl.vulkan.VkClearRect.Buffer rects = VkClearRect.calloc(1, stack);
-             rects.baseArrayLayer(0);
-             rects.layerCount(1);
--            rects.rect().offset().set(regionX, regionY);
--            rects.rect().extent().set(regionWidth, regionHeight);
--            org.lwjgl.vulkan.VkClearAttachment.Buffer attachments = VkClearAttachment.calloc(2, stack);
-+            rects.rect().offset().set(x, y);
-+            rects.rect().extent().set(width, height);
-+            org.lwjgl.vulkan.VkClearAttachment.Buffer attachments = VkClearAttachment.calloc(descriptor.colorAttachments().size() + 1, stack);
-             VkClearValue colorClearValue = VkClearValue.calloc(stack);
-             VulkanUtils.putArgb(colorClearValue.color(), clearColor);
--            attachments.aspectMask(1);
--            attachments.clearValue(colorClearValue);
-+            for (int i = 0; i < descriptor.colorAttachments().size(); i++) {
-+                if (descriptor.colorAttachments().get(i) != null) {
-+                    attachments.get().aspectMask(VK12.VK_IMAGE_ASPECT_COLOR_BIT).colorAttachment(i).clearValue(colorClearValue);
-+                }
-+            }
-             VkClearValue depthClearValue = VkClearValue.calloc(stack);
-             VkClearDepthStencilValue clearValue = depthClearValue.depthStencil();
--            clearValue.depth((float)clearDepth);
--            attachments.position(1);
--            attachments.aspectMask(2);
--            attachments.clearValue(depthClearValue);
--            attachments.position(0);
-+            clearValue.depth((float) clearDepth);
-+            if (descriptor.depthAttachment() != null) {
-+                attachments.get().aspectMask(VK12.VK_IMAGE_ASPECT_DEPTH_BIT).clearValue(depthClearValue);
-+            }
-+            attachments.flip();
-+            if (attachments.hasRemaining()) {
-             VK12.vkCmdClearAttachments(this.commandBuffer(), attachments, rects);
-+            }
-             this.submitRenderPass();
-         }
-     }
- 
-     @Override
--    public void clearDepthTexture(final GpuTexture depthTexture, final double clearDepth) {
-+    public void clearDepthTexture(GpuTexture depthTexture, double clearDepth) {
+     public void clearDepthTexture(GpuTexture depthTexture, double clearDepth) {
          try (MemoryStack stack = MemoryStack.stackPush()) {
 +            var target = net.optifine.shaders.vulkan.VulkanShaderRuntime.redirectMainTarget(null, depthTexture);
 +            if (target == null) {
@@ -443,11 +354,19 @@
              this.memoryBarrier(stack);
          }
      }
+@@ -429,22 +404,18 @@
+             subresourceRange.baseArrayLayer(0);
+             subresourceRange.layerCount(1);
+             subresourceRange.aspectMask(4);
+-            VK12.vkCmdClearDepthStencilImage(this.commandBuffer(), ((VulkanGpuTexture)stencilTexture).vkImage(), 1, vkClearStencil, subresourceRange);
++            VK12.vkCmdClearDepthStencilImage(this.commandBuffer(), ((VulkanGpuTexture) stencilTexture).vkImage(), 1, vkClearStencil, subresourceRange);
+             this.memoryBarrier(stack);
+         }
+     }
  
      @Override
--    public void writeToBuffer(final GpuBufferSlice destination, final ByteBuffer data) {
+     public void writeToBuffer(GpuBufferSlice destination, ByteBuffer data) {
 -        VulkanGpuBuffer destBuffer = (VulkanGpuBuffer)destination.buffer();
-+    public void writeToBuffer(GpuBufferSlice destination, ByteBuffer data) {
 +        VulkanGpuBuffer destBuffer = (VulkanGpuBuffer) destination.buffer();
          GpuBufferSlice stagingBuffer = this.transientMemory.uploadStaging(data, 1L, 16);
 -
@@ -462,12 +381,7 @@
              this.memoryBarrier(stack);
          }
      }
- 
-     @Override
--    public void copyToBuffer(final GpuBufferSlice source, final GpuBufferSlice target) {
-+    public void copyToBuffer(GpuBufferSlice source, GpuBufferSlice target) {
-         try (MemoryStack stack = MemoryStack.stackPush()) {
-             org.lwjgl.vulkan.VkBufferCopy.Buffer copyInfo = VkBufferCopy.calloc(1, stack);
+@@ -456,7 +427,7 @@
              copyInfo.srcOffset(source.offset());
              copyInfo.dstOffset(target.offset());
              copyInfo.size(source.length());
@@ -476,26 +390,16 @@
              this.memoryBarrier(stack);
          }
      }
- 
+@@ -464,7 +435,7 @@
      @Override
--    public void writeToTexture(
--        final GpuTexture destination,
--        final ByteBuffer source,
--        final int mipLevel,
--        final int depthOrLayer,
--        final int destX,
--        final int destY,
--        final int width,
--        final int height
--    ) {
-+    public void writeToTexture(GpuTexture destination, ByteBuffer source, int mipLevel, int depthOrLayer, int destX, int destY, int width, int height) {
+     public void writeToTexture(GpuTexture destination, ByteBuffer source, int mipLevel, int depthOrLayer, int destX, int destY, int width, int height) {
          GpuBufferSlice stagingBuffer = this.transientMemory.uploadStaging(source, 1L, 16);
 -
 +        boolean volume = ((VulkanGpuTexture) destination).imageType() == VK12.VK_IMAGE_TYPE_3D;
          try (MemoryStack stack = MemoryStack.stackPush()) {
              org.lwjgl.vulkan.VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
              region.bufferOffset(stagingBuffer.offset());
-@@ -489,36 +489,20 @@
+@@ -473,36 +444,20 @@
              VkImageSubresourceLayers imageSubresource = region.imageSubresource();
              imageSubresource.aspectMask(1);
              imageSubresource.mipLevel(mipLevel);
@@ -515,18 +419,18 @@
  
      @Override
 -    public void copyBufferToTexture(
--        final GpuBufferSlice source,
--        final int sourceX,
--        final int sourceY,
--        final int sourceWidth,
--        final int sourceHeight,
--        final GpuTexture destination,
--        final int destinationX,
--        final int destinationY,
--        final int copyWidth,
--        final int copyHeight,
--        final int mipLevel,
--        final int arrayLayer
+-        GpuBufferSlice source,
+-        int sourceX,
+-        int sourceY,
+-        int sourceWidth,
+-        int sourceHeight,
+-        GpuTexture destination,
+-        int destinationX,
+-        int destinationY,
+-        int copyWidth,
+-        int copyHeight,
+-        int mipLevel,
+-        int arrayLayer
 -    ) {
 +    public void copyBufferToTexture(GpuBufferSlice source, int sourceX, int sourceY, int sourceWidth, int sourceHeight, GpuTexture destination, int destinationX, int destinationY, int copyWidth, int copyHeight, int mipLevel, int arrayLayer) {
          int texelSize = destination.getFormat().blockSize();
@@ -537,7 +441,7 @@
          try (MemoryStack stack = MemoryStack.stackPush()) {
              org.lwjgl.vulkan.VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
              region.bufferOffset(source.offset() + skipBytes);
-@@ -531,30 +515,18 @@
+@@ -515,9 +470,7 @@
              imageSubresource.layerCount(1);
              region.imageOffset().set(destinationX, destinationY, 0);
              region.imageExtent().set(copyWidth, copyHeight, 1);
@@ -548,30 +452,7 @@
              this.memoryBarrier(stack);
          }
      }
- 
-     @Override
--    public void copyTextureToBuffer(final GpuTexture source, final GpuBuffer destination, final long offset, final Runnable callback, final int mipLevel) {
-+    public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, Runnable callback, int mipLevel) {
-         this.copyTextureToBuffer(source, destination, offset, callback, mipLevel, 0, 0, source.getWidth(mipLevel), source.getHeight(mipLevel));
-     }
- 
-     @Override
--    public void copyTextureToBuffer(
--        final GpuTexture source,
--        final GpuBuffer destination,
--        final long offset,
--        final Runnable callback,
--        final int mipLevel,
--        final int x,
--        final int y,
--        final int width,
--        final int height
--    ) {
-+    public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, Runnable callback, int mipLevel, int x, int y, int width, int height) {
-         try (MemoryStack stack = MemoryStack.stackPush()) {
-             org.lwjgl.vulkan.VkBufferImageCopy.Buffer copy = VkBufferImageCopy.calloc(1, stack);
-             copy.bufferOffset(offset);
-@@ -567,28 +539,16 @@
+@@ -536,18 +489,15 @@
              copy.imageExtent().set(width, height, 1);
              copy.bufferRowLength(width);
              copy.bufferImageHeight(height);
@@ -579,21 +460,11 @@
 +            VK12.vkCmdCopyImageToBuffer(this.commandBuffer(), ((VulkanGpuTexture) source).vkImage(), 1, ((VulkanGpuBuffer) destination).vkBuffer(), copy);
              this.memoryBarrier(stack);
          }
--
-         this.queueForDestroy(callback::run);
      }
  
      @Override
 -    public void copyTextureToTexture(
--        final GpuTexture source,
--        final GpuTexture destination,
--        final int mipLevel,
--        final int destX,
--        final int destY,
--        final int sourceX,
--        final int sourceY,
--        final int width,
--        final int height
+-        GpuTexture source, GpuTexture destination, int mipLevel, int destX, int destY, int sourceX, int sourceY, int width, int height
 -    ) {
 -        VulkanGpuTexture vulkanSrc = (VulkanGpuTexture)source;
 -        VulkanGpuTexture vulkanDst = (VulkanGpuTexture)destination;
@@ -604,12 +475,7 @@
          try (MemoryStack stack = MemoryStack.stackPush()) {
              VkImageSubresourceLayers subresourceLayers = VkImageSubresourceLayers.calloc(stack);
              subresourceLayers.mipLevel(mipLevel);
-@@ -606,11 +566,10 @@
-         }
-     }
- 
--    private boolean awaitSubmitCompletion(final long submitIndex, final long timeoutNS) {
-+    private boolean awaitSubmitCompletion(long submitIndex, long timeoutNS) {
+@@ -569,7 +519,6 @@
          if (this.completedSubmitIndex >= submitIndex) {
              return true;
          }
@@ -617,7 +483,7 @@
          if (submitIndex == this.currentSubmitIndex) {
              if (timeoutNS == 0L) {
                  return false;
-@@ -629,7 +588,6 @@
+@@ -588,7 +537,6 @@
                  if (completed) {
                      this.completedSubmitIndex = submitIndex;
                  }
@@ -625,7 +491,7 @@
                  return completed;
              }
          }
-@@ -638,15 +596,16 @@
+@@ -597,7 +545,9 @@
      @Override
      public GpuFence createFence() {
          return new GpuFence() {
@@ -635,8 +501,7 @@
              private boolean completed = false;
  
              @Override
--            public boolean awaitCompletion(final long timeoutMs) {
-+            public boolean awaitCompletion(long timeoutMs) {
+@@ -605,7 +555,6 @@
                  if (!this.completed) {
                      this.completed = VulkanCommandEncoder.this.awaitSubmitCompletion(this.submitIndex, timeoutMs);
                  }
@@ -644,13 +509,11 @@
                  return this.completed;
              }
  
-@@ -658,32 +617,24 @@
-     }
+@@ -618,31 +567,127 @@
  
      @Override
--    public void writeTimestamp(final GpuQueryPool pool, final int index) {
+     public void writeTimestamp(GpuQueryPool pool, int index) {
 -        long queryPool = ((VulkanQueryPool)pool).vkQueryPool();
-+    public void writeTimestamp(GpuQueryPool pool, int index) {
 +        long queryPool = ((VulkanQueryPool) pool).vkQueryPool();
          VK12.vkResetQueryPool(this.device.vkDevice(), queryPool, index, 1);
          KHRSynchronization2.vkCmdWriteTimestamp2KHR(this.commandBuffer(), 65536L, queryPool, index);
@@ -681,6 +544,108 @@
              return timestampPtr.get(0);
          }
      }
--}
-\ No newline at end of file
++
++    public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth, int regionX, int regionY, int regionWidth, int regionHeight, int mipLevel) {
++        try (GpuTextureView colorTextureView = this.device.createTextureView(colorTexture, mipLevel, 1);
++            GpuTextureView depthTextureView = this.device.createTextureView(depthTexture, mipLevel, 1);
++            MemoryStack stack = MemoryStack.stackPush()) {
++            var descriptor = net.optifine.shaders.vulkan.VulkanShaderRuntime.redirectMainTarget(colorTexture, depthTexture);
++            if (descriptor == null) {
++                descriptor = RenderPassDescriptor.builder(() -> "ClearColorDepthTextures").withColorAttachment(colorTextureView).withDepthAttachment(depthTextureView).withRenderArea(new RenderPass.RenderArea(0, 0, colorTexture.getWidth(mipLevel), colorTexture.getHeight(mipLevel))).build();
+ }
++            var area = descriptor.renderArea();
++            int x = Math.max(regionX, area.x());
++            int y = Math.max(regionY, area.y());
++            int width = Math.min(regionX + regionWidth, area.x() + area.width()) - x;
++            int height = Math.min(regionY + regionHeight, area.y() + area.height()) - y;
++            if (width <= 0 || height <= 0) {
++                return;
++            }
++            this.createRenderPass(descriptor);
++            assert this.currentRenderPass != null;
++            org.lwjgl.vulkan.VkClearRect.Buffer rects = VkClearRect.calloc(1, stack);
++            rects.baseArrayLayer(0);
++            rects.layerCount(1);
++            rects.rect().offset().set(x, y);
++            rects.rect().extent().set(width, height);
++            org.lwjgl.vulkan.VkClearAttachment.Buffer attachments = VkClearAttachment.calloc(descriptor.colorAttachments().size() + 1, stack);
++            VkClearValue colorClearValue = VkClearValue.calloc(stack);
++            VulkanUtils.putRGBA(colorClearValue.color(), clearColor);
++            for (int i = 0; i < descriptor.colorAttachments().size(); i++) {
++                if (descriptor.colorAttachments().get(i) != null) {
++                    attachments.get().aspectMask(VK12.VK_IMAGE_ASPECT_COLOR_BIT).colorAttachment(i).clearValue(colorClearValue);
++                }
++            }
++            VkClearValue depthClearValue = VkClearValue.calloc(stack);
++            VkClearDepthStencilValue clearValue = depthClearValue.depthStencil();
++            clearValue.depth((float) clearDepth);
++            if (descriptor.depthAttachment() != null) {
++                attachments.get().aspectMask(VK12.VK_IMAGE_ASPECT_DEPTH_BIT).clearValue(depthClearValue);
++            }
++            attachments.flip();
++            if (attachments.hasRemaining()) {
++                VK12.vkCmdClearAttachments(this.commandBuffer(), attachments, rects);
++            }
++            this.submitRenderPass();
++        }
++    }
++
++    private long beginNativeRenderPass(RenderPassDescriptor descriptor) {
++        try (MemoryStack stack = MemoryStack.stackPush()) {
++            int width = descriptor.attachments().getFirst().textureView().getWidth(0);
++            int height = descriptor.attachments().getFirst().textureView().getHeight(0);
++            VkRect2D vkRenderArea = VkRect2D.calloc(stack);
++            RenderPass.RenderArea renderArea = descriptor.renderArea();
++            vkRenderArea.extent().set(renderArea.width(), renderArea.height());
++            vkRenderArea.offset().set(renderArea.x(), renderArea.y());
++            LongBuffer attachments = stack.callocLong(descriptor.attachments().size());
++            org.lwjgl.vulkan.VkClearValue.Buffer clearValues = VkClearValue.calloc(descriptor.attachments().size(), stack);
++            for (int attachmentIndex = 0; attachmentIndex < descriptor.attachments().size(); attachmentIndex++) {
++                RenderPassDescriptor.Attachment attachment = descriptor.attachments().get(attachmentIndex);
++                attachments.put(attachmentIndex, ((VulkanGpuTextureView) attachment.textureView()).vkImageView());
++                if (attachment.clearValue() != null) {
++                    VkClearValue clearValue = clearValues.get(attachmentIndex);
++                    GpuFormat format = attachment.textureView().texture().getFormat();
++                    if (format.hasColorAspect()) {
++                        VkClearColorValue vkColorClear = clearValue.color();
++                        VulkanUtils.putRGBA(vkColorClear, attachment.clearValue().color());
++                    }
++                    if (format.hasDepthAspect() || format.hasStencilAspect()) {
++                        VkClearDepthStencilValue depthStencilClear = clearValue.depthStencil();
++                        depthStencilClear.depth(attachment.clearValue().depth());
++                        depthStencilClear.stencil(attachment.clearValue().stencil());
++                    }
++                }
++            }
++            long renderPass = this.device.renderpassCache().getRenderPass(descriptor.layout(), descriptor.attachments());
++            VkFramebufferCreateInfo framebufferCreateInfo = VkFramebufferCreateInfo.calloc(stack).sType$Default();
++            framebufferCreateInfo.renderPass(renderPass);
++            framebufferCreateInfo.pAttachments(attachments);
++            framebufferCreateInfo.width(width);
++            framebufferCreateInfo.height(height);
++            framebufferCreateInfo.layers(1);
++            LongBuffer framebufferReturn = stack.callocLong(1);
++            VulkanUtils.crashIfFailure(this.device, VK12.vkCreateFramebuffer(this.device.vkDevice(), framebufferCreateInfo, null, framebufferReturn), "Failed to create VkFramebuffer");
++            long framebuffer = framebufferReturn.get(0);
++            this.queueForDestroy(() -> VK12.vkDestroyFramebuffer(this.device.vkDevice(), framebuffer, null));
++            VkRenderPassBeginInfo beginInfo = VkRenderPassBeginInfo.calloc(stack).sType$Default();
++            beginInfo.renderPass(renderPass);
++            beginInfo.framebuffer(framebuffer);
++            beginInfo.renderArea(vkRenderArea);
++            beginInfo.pClearValues(clearValues);
++            VkSubpassBeginInfo subpassBeginInfo = VkSubpassBeginInfo.calloc(stack).sType$Default();
++            subpassBeginInfo.contents(0);
++            VK12.vkCmdBeginRenderPass2(this.commandBuffer(), beginInfo, subpassBeginInfo);
++            return renderPass;
++        }
++    }
++
++    long restartShaderRenderPass(RenderPassDescriptor descriptor) {
++        try (MemoryStack stack = MemoryStack.stackPush()) {
++            VK12.vkCmdEndRenderPass2(this.commandBuffer(), VkSubpassEndInfoKHR.calloc(stack).sType$Default());
++            VulkanCommandEncoder.memoryBarrier(this.commandBuffer(), stack);
++        }
++        return this.beginNativeRenderPass(descriptor);
++    }
 +}
++

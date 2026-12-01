@@ -2,7 +2,7 @@ package net.optifine.shaders.opengl;
 
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.backend.opengl.GlConst;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.OptiFineGlStateManager;
 
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -29,12 +29,17 @@ public class MultiTextureRenderer {
             int firstIndexIn,
             int indexTypeIn,
             MultiTextureData multiTextureData) {
+        draw(drawMode, baseVertexIn, firstIndexIn, indexTypeIn, multiTextureData, 0);
+    }
+
+    public static void draw(PrimitiveTopology drawMode, int baseVertexIn, int firstIndexIn,
+            int indexTypeIn, MultiTextureData multiTextureData, int textureUnit) {
         shaders = Config.isShaders();
         SpriteRenderData[] srds = multiTextureData.getSpriteRenderDatas();
 
         for (int i = 0; i < srds.length; i++) {
             SpriteRenderData srd = srds[i];
-            draw(drawMode, baseVertexIn, firstIndexIn, indexTypeIn, srd);
+            draw(drawMode, baseVertexIn, firstIndexIn, indexTypeIn, srd, textureUnit);
         }
     }
 
@@ -43,10 +48,14 @@ public class MultiTextureRenderer {
             int baseVertexIn,
             int firstIndexIn,
             int indexTypeIn,
-            SpriteRenderData srd) {
+            SpriteRenderData srd, int textureUnit) {
         TextureAtlasSprite sprite = srd.getSprite();
         int[] positions = srd.getPositions();
         int[] counts = srd.getCounts();
+        // The native sampler unit depends on which uniforms survive compilation.
+        // Bind the sprite to Sampler0's actual unit and use its texture parameters.
+        OptiFineGlStateManager._activeTexture(33984 + textureUnit);
+        OptiFineGlStateManager.bindSampler(textureUnit, 0);
         sprite.bindSpriteTexture();
         if (shaders) {
             int normalTex =
@@ -67,7 +76,7 @@ public class MultiTextureRenderer {
         }
 
         prepareDrawParameters(drawMode, baseVertexIn, firstIndexIn, indexTypeIn, positions, counts);
-        GlStateManager.glMultiDrawElementsBaseVertex(
+        OptiFineGlStateManager.glMultiDrawElementsBaseVertex(
                 GlConst.toGl(drawMode),
                 bufferCounts,
                 indexTypeIn,

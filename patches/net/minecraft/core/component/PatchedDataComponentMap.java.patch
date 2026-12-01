@@ -1,19 +1,13 @@
 --- a/net/minecraft/core/component/PatchedDataComponentMap.java
 +++ b/net/minecraft/core/component/PatchedDataComponentMap.java
-@@ -7,63 +7,71 @@
- import java.util.ArrayList;
- import java.util.Iterator;
- import java.util.List;
-+import java.util.Map.Entry;
- import java.util.Objects;
- import java.util.Set;
--import java.util.Map.Entry;
+@@ -12,12 +12,21 @@
+ import java.util.Map.Entry;
  import java.util.stream.Collectors;
+ import org.jspecify.annotations.Nullable;
 +import net.minecraft.client.Minecraft;
 +import net.minecraft.nbt.CompoundTag;
 +import net.minecraft.nbt.NbtOps;
 +import net.minecraft.world.level.Level;
- import org.jspecify.annotations.Nullable;
  
  public final class PatchedDataComponentMap implements DataComponentMap {
 +
@@ -23,22 +17,12 @@
 +
      private boolean copyOnWrite;
  
--    public PatchedDataComponentMap(final DataComponentMap prototype) {
 +    private CompoundTag tag;
 +
-+    public PatchedDataComponentMap(DataComponentMap prototype) {
+     public PatchedDataComponentMap(DataComponentMap prototype) {
          this(prototype, Reference2ObjectMaps.emptyMap(), true);
      }
- 
--    private PatchedDataComponentMap(final DataComponentMap prototype, final Reference2ObjectMap<DataComponentType<?>, Object> patch, final boolean copyOnWrite) {
-+    private PatchedDataComponentMap(DataComponentMap prototype, Reference2ObjectMap<DataComponentType<?>, Object> patch, boolean copyOnWrite) {
-         this.prototype = prototype;
-         this.patch = patch;
-         this.copyOnWrite = copyOnWrite;
-     }
- 
--    public static PatchedDataComponentMap fromPatch(final DataComponentMap prototype, final DataComponentPatch patch) {
-+    public static PatchedDataComponentMap fromPatch(DataComponentMap prototype, DataComponentPatch patch) {
+@@ -32,7 +41,6 @@
          if (isPatchSanitized(prototype, patch.map)) {
              return new PatchedDataComponentMap(prototype, patch.map, true);
          }
@@ -46,13 +30,7 @@
          PatchedDataComponentMap map = new PatchedDataComponentMap(prototype);
          map.applyPatch(patch);
          return map;
-     }
- 
--    private static boolean isPatchSanitized(final DataComponentMap prototype, final Reference2ObjectMap<DataComponentType<?>, Object> patch) {
-+    private static boolean isPatchSanitized(DataComponentMap prototype, Reference2ObjectMap<DataComponentType<?>, Object> patch) {
-         for (Entry<DataComponentType<?>, Object> entry : Reference2ObjectMaps.fastIterable(patch)) {
-             Object defaultValue = prototype.get(entry.getKey());
-             Object value = entry.getValue();
+@@ -45,17 +53,16 @@
              if (value.equals(defaultValue)) {
                  return false;
              }
@@ -66,24 +44,23 @@
      }
  
      @Override
--    public <T> @Nullable T get(final DataComponentType<? extends T> type) {
+-    public <T> @Nullable T get(DataComponentType<? extends T> type) {
 +    @Nullable
 +    public <T> T get(DataComponentType<? extends T> type) {
          return DataComponentPatch.getFromPatchAndPrototype(this.patch, this.prototype, type);
      }
  
--    public boolean hasNonDefault(final DataComponentType<?> type) {
-+    public boolean hasNonDefault(DataComponentType<?> type) {
+@@ -63,7 +70,8 @@
          return this.patch.containsKey(type);
      }
  
--    public <T> @Nullable T set(final DataComponentType<T> type, final @Nullable T value) {
+-    public <T> @Nullable T set(DataComponentType<T> type, @Nullable T value) {
 +    @Nullable
 +    public <T> T set(DataComponentType<T> type, @Nullable T value) {
          this.ensureMapOwnership();
          T defaultValue = this.prototype.get(type);
          Object lastValue;
-@@ -72,15 +80,16 @@
+@@ -72,11 +80,12 @@
          } else {
              lastValue = this.patch.put(type, Removed.nullToRemoved(value));
          }
@@ -93,18 +70,13 @@
 +        return lastValue != null ? Objects.requireNonNullElse((T) Removed.removedToNull(lastValue), defaultValue) : defaultValue;
      }
  
--    public <T> @Nullable T set(final TypedDataComponent<T> value) {
+-    public <T> @Nullable T set(TypedDataComponent<T> value) {
 +    @Nullable
 +    public <T> T set(TypedDataComponent<T> value) {
          return this.set(value.type(), value.value());
      }
  
--    public <T> T remove(final DataComponentType<? extends T> type) {
-+    public <T> T remove(DataComponentType<? extends T> type) {
-         this.ensureMapOwnership();
-         T defaultValue = this.prototype.get(type);
-         Object lastValue;
-@@ -89,19 +98,17 @@
+@@ -89,13 +98,11 @@
          } else {
              lastValue = this.patch.remove(type);
          }
@@ -113,37 +85,11 @@
 +        return (T) (lastValue != null ? Removed.removedToNull(lastValue) : defaultValue);
      }
  
--    public void applyPatch(final DataComponentPatch patch) {
-+    public void applyPatch(DataComponentPatch patch) {
+     public void applyPatch(DataComponentPatch patch) {
          this.ensureMapOwnership();
 -
          for (Entry<DataComponentType<?>, Object> entry : Reference2ObjectMaps.fastIterable(patch.map)) {
              this.applyPatch(entry.getKey(), entry.getValue());
-         }
-     }
- 
--    private void applyPatch(final DataComponentType<?> type, final Object value) {
-+    private void applyPatch(DataComponentType<?> type, Object value) {
-         Object defaultValue = this.prototype.get(type);
-         if (Removed.isNotRemoved(value)) {
-             if (value.equals(defaultValue)) {
-@@ -116,7 +123,7 @@
-         }
-     }
- 
--    public void restorePatch(final DataComponentPatch patch) {
-+    public void restorePatch(DataComponentPatch patch) {
-         this.ensureMapOwnership();
-         this.patch.clear();
-         this.patch.putAll(patch.map);
-@@ -127,7 +134,7 @@
-         this.patch.clear();
-     }
- 
--    public void setAll(final DataComponentMap components) {
-+    public void setAll(DataComponentMap components) {
-         for (TypedDataComponent<?> entry : components) {
-             entry.applyTo(this);
          }
 @@ -145,9 +152,7 @@
          if (this.patch.isEmpty()) {
@@ -209,25 +155,21 @@
          this.copyOnWrite = true;
          return new DataComponentPatch(this.patch);
      }
-@@ -218,10 +215,8 @@
-     }
+@@ -219,9 +216,7 @@
  
      @Override
--    public boolean equals(final Object obj) {
+     public boolean equals(@Nullable Object obj) {
 -        return this == obj
 -            ? true
 -            : obj instanceof PatchedDataComponentMap otherMap && this.prototype.equals(otherMap.prototype) && this.patch.equals(otherMap.patch);
-+    public boolean equals(Object obj) {
 +        return this == obj ? true : obj instanceof PatchedDataComponentMap otherMap && this.prototype.equals(otherMap.prototype) && this.patch.equals(otherMap.patch);
      }
  
      @Override
-@@ -233,4 +228,19 @@
+@@ -233,4 +228,20 @@
      public String toString() {
          return "{" + this.stream().map(TypedDataComponent::toString).collect(Collectors.joining(", ")) + "}";
      }
--}
-\ No newline at end of file
 +
 +    public CompoundTag getTag() {
 +        if (this.tag == null) {
@@ -235,7 +177,7 @@
 +            if (world != null) {
 +                DataComponentPatch patch = this.asPatch();
 +                this.tag = (CompoundTag) DataComponentPatch.CODEC.encodeStart(world.registryAccess().createSerializationContext(NbtOps.INSTANCE), patch).getOrThrow();
-+            }
+ }
 +        }
 +        return this.tag;
 +    }
@@ -244,3 +186,4 @@
 +        this.tag = null;
 +    }
 +}
++

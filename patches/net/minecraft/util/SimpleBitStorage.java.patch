@@ -1,12 +1,10 @@
 --- a/net/minecraft/util/SimpleBitStorage.java
 +++ b/net/minecraft/util/SimpleBitStorage.java
-@@ -2,252 +2,67 @@
- 
- import java.util.Arrays;
+@@ -4,242 +4,57 @@
  import java.util.function.IntConsumer;
-+import net.optifine.util.ArrayCaches;
  import org.apache.commons.lang3.Validate;
  import org.jspecify.annotations.Nullable;
++import net.optifine.util.ArrayCaches;
  
  public class SimpleBitStorage implements BitStorage {
 -    private static final int[] MAGIC = new int[]{
@@ -223,12 +221,11 @@
 +
      private final int divideShift;
  
--    public SimpleBitStorage(final int bits, final int size, final int[] values) {
 +    private boolean dataFromCache = false;
 +
 +    private static ArrayCaches dataCaches = new ArrayCaches(new int[] { 256, 342, 410, 456 }, long.class, 256);
 +
-+    public SimpleBitStorage(int bits, int size, int[] values) {
+     public SimpleBitStorage(int bits, int size, int[] values) {
          this(bits, size);
          int outputIndex = 0;
 -
@@ -257,15 +254,13 @@
          }
      }
  
--    public SimpleBitStorage(final int bits, final int size) {
+     public SimpleBitStorage(int bits, int size) {
 -        this(bits, size, (long[])null);
-+    public SimpleBitStorage(int bits, int size) {
 +        this(bits, size, (long[]) null);
      }
  
--    public SimpleBitStorage(final int bits, final int size, final long @Nullable [] data) {
-+    public SimpleBitStorage(int bits, int size, long @Nullable [] data) {
-         Validate.inclusiveBetween(1L, 32L, bits);
+     public SimpleBitStorage(int bits, int size, long @Nullable [] data) {
+@@ -247,7 +62,7 @@
          this.size = size;
          this.bits = bits;
          this.mask = (1L << bits) - 1L;
@@ -274,7 +269,7 @@
          int row = 3 * (this.valuesPerLong - 1);
          this.divideMul = MAGIC[row + 0];
          this.divideAdd = MAGIC[row + 1];
-@@ -257,33 +72,32 @@
+@@ -257,7 +72,6 @@
              if (data.length != requiredLength) {
                  throw new SimpleBitStorage.InitializationException("Invalid length given for storage, got: " + data.length + " but expected: " + requiredLength);
              }
@@ -282,11 +277,8 @@
              this.data = data;
          } else {
              this.data = new long[requiredLength];
-         }
-     }
- 
--    private int cellIndex(final int bitIndex) {
-+    private int cellIndex(int bitIndex) {
+@@ -267,7 +81,7 @@
+     private int cellIndex(int bitIndex) {
          long mul = Integer.toUnsignedLong(this.divideMul);
          long add = Integer.toUnsignedLong(this.divideAdd);
 -        return (int)(bitIndex * mul + add >> 32 >> this.divideShift);
@@ -294,10 +286,7 @@
      }
  
      @Override
--    public int getAndSet(final int index, final int value) {
-+    public int getAndSet(int index, int value) {
-         Validate.inclusiveBetween(0L, this.size - 1, index);
-         Validate.inclusiveBetween(0L, this.mask, value);
+@@ -277,7 +91,7 @@
          int cellIndex = this.cellIndex(index);
          long cellValue = this.data[cellIndex];
          int bitIndex = (index - cellIndex * this.valuesPerLong) * this.bits;
@@ -306,19 +295,7 @@
          this.data[cellIndex] = cellValue & ~(this.mask << bitIndex) | (value & this.mask) << bitIndex;
          return oldValue;
      }
- 
-     @Override
--    public void set(final int index, final int value) {
-+    public void set(int index, int value) {
-         Validate.inclusiveBetween(0L, this.size - 1, index);
-         Validate.inclusiveBetween(0L, this.mask, value);
-         int cellIndex = this.cellIndex(index);
-@@ -293,26 +107,24 @@
-     }
- 
-     @Override
--    public void fill(final int value) {
-+    public void fill(int value) {
+@@ -297,12 +111,10 @@
          Validate.inclusiveBetween(0L, this.mask, value);
          long cellValue = value & this.mask;
          int offset = this.bits;
@@ -331,10 +308,7 @@
          Arrays.fill(this.data, cellValue);
      }
  
-     @Override
--    public int get(final int index) {
-+    public int get(int index) {
-         Validate.inclusiveBetween(0L, this.size - 1, index);
+@@ -312,7 +124,7 @@
          int cellIndex = this.cellIndex(index);
          long cellValue = this.data[cellIndex];
          int bitIndex = (index - cellIndex * this.valuesPerLong) * this.bits;
@@ -343,12 +317,9 @@
      }
  
      @Override
-@@ -331,12 +143,11 @@
-     }
- 
+@@ -333,10 +145,9 @@
      @Override
--    public void getAll(final IntConsumer output) {
-+    public void getAll(IntConsumer output) {
+     public void getAll(IntConsumer output) {
          int count = 0;
 -
          for (long cellValue : this.data) {
@@ -358,12 +329,8 @@
                  cellValue >>= this.bits;
                  if (++count >= this.size) {
                      return;
-@@ -346,27 +157,22 @@
-     }
- 
-     @Override
--    public void unpack(final int[] output) {
-+    public void unpack(int[] output) {
+@@ -349,24 +160,19 @@
+     public void unpack(int[] output) {
          int dataLength = this.data.length;
          int outputOffset = 0;
 -
@@ -389,7 +356,7 @@
                  cellValue >>= this.bits;
              }
          }
-@@ -374,12 +180,26 @@
+@@ -374,12 +180,27 @@
  
      @Override
      public BitStorage copy() {
@@ -411,12 +378,10 @@
 +    }
 +
      public static class InitializationException extends RuntimeException {
--        private InitializationException(final String message) {
 +
-+        private InitializationException(String message) {
+         private InitializationException(String message) {
              super(message);
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

@@ -1,9 +1,9 @@
 --- a/net/minecraft/client/renderer/texture/MipmapGenerator.java
 +++ b/net/minecraft/client/renderer/texture/MipmapGenerator.java
-@@ -7,22 +7,26 @@
+@@ -7,11 +7,16 @@
  import net.minecraft.util.ARGB;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import net.optifine.Mipmaps;
 +import net.optifine.texture.IColorBlender;
  
@@ -17,11 +17,7 @@
      private static final float STRICT_ALPHA_CUTOFF = 0.3F;
  
      private MipmapGenerator() {
-     }
- 
--    private static float alphaTestCoverage(final NativeImage image, final float alphaRef, final float alphaScale) {
-+    private static float alphaTestCoverage(NativeImage image, float alphaRef, float alphaScale) {
-         int width = image.getWidth();
+@@ -22,7 +27,6 @@
          int height = image.getHeight();
          float coverage = 0.0F;
          int subsample_count = 4;
@@ -40,7 +36,7 @@
                      for (int subsample_x = 0; subsample_x < 4; subsample_x++) {
                          float fx = (subsample_x + 0.5F) / 4.0F;
                          float alpha = alpha00 * (1.0F - fx) * (1.0F - fy) + alpha10 * fx * (1.0F - fy) + alpha01 * (1.0F - fx) * fy + alpha11 * fx * fy;
-@@ -42,15 +44,13 @@
+@@ -42,11 +44,9 @@
                          }
                      }
                  }
@@ -52,11 +48,6 @@
          return coverage / ((width - 1) * (height - 1));
      }
  
--    private static void scaleAlphaToCoverage(final NativeImage image, final float desiredCoverage, final float alphaRef, final float alphaCutoffBias) {
-+    private static void scaleAlphaToCoverage(NativeImage image, float desiredCoverage, float alphaRef, float alphaCutoffBias) {
-         float minAlphaScale = 0.0F;
-         float maxAlphaScale = 4.0F;
-         float alphaScale = 1.0F;
 @@ -58,7 +58,6 @@
          float bestError = Float.MAX_VALUE;
          int width = image.getWidth();
@@ -86,17 +77,12 @@
          for (int y = 0; y < height; y++) {
              for (int x = 0; x < width; x++) {
                  int pixel = image.getPixel(x, y);
-@@ -91,76 +86,70 @@
+@@ -91,67 +86,66 @@
          }
      }
  
 -    public static NativeImage[] generateMipLevels(
--        final Identifier name,
--        final NativeImage[] currentMips,
--        final int newMipLevel,
--        MipmapStrategy mipmapStrategy,
--        final float alphaCutoffBias,
--        final Transparency transparency
+-        Identifier name, NativeImage[] currentMips, int newMipLevel, MipmapStrategy mipmapStrategy, float alphaCutoffBias, Transparency transparency
 -    ) {
 +    public static NativeImage[] generateMipLevels(Identifier name, NativeImage[] currentMips, int newMipLevel, MipmapStrategy mipmapStrategy, float alphaCutoffBias, Transparency transparency) {
 +        return generateMipLevels(name, currentMips, newMipLevel, mipmapStrategy, alphaCutoffBias, transparency, null);
@@ -178,12 +164,7 @@
          return result;
      }
  
--    private static int darkenedAlphaBlend(final int color1, final int color2, final int color3, final int color4) {
-+    private static int darkenedAlphaBlend(int color1, int color2, int color3, int color4) {
-         float aTotal = 0.0F;
-         float rTotal = 0.0F;
-         float gTotal = 0.0F;
-@@ -171,34 +160,28 @@
+@@ -166,34 +160,29 @@
              gTotal += ARGB.srgbToLinearChannel(ARGB.green(color1));
              bTotal += ARGB.srgbToLinearChannel(ARGB.blue(color1));
          }
@@ -218,6 +199,5 @@
 -        );
 +        return ARGB.color(ARGB.linearToSrgbChannel(aTotal), ARGB.linearToSrgbChannel(rTotal), ARGB.linearToSrgbChannel(gTotal), ARGB.linearToSrgbChannel(bTotal));
      }
--}
-\ No newline at end of file
-+}
+ }
++

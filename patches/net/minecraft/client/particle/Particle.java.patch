@@ -1,15 +1,10 @@
 --- a/net/minecraft/client/particle/Particle.java
 +++ b/net/minecraft/client/particle/Particle.java
-@@ -9,51 +9,82 @@
- import net.minecraft.util.Mth;
- import net.minecraft.util.RandomSource;
- import net.minecraft.world.entity.Entity;
-+import net.minecraft.world.level.block.state.BlockState;
- import net.minecraft.world.phys.AABB;
- import net.minecraft.world.phys.Vec3;
+@@ -14,35 +14,66 @@
  import net.minecraft.world.phys.shapes.CollisionContext;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
++import net.minecraft.world.level.block.state.BlockState;
 +import net.optifine.BlockPosM;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
@@ -67,13 +62,12 @@
 +
      protected boolean speedUpWhenYMotionIsBlocked = false;
  
--    protected Particle(final ClientLevel level, final double x, final double y, final double z) {
 +    private BlockPosM blockPosM = new BlockPosM();
 +
-+    protected Particle(ClientLevel level, double x, double y, double z) {
+     protected Particle(ClientLevel level, double x, double y, double z) {
          this.level = level;
          this.setSize(0.2F, 0.2F);
-         this.setPos(x, y, z);
+@@ -50,7 +81,7 @@
          this.xo = x;
          this.yo = y;
          this.zo = z;
@@ -81,41 +75,7 @@
 +        this.lifetime = (int) (4.0F / (this.random.nextFloat() * 0.9F + 0.1F));
      }
  
--    public Particle(final ClientLevel level, final double x, final double y, final double z, final double xa, final double ya, final double za) {
-+    public Particle(ClientLevel level, double x, double y, double z, double xa, double ya, double za) {
-         this(level, x, y, z);
-         this.xd = xa + (this.random.nextFloat() * 2.0F - 1.0F) * 0.4F;
-         this.yd = ya + (this.random.nextFloat() * 2.0F - 1.0F) * 0.4F;
-@@ -65,25 +96,25 @@
-         this.zd = this.zd / dd * speed * 0.4F;
-     }
- 
--    public Particle setPower(final float power) {
-+    public Particle setPower(float power) {
-         this.xd *= power;
-         this.yd = (this.yd - 0.1F) * power + 0.1F;
-         this.zd *= power;
-         return this;
-     }
- 
--    public void setParticleSpeed(final double xd, final double yd, final double zd) {
-+    public void setParticleSpeed(double xd, double yd, double zd) {
-         this.xd = xd;
-         this.yd = yd;
-         this.zd = zd;
-     }
- 
--    public Particle scale(final float scale) {
-+    public Particle scale(float scale) {
-         this.setSize(0.2F * scale, 0.2F * scale);
-         return this;
-     }
- 
--    public void setLifetime(final int lifetime) {
-+    public void setLifetime(int lifetime) {
-         this.lifetime = lifetime;
-     }
- 
+     public Particle(ClientLevel level, double x, double y, double z, double xa, double ya, double za) {
 @@ -104,7 +135,6 @@
                  this.xd *= 1.1;
                  this.zd *= 1.1;
@@ -135,24 +95,6 @@
  
      public abstract ParticleRenderType getGroup();
  
-@@ -126,7 +159,7 @@
-         this.removed = true;
-     }
- 
--    protected void setSize(final float w, final float h) {
-+    protected void setSize(float w, float h) {
-         if (w != this.bbWidth || h != this.bbHeight) {
-             this.bbWidth = w;
-             this.bbHeight = h;
-@@ -137,7 +170,7 @@
-         }
-     }
- 
--    public void setPos(final double x, final double y, final double z) {
-+    public void setPos(double x, double y, double z) {
-         this.x = x;
-         this.y = y;
-         this.z = z;
 @@ -151,29 +184,23 @@
              double originalXa = xa;
              double originalYa = ya;
@@ -185,25 +127,7 @@
              if (originalZa != za) {
                  this.zd = 0.0;
              }
-@@ -187,7 +214,7 @@
-         this.z = (aabb.minZ + aabb.maxZ) / 2.0;
-     }
- 
--    protected int getLightCoords(final float a) {
-+    protected int getLightCoords(float a) {
-         BlockPos pos = BlockPos.containing(this.x, this.y, this.z);
-         return this.level.hasChunkAt(pos) ? LightCoordsUtil.getLightCoords(this.level, pos) : 15728640;
-     }
-@@ -200,7 +227,7 @@
-         return this.bb;
-     }
- 
--    public void setBoundingBox(final AABB bb) {
-+    public void setBoundingBox(AABB bb) {
-         this.bb = bb;
-     }
- 
-@@ -208,21 +235,58 @@
+@@ -208,7 +235,45 @@
          return Optional.empty();
      }
  
@@ -244,17 +168,12 @@
 +        return new Vec3(this.x, this.y, this.z);
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
      public record LifetimeAlpha(float startAlpha, float endAlpha, float startAtNormalizedAge, float endAtNormalizedAge) {
 +
          public static final Particle.LifetimeAlpha ALWAYS_OPAQUE = new Particle.LifetimeAlpha(1.0F, 1.0F, 0.0F, 1.0F);
  
          public boolean isOpaque() {
-             return this.startAlpha >= 1.0F && this.endAlpha >= 1.0F;
-         }
- 
--        public float currentAlphaForAge(final int age, final int lifetime, final float partialTickTime) {
-+        public float currentAlphaForAge(int age, int lifetime, float partialTickTime) {
+@@ -219,9 +284,9 @@
              if (Mth.equal(this.startAlpha, this.endAlpha)) {
                  return this.startAlpha;
              }
@@ -263,6 +182,5 @@
              return Mth.clampedLerp(timeNormalized, this.startAlpha, this.endAlpha);
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

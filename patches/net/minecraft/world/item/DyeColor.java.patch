@@ -1,46 +1,28 @@
 --- a/net/minecraft/world/item/DyeColor.java
 +++ b/net/minecraft/world/item/DyeColor.java
-@@ -15,18 +15,23 @@
- import net.minecraft.network.codec.ByteBufCodecs;
- import net.minecraft.network.codec.StreamCodec;
- import net.minecraft.server.level.ServerLevel;
-+import net.minecraft.tags.TagKey;
- import net.minecraft.util.ARGB;
-+import net.minecraft.util.ByIdMap.OutOfBoundsStrategy;
- import net.minecraft.util.ByIdMap;
-+import net.minecraft.util.StringRepresentable.EnumCodec;
- import net.minecraft.util.StringRepresentable;
- import net.minecraft.world.item.crafting.CraftingInput;
- import net.minecraft.world.item.crafting.CraftingRecipe;
- import net.minecraft.world.item.crafting.RecipeHolder;
+@@ -18,8 +18,13 @@
  import net.minecraft.world.item.crafting.RecipeType;
- import net.minecraft.world.level.material.MapColor;
-+import net.optifine.reflect.Reflector;
  import org.jetbrains.annotations.Contract;
  import org.jspecify.annotations.Nullable;
++import net.minecraft.tags.TagKey;
++import net.minecraft.util.ARGB;
++import net.minecraft.util.StringRepresentable.EnumCodec;
++import net.optifine.reflect.Reflector;
  
  public enum DyeColor implements StringRepresentable {
 +
-     WHITE(0, "white", 16383998, MapColor.SNOW, MapColor.TERRACOTTA_WHITE, 15790320, 16777215),
-     ORANGE(1, "orange", 16351261, MapColor.COLOR_ORANGE, MapColor.TERRACOTTA_ORANGE, 15435844, 16738335),
-     MAGENTA(2, "magenta", 13061821, MapColor.COLOR_MAGENTA, MapColor.TERRACOTTA_MAGENTA, 12801229, 16711935),
-@@ -45,31 +50,37 @@
-     BLACK(15, "black", 1908001, MapColor.COLOR_BLACK, MapColor.TERRACOTTA_BLACK, 1973019, 0);
+     WHITE(0, "white"),
+     ORANGE(1, "orange"),
+     MAGENTA(2, "magenta"),
+@@ -38,18 +43,29 @@
+     BLACK(15, "black");
  
      public static final List<DyeColor> VALUES = List.of(values());
--    private static final IntFunction<DyeColor> BY_ID = ByIdMap.continuous(DyeColor::getId, VALUES.toArray(DyeColor[]::new), ByIdMap.OutOfBoundsStrategy.ZERO);
--    private static final Int2ObjectOpenHashMap<DyeColor> BY_FIREWORK_COLOR = new Int2ObjectOpenHashMap<>(
--        VALUES.stream().collect(Collectors.toMap(v -> v.fireworkColor, v -> (DyeColor)v))
--    );
 -    public static final StringRepresentable.EnumCodec<DyeColor> CODEC = StringRepresentable.fromEnum(DyeColor::values);
-+
-+    private static final IntFunction<DyeColor> BY_ID = ByIdMap.continuous(DyeColor::getId, VALUES.toArray(DyeColor[]::new), OutOfBoundsStrategy.ZERO);
-+
-+    private static final Int2ObjectOpenHashMap<DyeColor> BY_FIREWORK_COLOR = new Int2ObjectOpenHashMap<>(VALUES.stream().collect(Collectors.toMap(v -> v.fireworkColor, v -> (DyeColor) v)));
 +
 +    public static EnumCodec<DyeColor> CODEC = StringRepresentable.fromEnum(DyeColor::values);
 +
-     public static final StreamCodec<ByteBuf, DyeColor> STREAM_CODEC = ByteBufCodecs.idMapper(BY_ID, DyeColor::getId);
+     public static final EnumStreamCodec<DyeColor> STREAM_CODEC = ByteBufCodecs.enumCodec(DyeColor.class, DyeColor::getId);
 +
      @Deprecated
 -    public static final Codec<DyeColor> LEGACY_ID_CODEC = Codec.BYTE.xmap(DyeColor::byId, color -> (byte)color.id);
@@ -49,81 +31,36 @@
      private final int id;
 +
      private final String name;
-+
-     private final MapColor mapColor;
-+
-     private final MapColor terracottaColor;
--    private final int textureDiffuseColor;
-+
-+    private int textureDiffuseColor;
-+
-     private final int fireworkColor;
-+
-     private final int textColor;
  
--    DyeColor(
--        final int id,
--        final String name,
--        final int textureDiffuseColor,
--        final MapColor mapColor,
--        final MapColor terracottaColor,
--        final int fireworkColor,
--        final int textColor
--    ) {
+     DyeColor(int id, String name) {
+         this.id = id;
+         this.name = name;
++        this.dyesTag = TagKey.create(Registries.ITEM, net.minecraft.resources.Identifier.fromNamespaceAndPath("forge", "dyes/" + name));
++        this.dyedTag = TagKey.create(Registries.ITEM, net.minecraft.resources.Identifier.fromNamespaceAndPath("forge", "dyed/" + name));
+     }
+ 
 +    private final TagKey<Item> dyesTag;
 +
 +    private final TagKey<Item> dyedTag;
 +
-+    DyeColor(int id, String name, int textureDiffuseColor, MapColor mapColor, MapColor terracottaColor, int fireworkColor, int textColor) {
-         this.id = id;
-         this.name = name;
-         this.mapColor = mapColor;
-@@ -77,6 +88,8 @@
-         this.textColor = ARGB.opaque(textColor);
-         this.textureDiffuseColor = ARGB.opaque(textureDiffuseColor);
-         this.fireworkColor = fireworkColor;
-+        this.dyesTag = (TagKey<Item>) Reflector.ForgeItemTags_create.call("forge", "dyes/" + name);
-+        this.dyedTag = (TagKey<Item>) Reflector.ForgeItemTags_create.call("forge", "dyed/" + name);
-     }
- 
      public int getId() {
-@@ -107,17 +120,19 @@
-         return this.textColor;
+         return this.id;
      }
- 
--    public static DyeColor byId(final int id) {
-+    public static DyeColor byId(int id) {
-         return BY_ID.apply(id);
+@@ -63,7 +79,8 @@
      }
  
      @Contract("_,!null->!null;_,null->_")
--    public static @Nullable DyeColor byName(final String name, final @Nullable DyeColor def) {
+-    public static @Nullable DyeColor byName(String name, @Nullable DyeColor def) {
 +    @Nullable
 +    public static DyeColor byName(String name, @Nullable DyeColor def) {
          DyeColor result = CODEC.byName(name);
          return result != null ? result : def;
      }
- 
--    public static @Nullable DyeColor byFireworkColor(final int color) {
-+    @Nullable
-+    public static DyeColor byFireworkColor(int color) {
-         return BY_FIREWORK_COLOR.get(color);
-     }
- 
-@@ -131,7 +146,7 @@
-         return this.name;
-     }
- 
--    public static DyeColor getMixedColor(final ServerLevel level, final DyeColor dyeColor1, final DyeColor dyeColor2) {
-+    public static DyeColor getMixedColor(ServerLevel level, DyeColor dyeColor1, DyeColor dyeColor2) {
-         DyeColor mixedColor = findColorMixInRecipes(level, dyeColor1, dyeColor2);
-         if (mixedColor != null) {
-             return mixedColor;
-@@ -140,18 +155,17 @@
+@@ -87,18 +104,17 @@
          }
      }
  
--    private static @Nullable DyeColor findColorMixInRecipes(final ServerLevel level, final DyeColor dyeColor1, final DyeColor dyeColor2) {
+-    private static @Nullable DyeColor findColorMixInRecipes(ServerLevel level, DyeColor dyeColor1, DyeColor dyeColor2) {
 +    @Nullable
 +    private static DyeColor findColorMixInRecipes(ServerLevel level, DyeColor dyeColor1, DyeColor dyeColor2) {
          DataComponentLookup<Item> itemComponents = level.registryAccess().lookupOrThrow(Registries.ITEM).componentLookup();
@@ -140,18 +77,29 @@
          for (Holder<Item> dye1Item : dye1Items) {
              for (Holder<Item> dye2Item : dye2Items) {
                  CraftingInput input = CraftingInput.of(2, 1, List.of(new ItemStack(dye1Item), new ItemStack(dye2Item)));
-@@ -165,7 +179,23 @@
+@@ -112,7 +128,37 @@
                  }
              }
          }
 -
          return null;
      }
--}
-\ No newline at end of file
++
++    private int textureDiffuseColor;
++
++    private boolean customTextureDiffuseColor;
++
++    public int getTextureDiffuseColor() {
++        return this.customTextureDiffuseColor ? this.textureDiffuseColor : net.minecraft.util.CommonColors.TEXTURE_TINT_COLORS.pick(this);
+ }
++
++    public boolean hasCustomTextureDiffuseColor() {
++        return this.customTextureDiffuseColor;
++    }
 +
 +    public void setTextureDiffuseColor(int color) {
-+        this.textureDiffuseColor = color;
++        this.textureDiffuseColor = ARGB.opaque(color);
++        this.customTextureDiffuseColor = true;
 +    }
 +
 +    public TagKey<Item> getTag() {
@@ -167,3 +115,4 @@
 +        return (DyeColor) Reflector.ForgeHooks_getDyeColorFromItemStack.call(stack);
 +    }
 +}
++

@@ -6,7 +6,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import java.util.Properties;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import net.optifine.render.BufferUploader;
 import net.optifine.render.Tesselator;
@@ -119,7 +119,7 @@ public class CustomLoadingScreen {
         bufferbuilder.addVertex(width, 0.0F, 0.0F).setUv(du + uMax, dv).setColor(255, 255, 255, 255);
         bufferbuilder.addVertex(0.0F, 0.0F, 0.0F).setUv(du, dv).setColor(255, 255, 255, 255);
         BufferUploader.draw(
-            RenderPipelines.GUI_TEXTURED, bufferbuilder.buildOrThrow(), () -> "CustomLoadingScreen.background", this.locationTexture, FilterMode.NEAREST
+            net.minecraft.client.gui.GuiPipeline.TEXTURED.pipeline(), bufferbuilder.buildOrThrow(), () -> "CustomLoadingScreen.background", this.locationTexture, FilterMode.NEAREST
         );
     }
 }

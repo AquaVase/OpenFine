@@ -9,7 +9,7 @@
 +
      private static final HexFormat HEX_FORMAT = HexFormat.of().withUpperCase();
  
--    public static @Nullable Monitor tryCreate(final int id) {
+-    public static @Nullable Monitor tryCreate(int id) {
 +    @Nullable
 +    public static Monitor tryCreate(int id) {
          String name = queryMonitorName(id);
@@ -33,44 +33,18 @@
              SDL_Rect var14 = SDL_Rect.malloc(stack);
              if (!SDLVideo.SDL_GetDisplayBounds(id, var14)) {
                  LOGGER.warn("Failed to query monitor bounds of {}: {}", name, SDLError.SDL_GetError());
-@@ -63,20 +63,20 @@
-         }
-     }
- 
--    private static String queryMonitorName(final int id) {
-+    private static String queryMonitorName(int id) {
-         String monitorName = Objects.requireNonNullElse(SDLVideo.SDL_GetDisplayName(id), "unknown");
-         return monitorName + "[0x" + HEX_FORMAT.toHexDigits(id) + "]";
-     }
- 
--    public VideoMode getPreferredVideoMode(final Optional<VideoMode> expectedMode) {
-+    public VideoMode getPreferredVideoMode(Optional<VideoMode> expectedMode) {
-         return expectedMode.filter(this.videoModes::contains).orElse(this.currentMode);
-     }
- 
--    public int indexOfMode(final VideoMode expectedMode) {
-+    public int indexOfMode(VideoMode expectedMode) {
-         return this.videoModes.indexOf(expectedMode);
-     }
- 
--    public VideoMode mode(final int mode) {
-+    public VideoMode mode(int mode) {
-         return this.videoModes.get(mode);
-     }
- 
-@@ -88,4 +88,13 @@
+@@ -88,4 +88,14 @@
      public String toString() {
          return String.format(Locale.ROOT, "%s(%s at (%d,%d))", this.name, this.currentMode, this.x, this.y);
      }
--}
-\ No newline at end of file
 +
 +    public static VideoMode getVideoMode(List<VideoMode> modes, int width, int height) {
 +        VideoMode best = null;
 +        for (VideoMode mode : modes) {
 +            if (mode.getWidth() == width && mode.getHeight() == height && (best == null || mode.getRefreshRate() > best.getRefreshRate()))
 +                best = mode;
-+        }
+ }
 +        return best;
 +    }
 +}
++

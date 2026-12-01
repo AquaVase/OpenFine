@@ -10,7 +10,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.render.GuiRenderer;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.util.Mth;
 import net.optifine.reflect.Reflector;
 import net.optifine.render.ProjectionMatrixBuffer;
@@ -151,7 +151,7 @@ public class Lagometer {
 
             renderTimeDivider(0, timesFrame.length, 33333333L, 196, 196, 196, displayHeight, buffer);
             renderTimeDivider(0, timesFrame.length, 16666666L, 196, 196, 196, displayHeight, buffer);
-            tess.draw(RenderPipelines.LINES, buffer, () -> "Lagometer");
+            tess.draw(RenderPipelines.lines(new RenderPipelines.LinesParameters(net.minecraft.client.renderer.pipeline.variant.LineRenderPipelineVariant.SOLID, null)), buffer, () -> "Lagometer");
             ShaderRenderState._enableCull();
             ShaderRenderState._depthMask(true);
             ShaderBackends.get().draw().textureEnabled(true);

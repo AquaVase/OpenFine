@@ -1,15 +1,15 @@
 --- a/net/minecraft/client/color/ColorLerper.java
 +++ b/net/minecraft/client/color/ColorLerper.java
-@@ -9,25 +9,15 @@
- import net.minecraft.world.item.DyeColor;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -7,30 +7,18 @@
+ import net.minecraft.world.level.block.ColorCollection;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
  
  @OnlyIn(Dist.CLIENT)
  public class ColorLerper {
--    public static final DyeColor[] MUSIC_NOTE_COLORS = new DyeColor[]{
+-    public static final DyeColor[] MUSIC_NOTE_DYES = new DyeColor[]{
 -        DyeColor.WHITE,
 -        DyeColor.LIGHT_GRAY,
 -        DyeColor.LIGHT_BLUE,
@@ -23,69 +23,60 @@
 -        DyeColor.RED,
 -        DyeColor.MAGENTA
 -    };
+-    private static final ColorCollection<Integer> SHEEP_COLORS = ColorCollection.zipMap(
+-        ColorCollection.VALUES, CommonColors.TEXTURE_TINT_COLORS, (dye, color) -> getModifiedColor(dye, color, 0.75F)
+-    );
+-    private static final ColorCollection<Integer> MUSIC_NOTE_COLORS = ColorCollection.zipMap(
+-        ColorCollection.VALUES, CommonColors.TEXTURE_TINT_COLORS, (dye, color) -> getModifiedColor(dye, color, 1.25F)
+-    );
  
--    public static int getLerpedColor(final ColorLerper.Type type, final float tick) {
-+    public static final DyeColor[] MUSIC_NOTE_COLORS = new DyeColor[] { DyeColor.WHITE, DyeColor.LIGHT_GRAY, DyeColor.LIGHT_BLUE, DyeColor.BLUE, DyeColor.CYAN, DyeColor.GREEN, DyeColor.LIME, DyeColor.YELLOW, DyeColor.ORANGE, DyeColor.PINK, DyeColor.RED, DyeColor.MAGENTA };
++    public static final DyeColor[] MUSIC_NOTE_DYES = new DyeColor[] { DyeColor.WHITE, DyeColor.LIGHT_GRAY, DyeColor.LIGHT_BLUE, DyeColor.BLUE, DyeColor.CYAN, DyeColor.GREEN, DyeColor.LIME, DyeColor.YELLOW, DyeColor.ORANGE, DyeColor.PINK, DyeColor.RED, DyeColor.MAGENTA };
 +
-+    public static int getLerpedColor(ColorLerper.Type type, float tick) {
++    private static final ColorCollection<Integer> SHEEP_COLORS = ColorCollection.zipMap(ColorCollection.VALUES, CommonColors.TEXTURE_TINT_COLORS, (dye, color) -> getModifiedColor(dye, color, 0.75F));
++
++    private static final ColorCollection<Integer> MUSIC_NOTE_COLORS = ColorCollection.zipMap(ColorCollection.VALUES, CommonColors.TEXTURE_TINT_COLORS, (dye, color) -> getModifiedColor(dye, color, 1.25F));
++
+     public static int getLerpedColor(ColorLerper.Type type, float tick) {
          int tickCount = Mth.floor(tick);
          int value = tickCount / type.colorDuration;
-         int colorCount = type.colors.length;
-@@ -36,42 +26,40 @@
+@@ -40,26 +28,25 @@
          float subStep = (tickCount % type.colorDuration + Mth.frac(tick)) / type.colorDuration;
-         int color1 = type.getColor(type.colors[c1]);
-         int color2 = type.getColor(type.colors[c2]);
+         int color1 = type.getColor(type.dyes[c1]);
+         int color2 = type.getColor(type.dyes[c2]);
 +        if (Config.isCustomColors() && type == ColorLerper.Type.SHEEP) {
-+            color1 = CustomColors.getSheepColors(type.colors[c1], color1);
-+            color2 = CustomColors.getSheepColors(type.colors[c2], color2);
++            color1 = CustomColors.getSheepColors(type.dyes[c1], color1);
++            color2 = CustomColors.getSheepColors(type.dyes[c2], color2);
 +        }
          return ARGB.srgbLerp(subStep, color1, color2);
      }
  
--    private static int getModifiedColor(final DyeColor color, final float brightness) {
-+    private static int getModifiedColor(DyeColor color, float brightness) {
-         if (color == DyeColor.WHITE) {
-             return -1644826;
-         }
--
-         int src = color.getTextureDiffuseColor();
--        return ARGB.color(
--            255,
--            Mth.clamp(Mth.floor(ARGB.red(src) * brightness), 0, 255),
--            Mth.clamp(Mth.floor(ARGB.green(src) * brightness), 0, 255),
--            Mth.clamp(Mth.floor(ARGB.blue(src) * brightness), 0, 255)
--        );
-+        return ARGB.color(255, Mth.clamp(Mth.floor(ARGB.red(src) * brightness), 0, 255), Mth.clamp(Mth.floor(ARGB.green(src) * brightness), 0, 255), Mth.clamp(Mth.floor(ARGB.blue(src) * brightness), 0, 255));
+     private static int getModifiedColor(DyeColor color, int src, float brightness) {
+-        return color == DyeColor.WHITE
+-            ? -1644826
+-            : ARGB.color(
+-                255,
+-                Math.clamp(Mth.floor(ARGB.red(src) * brightness), 0, 255),
+-                Math.clamp(Mth.floor(ARGB.green(src) * brightness), 0, 255),
+-                Math.clamp(Mth.floor(ARGB.blue(src) * brightness), 0, 255)
+-            );
++        return color == DyeColor.WHITE ? -1644826 : ARGB.color(255, Math.clamp(Mth.floor(ARGB.red(src) * brightness), 0, 255), Math.clamp(Mth.floor(ARGB.green(src) * brightness), 0, 255), Math.clamp(Mth.floor(ARGB.blue(src) * brightness), 0, 255));
      }
  
-     @OnlyIn(Dist.CLIENT)
      public enum Type {
--        SHEEP(25, DyeColor.values(), 0.75F),
--        MUSIC_NOTE(30, ColorLerper.MUSIC_NOTE_COLORS, 1.25F);
+-        SHEEP(25, DyeColor.values(), ColorLerper.SHEEP_COLORS),
+-        MUSIC_NOTE(30, ColorLerper.MUSIC_NOTE_DYES, ColorLerper.MUSIC_NOTE_COLORS);
  
-+        SHEEP(25, DyeColor.values(), 0.75F), MUSIC_NOTE(30, ColorLerper.MUSIC_NOTE_COLORS, 1.25F);
++        SHEEP(25, DyeColor.values(), ColorLerper.SHEEP_COLORS), MUSIC_NOTE(30, ColorLerper.MUSIC_NOTE_DYES, ColorLerper.MUSIC_NOTE_COLORS);
 +
          private final int colorDuration;
 +
-         private final Map<DyeColor, Integer> colorByDye;
+         private final ColorCollection<Integer> colors;
 +
-         private final DyeColor[] colors;
+         private final DyeColor[] dyes;
  
--        Type(final int colorDuration, final DyeColor[] colors, final float brightness) {
-+        Type(int colorDuration, DyeColor[] colors, float brightness) {
-             this.colorDuration = colorDuration;
--            this.colorByDye = Maps.newHashMap(
--                Arrays.stream(colors).collect(Collectors.toMap(d -> (DyeColor)d, color -> ColorLerper.getModifiedColor(color, brightness)))
--            );
-+            this.colorByDye = Maps.newHashMap(Arrays.stream(colors).collect(Collectors.toMap(d -> (DyeColor) d, color -> ColorLerper.getModifiedColor(color, brightness))));
-             this.colors = colors;
-         }
- 
--        public final int getColor(final DyeColor dyeColor) {
-+        public final int getColor(DyeColor dyeColor) {
-             return this.colorByDye.get(dyeColor);
+         Type(int colorDuration, DyeColor[] dyes, ColorCollection<Integer> colors) {
+@@ -73,3 +60,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

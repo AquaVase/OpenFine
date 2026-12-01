@@ -3,7 +3,7 @@ package net.optifine.util;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.font.FontTexture;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -41,7 +41,7 @@ public class GpuMemory {
         TextureManager textureManager = Minecraft.getInstance().getTextureManager();
         long sum = 0L;
 
-        for (AbstractTexture texture : textureManager.getTextures()) {
+        for (TextureHandle texture : textureManager.getTextures()) {
             long size = getTextureSize(texture);
             if (Config.isShaders()) {
                 size *= 3L;
@@ -53,7 +53,7 @@ public class GpuMemory {
         return sum;
     }
 
-    public static long getTextureSize(AbstractTexture texture) {
+    public static long getTextureSize(TextureHandle texture) {
         if (texture instanceof DynamicTexture dt) {
             NativeImage img = dt.getPixels();
             if (img != null) {

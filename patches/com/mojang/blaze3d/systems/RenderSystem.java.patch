@@ -1,40 +1,35 @@
 --- a/com/mojang/blaze3d/systems/RenderSystem.java
 +++ b/com/mojang/blaze3d/systems/RenderSystem.java
-@@ -16,6 +16,10 @@
- import com.mojang.renderpearl.api.pipeline.IndexType;
- import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
- import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+@@ -1,5 +1,7 @@
+ package com.mojang.blaze3d.systems;
+ 
++import com.mojang.renderpearl.backend.opengl.OptiFineGlStateManager;
++
+ import com.mojang.blaze3d.ProjectionType;
+ import com.mojang.blaze3d.buffers.Std140SizeCalculator;
+ import com.mojang.blaze3d.pipeline.PipelineBuilder;
+@@ -28,7 +30,6 @@
+ import net.minecraft.client.renderer.DynamicGpuData;
+ import net.minecraft.util.ArrayListDeque;
+ import net.minecraft.util.Mth;
+-import net.minecraft.util.TimeSource;
+ import net.minecraft.util.Util;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+@@ -42,17 +43,43 @@
+ import org.lwjgl.sdl.SDLTimer;
+ import org.lwjgl.system.MemoryUtil;
+ import org.slf4j.Logger;
 +import com.mojang.renderpearl.backend.opengl.GlCommandEncoder;
 +import com.mojang.renderpearl.backend.opengl.GlDebugLabel;
 +import com.mojang.renderpearl.backend.opengl.GlDevice;
 +import com.mojang.renderpearl.backend.opengl.GlStateManager;
- import java.nio.ByteBuffer;
- import java.util.Locale;
- import java.util.concurrent.atomic.AtomicBoolean;
-@@ -23,16 +27,21 @@
- import java.util.function.IntConsumer;
- import net.minecraft.SharedConstants;
- import net.minecraft.client.renderer.DynamicGpuData;
 +import net.minecraft.client.renderer.fog.FogRenderer;
- import net.minecraft.util.ArrayListDeque;
- import net.minecraft.util.Mth;
--import net.minecraft.util.TimeSource;
 +import net.minecraft.util.TimeSource.NanoTimeSource;
- import net.minecraft.util.Util;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.shaders.Shaders;
- import org.joml.Matrix4f;
- import org.joml.Matrix4fStack;
 +import org.joml.Vector4f;
- import org.jspecify.annotations.Nullable;
- import org.lwjgl.Version;
 +import org.lwjgl.opengl.GL;
- import org.lwjgl.sdl.SDLError;
- import org.lwjgl.sdl.SDLHints;
- import org.lwjgl.sdl.SDLInit;
-@@ -42,14 +51,29 @@
  
  @OnlyIn(Dist.CLIENT)
  public class RenderSystem {
@@ -43,12 +38,11 @@
 +
      public static final double DEFAULT_DEPTH_CLEAR_VALUE = 0.0;
 +
-     public static final int MINIMUM_ATLAS_TEXTURE_SIZE = 1024;
-+
      public static final int PROJECTION_MATRIX_UBO_SIZE = new Std140SizeCalculator().putMat4f().get();
 -    private static @Nullable Thread renderThread;
 -    private static @Nullable GpuDevice DEVICE;
 -    private static @Nullable GpuBackend BACKEND;
+-    private static @Nullable PipelineBuilder PIPELINE_BUILDER;
 +
 +    @Nullable
 +    private static Thread renderThread;
@@ -62,12 +56,15 @@
 +    @Nullable
 +    private static GpuBackend BACKEND;
 +
++    @Nullable
++    private static PipelineBuilder PIPELINE_BUILDER;
++
      private static final RenderSystem.AutoStorageIndexBuffer sharedSequential = new RenderSystem.AutoStorageIndexBuffer(1, 1, IntConsumer::accept);
 +
      private static final RenderSystem.AutoStorageIndexBuffer sharedSequentialQuad = new RenderSystem.AutoStorageIndexBuffer(4, 6, (c, i) -> {
          c.accept(i);
          c.accept(i + 1);
-@@ -58,6 +82,7 @@
+@@ -61,6 +88,7 @@
          c.accept(i + 3);
          c.accept(i);
      });
@@ -75,7 +72,7 @@
      private static final RenderSystem.AutoStorageIndexBuffer sharedSequentialLines = new RenderSystem.AutoStorageIndexBuffer(4, 6, (c, i) -> {
          c.accept(i);
          c.accept(i + 1);
-@@ -66,50 +91,79 @@
+@@ -69,23 +97,51 @@
          c.accept(i + 2);
          c.accept(i + 1);
      });
@@ -118,8 +115,6 @@
 +    @Nullable
 +    private static DynamicGpuData dynamicGpuData;
 +
-     private static final ScissorState scissorStateForRenderTypeDraws = new ScissorState();
-+
      private static final SamplerCache samplerCache = new SamplerCache();
 -    private static @Nullable PipelineCache fallbackPipelineCache;
 -    private static @Nullable PipelineCache currentPipelineCache;
@@ -137,9 +132,7 @@
      public static SamplerCache getSamplerCache() {
          return samplerCache;
      }
- 
--    public static void setFallbackPipelineCache(final PipelineCache pipelineCache) {
-+    public static void setFallbackPipelineCache(PipelineCache pipelineCache) {
+@@ -94,24 +150,24 @@
          if (fallbackPipelineCache != null) {
              throw new IllegalStateException("Fallback pipeline cache already set");
          }
@@ -147,7 +140,7 @@
          fallbackPipelineCache = pipelineCache;
      }
  
--    public static @Nullable PipelineCache setCurrentPipelineCache(final PipelineCache pipelineCache) {
+-    public static @Nullable PipelineCache setCurrentPipelineCache(PipelineCache pipelineCache) {
 +    @Nullable
 +    public static PipelineCache setCurrentPipelineCache(PipelineCache pipelineCache) {
          PipelineCache oldCache = currentPipelineCache;
@@ -155,11 +148,11 @@
          return oldCache;
      }
  
--    public static @Nullable CompiledRenderPipeline getCompiledPipelineNullable(final RenderPipeline pipeline) {
+-    public static @Nullable CompiledRenderPipeline getCompiledPipelineNullable(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
 +    @Nullable
-+    public static CompiledRenderPipeline getCompiledPipelineNullable(RenderPipeline pipeline) {
++    public static CompiledRenderPipeline getCompiledPipelineNullable(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
          if (currentPipelineCache != null) {
-             CompiledRenderPipeline cachedPipeline = currentPipelineCache.get(pipeline);
+             CompiledRenderPipeline cachedPipeline = currentPipelineCache.get(pipeline, subpass);
              if (cachedPipeline != null) {
                  return cachedPipeline;
              }
@@ -168,16 +161,20 @@
          if (fallbackPipelineCache == null) {
              throw new IllegalStateException("Fallback pipeline cache not yet set");
          } else {
-@@ -117,7 +171,7 @@
+@@ -128,11 +184,19 @@
          }
      }
  
--    public static CompiledRenderPipeline getCompiledPipeline(final RenderPipeline pipeline) {
 +    public static CompiledRenderPipeline getCompiledPipeline(RenderPipeline pipeline) {
-         CompiledRenderPipeline compiledPipeline = getCompiledPipelineNullable(pipeline);
-         if (compiledPipeline != null) {
-             return compiledPipeline;
-@@ -130,7 +184,6 @@
++        return getCompiledPipeline(pipeline, net.optifine.render.RenderPassContext.activeSubpass());
++    }
++
++    @Nullable
++    public static CompiledRenderPipeline getCompiledPipelineNullable(RenderPipeline pipeline) {
++        return getCompiledPipelineNullable(pipeline, net.optifine.render.RenderPassContext.activeSubpass());
++    }
++
+     public static void initRenderThread() {
          if (renderThread != null) {
              throw new IllegalStateException("Could not initialize render thread");
          }
@@ -185,29 +182,9 @@
          renderThread = Thread.currentThread();
      }
  
-@@ -148,7 +201,7 @@
-         return new IllegalStateException("Rendersystem called from wrong thread");
-     }
+@@ -170,9 +234,13 @@
  
--    public static void pollEvents(final SDLEventHandler eventHandler) {
-+    public static void pollEvents(SDLEventHandler eventHandler) {
-         pollEventsWaitStart.set(Util.getMillis());
-         pollingEvents.set(true);
-         eventHandler.pollEvents();
-@@ -159,30 +212,35 @@
-         return pollingEvents.get() && Util.getMillis() - pollEventsWaitStart.get() > 200L;
-     }
- 
--    public static void pumpEvents(final SDLEventHandler eventHandler) {
-+    public static void pumpEvents(SDLEventHandler eventHandler) {
-         pollEventsWaitStart.set(Util.getMillis());
-         pollingEvents.set(true);
-         eventHandler.pumpEvents();
-         pollingEvents.set(false);
-     }
- 
--    public static void setShaderFog(final GpuBufferSlice fog) {
-+    public static void setShaderFog(GpuBufferSlice fog) {
+     public static void setShaderFog(GpuBufferSlice fog) {
          shaderFog = fog;
 +        if (Config.isShaders()) {
 +            FogRenderer.setShadersFog(fog);
@@ -220,8 +197,7 @@
          return shaderFog;
      }
  
--    public static void setShaderLights(final GpuBufferSlice buffer) {
-+    public static void setShaderLights(GpuBufferSlice buffer) {
+@@ -180,7 +248,8 @@
          shaderLightDirections = buffer;
      }
  
@@ -231,12 +207,7 @@
          return shaderLightDirections;
      }
  
--    public static void enableScissorForRenderTypeDraws(final int x, final int y, final int width, final int height) {
-+    public static void enableScissorForRenderTypeDraws(int x, int y, int width, int height) {
-         scissorStateForRenderTypeDraws.enable(x, y, width, height);
-     }
- 
-@@ -198,7 +256,7 @@
+@@ -188,7 +257,7 @@
          return String.format(Locale.ROOT, "LWJGL version %s", Version.getVersion());
      }
  
@@ -245,21 +216,17 @@
          SdlDebug.init();
          SDLInit.SDL_SetAppMetadataProperty("SDL.app.metadata.name", "Minecraft");
          SDLInit.SDL_SetAppMetadataProperty("SDL.app.metadata.version", SharedConstants.getCurrentVersion().name());
-@@ -220,25 +278,27 @@
-         }
-     }
- 
--    public static void initRenderer(final GpuDevice device) {
-+    public static void initRenderer(GpuDevice device) {
+@@ -213,22 +282,24 @@
          if (DEVICE != null) {
              throw new IllegalStateException("RenderSystem.DEVICE already initialized");
          }
 -
          DEVICE = device;
+         PIPELINE_BUILDER = new PipelineBuilder(DEVICE);
          dynamicGpuData = new DynamicGpuData();
          samplerCache.initialize();
 +        if (device.isOpenGl()) {
-+            GlStateManager.init(GL.getCapabilities());
++            OptiFineGlStateManager.init(GL.getCapabilities());
 +        } else {
 +            Config.initDisplay();
      }
@@ -277,7 +244,7 @@
          sharedSequential.close();
          sharedSequentialQuad.close();
          sharedSequentialLines.close();
-@@ -246,13 +306,12 @@
+@@ -236,11 +307,9 @@
          if (dynamicGpuData != null) {
              dynamicGpuData.close();
          }
@@ -285,19 +252,11 @@
          if (DEVICE != null) {
              DEVICE.close();
          }
-     }
- 
--    public static void trackBackendLibraryForShutdown(final GpuBackend backend) {
-+    public static void trackBackendLibraryForShutdown(GpuBackend backend) {
-         BACKEND = backend;
-     }
- 
-@@ -267,11 +326,17 @@
-         modelViewStack.clear();
-     }
- 
--    public static void setProjectionMatrix(final GpuBufferSlice projectionMatrixBuffer, final ProjectionType type) {
-+    public static void setProjectionMatrix(GpuBufferSlice projectionMatrixBuffer, ProjectionType type) {
+-
+         if (PIPELINE_BUILDER != null) {
+             PIPELINE_BUILDER.close();
+         }
+@@ -265,7 +334,13 @@
          assertOnRenderThread();
          RenderSystem.projectionMatrixBuffer = projectionMatrixBuffer;
          projectionType = type;
@@ -311,7 +270,7 @@
  
      public static void backupProjectionMatrix() {
          assertOnRenderThread();
-@@ -283,9 +348,16 @@
+@@ -277,9 +352,16 @@
          assertOnRenderThread();
          projectionMatrixBuffer = savedProjectionMatrixBuffer;
          projectionType = savedProjectionType;
@@ -329,12 +288,9 @@
          assertOnRenderThread();
          return projectionMatrixBuffer;
      }
-@@ -300,21 +372,24 @@
-         return modelViewStack;
-     }
+@@ -296,11 +378,13 @@
  
--    public static RenderSystem.AutoStorageIndexBuffer getSequentialBuffer(final PrimitiveTopology primitiveTopology) {
-+    public static RenderSystem.AutoStorageIndexBuffer getSequentialBuffer(PrimitiveTopology primitiveTopology) {
+     public static RenderSystem.AutoStorageIndexBuffer getSequentialBuffer(PrimitiveTopology primitiveTopology) {
          assertOnRenderThread();
 -
 -        return switch (primitiveTopology) {
@@ -351,8 +307,7 @@
          };
      }
  
--    public static void setGlobalSettingsUniform(final GpuBuffer buffer) {
-+    public static void setGlobalSettingsUniform(GpuBuffer buffer) {
+@@ -308,7 +392,8 @@
          globalSettingsUniform = buffer;
      }
  
@@ -362,11 +317,10 @@
          return globalSettingsUniform;
      }
  
-@@ -323,7 +398,35 @@
+@@ -317,22 +402,52 @@
          return projectionType;
      }
  
--    public static void queueFencedTask(final Runnable task) {
 +    public static void setColorToAttribute(boolean colorToAttribute) {
 +        if (Config.isShaders()) {
 +            if (RenderSystem.colorToAttribute != colorToAttribute) {
@@ -395,11 +349,16 @@
 +        return shaderColor;
 +    }
 +
-+    public static void queueFencedTask(Runnable task) {
+     public static void queueFencedTask(Runnable task) {
          PENDING_FENCES.addLast(new RenderSystem.GpuAsyncTask(task, getDevice().createCommandEncoder().createFence()));
      }
  
-@@ -332,13 +435,11 @@
++    public static void queueFencedTask(Runnable task, GpuFence fence) {
++        PENDING_FENCES.addLast(new RenderSystem.GpuAsyncTask(task, fence));
++    }
++
+     public static void executePendingTasks() {
+         for (RenderSystem.GpuAsyncTask task = PENDING_FENCES.peekFirst(); task != null; task = PENDING_FENCES.peekFirst()) {
              if (!task.fence.awaitCompletion(0L)) {
                  return;
              }
@@ -413,7 +372,7 @@
              PENDING_FENCES.removeFirst();
          }
      }
-@@ -351,7 +452,8 @@
+@@ -345,7 +460,8 @@
          }
      }
  
@@ -423,13 +382,7 @@
          return DEVICE;
      }
  
-@@ -367,22 +469,19 @@
-         }
-     }
- 
--    public static void bindDefaultUniforms(final RenderPass renderPass) {
-+    public static void bindDefaultUniforms(RenderPass renderPass) {
-         GpuBufferSlice projectionMatrix = getProjectionMatrixBuffer();
+@@ -374,17 +490,14 @@
          if (projectionMatrix != null) {
              renderPass.setUniform("Projection", projectionMatrix);
          }
@@ -447,10 +400,17 @@
          GpuBufferSlice shaderLights = getShaderLights();
          if (shaderLights != null) {
              renderPass.setUniform("Lighting", shaderLights);
-@@ -396,16 +495,45 @@
+@@ -399,18 +512,46 @@
+ 
+     public static boolean isMultidrawIndirectAvailable() {
+         DeviceInfo deviceInfo = getDevice().getDeviceInfo();
+-        return deviceInfo.limits().maxDrawIndirectDrawCount() > 0
+-            && deviceInfo.features().nonZeroFirstInstance()
+-            && !deviceInfo.hintsAndWorkarounds().multiDrawIndirectHasKnownIssues();
++        return deviceInfo.limits().maxDrawIndirectDrawCount() > 0 && deviceInfo.features().nonZeroFirstInstance() && !deviceInfo.hintsAndWorkarounds().multiDrawIndirectHasKnownIssues();
      }
  
-     @OnlyIn(Dist.CLIENT)
++    @OnlyIn(Dist.CLIENT)
 +    public static GlDebugLabel getDebugLabels() {
 +        return DEVICE.isOpenGl() ? DEVICE.getGlDevice().debugLabels() : NO_GL_DEBUG_LABELS;
 +    }
@@ -490,35 +450,8 @@
 +
          private int maxRequestedIndexCount;
  
--        private AutoStorageIndexBuffer(final int vertexStride, final int indexStride, final RenderSystem.AutoStorageIndexBuffer.IndexGenerator generator) {
-+        private AutoStorageIndexBuffer(int vertexStride, int indexStride, RenderSystem.AutoStorageIndexBuffer.IndexGenerator generator) {
-             this.vertexStride = vertexStride;
-             this.indexStride = indexStride;
-             this.generator = generator;
-@@ -418,11 +546,11 @@
-             }
-         }
- 
--        public boolean hasStorage(final int indexCount) {
-+        public boolean hasStorage(int indexCount) {
-             return indexCount <= this.indexCount;
-         }
- 
--        public void requestIndexCount(final int indexCount) {
-+        public void requestIndexCount(int indexCount) {
-             this.maxRequestedIndexCount = Math.max(this.maxRequestedIndexCount, indexCount);
-         }
- 
-@@ -430,7 +558,7 @@
-             this.ensureStorage(this.maxRequestedIndexCount);
-         }
- 
--        public GpuBuffer getBuffer(final int indexCount) {
-+        public GpuBuffer getBuffer(int indexCount) {
-             this.requestIndexCount(indexCount);
-             this.ensureStorage(indexCount);
-             return this.buffer;
-@@ -440,7 +568,7 @@
+         private AutoStorageIndexBuffer(int vertexStride, int indexStride, RenderSystem.AutoStorageIndexBuffer.IndexGenerator generator) {
+@@ -448,7 +589,7 @@
              return this.buffer;
          }
  
@@ -527,7 +460,7 @@
              if (!this.hasStorage(indexCount)) {
                  indexCount = Mth.roundToward(indexCount * 2, this.indexStride);
                  RenderSystem.LOGGER.debug("Growing IndexBuffer: Old limit {}, new limit {}.", this.indexCount, indexCount);
-@@ -449,33 +577,30 @@
+@@ -457,33 +598,30 @@
                  IndexType type = IndexType.least(vertexCount);
                  int bufferSize = Mth.roundToward(indexCount * type.bytes, 4);
                  ByteBuffer data = MemoryUtil.memAlloc(bufferSize);
@@ -557,9 +490,8 @@
              }
          }
  
--        private it.unimi.dsi.fastutil.ints.IntConsumer intConsumer(final ByteBuffer buffer) {
+         private it.unimi.dsi.fastutil.ints.IntConsumer intConsumer(ByteBuffer buffer) {
 -            switch (this.type) {
-+        private it.unimi.dsi.fastutil.ints.IntConsumer intConsumer(ByteBuffer buffer) {
 +            switch(this.type) {
                  case SHORT:
 -                    return value -> buffer.putShort((short)value);
@@ -567,9 +499,9 @@
                  case INT:
                  default:
                      return buffer::putInt;
-@@ -488,11 +613,16 @@
+@@ -495,10 +633,16 @@
+         }
  
-         @OnlyIn(Dist.CLIENT)
          private interface IndexGenerator {
 -            void accept(final it.unimi.dsi.fastutil.ints.IntConsumer consumer, final int start);
 +
@@ -577,13 +509,11 @@
          }
      }
  
-     @OnlyIn(Dist.CLIENT)
      private record GpuAsyncTask(Runnable callback, GpuFence fence) {
      }
--}
-\ No newline at end of file
 +
 +    public static com.mojang.renderpearl.api.textures.GpuTextureView outputColorTextureOverride;
-+    public static com.mojang.renderpearl.api.textures.GpuTextureView outputDepthTextureOverride;
 +
-+}
++    public static com.mojang.renderpearl.api.textures.GpuTextureView outputDepthTextureOverride;
+ }
++

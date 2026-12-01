@@ -114,8 +114,8 @@ public class ConnectedTextures {
 
             Block blockNeighbour = stateNeighbour.getBlock();
             if (block instanceof StainedGlassPaneBlock && blockNeighbour instanceof StainedGlassPaneBlock) {
-                DyeColor color = ((StainedGlassPaneBlock)block).getColor();
-                DyeColor colorNeighbour = ((StainedGlassPaneBlock)blockNeighbour).getColor();
+                int color = ((StainedGlassPaneBlock)block).getColor();
+                int colorNeighbour = ((StainedGlassPaneBlock)blockNeighbour).getColor();
                 if (color != colorNeighbour) {
                     return false;
                 }

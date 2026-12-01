@@ -1,0 +1,134 @@
+--- a/net/minecraft/client/gui/components/AbstractCycleButton.java
++++ b/net/minecraft/client/gui/components/AbstractCycleButton.java
+@@ -20,30 +20,26 @@
+ 
+ @OnlyIn(Dist.CLIENT)
+ public abstract class AbstractCycleButton<Value> extends AbstractButton implements ResettableOptionWidget {
++
+     public static final BooleanSupplier DEFAULT_ALT_LIST_SELECTOR = () -> Minecraft.getInstance().hasAltDown();
++
+     protected final Supplier<Value> defaultValueSupplier;
++
+     protected final Component name;
++
+     protected int index;
++
+     protected Value value;
++
+     protected final AbstractCycleButton.ValueListSupplier<Value> values;
++
+     protected final Function<Value, Component> valueStringifier;
++
+     protected final AbstractCycleButton.OnValueChange<Value> onValueChange;
++
+     protected final OptionInstance.TooltipSupplier<Value> tooltipSupplier;
+ 
+-    public AbstractCycleButton(
+-        int x,
+-        int y,
+-        int width,
+-        int height,
+-        Component name,
+-        int index,
+-        Value value,
+-        Supplier<Value> defaultValueSupplier,
+-        AbstractCycleButton.ValueListSupplier<Value> values,
+-        Function<Value, Component> valueStringifier,
+-        AbstractCycleButton.OnValueChange<Value> onValueChange,
+-        OptionInstance.TooltipSupplier<Value> tooltipSupplier
+-    ) {
++    public AbstractCycleButton(int x, int y, int width, int height, Component name, int index, Value value, Supplier<Value> defaultValueSupplier, AbstractCycleButton.ValueListSupplier<Value> values, Function<Value, Component> valueStringifier, AbstractCycleButton.OnValueChange<Value> onValueChange, OptionInstance.TooltipSupplier<Value> tooltipSupplier) {
+         super(x, y, width, height, Component.empty());
+         this.name = name;
+         this.index = index;
+@@ -69,6 +65,7 @@
+     }
+ 
+     private void cycleValue(int delta) {
++        this.beforeCycleValue(delta);
+         List<Value> list = this.values.getSelectedList();
+         this.index = Mth.positiveModulo(this.index + delta, list.size());
+         Value newValue = list.get(this.index);
+@@ -88,7 +85,6 @@
+         } else if (scrollY < 0.0) {
+             this.cycleValue(1);
+         }
+-
+         return true;
+     }
+ 
+@@ -98,7 +94,6 @@
+         if (newIndex != -1) {
+             this.index = newIndex;
+         }
+-
+         this.updateValue(newValue);
+     }
+ 
+@@ -141,9 +136,13 @@
+     }
+ 
+     public abstract static class Builder<Value, B extends AbstractCycleButton.Builder<Value, B>> {
++
+         protected final Function<Value, Component> valueStringifier;
++
+         protected final Supplier<Value> defaultValueSupplier;
++
+         protected OptionInstance.TooltipSupplier<Value> tooltipSupplier = var0 -> null;
++
+         protected AbstractCycleButton.ValueListSupplier<Value> values = AbstractCycleButton.ValueListSupplier.create(ImmutableList.of());
+ 
+         public Builder(Function<Value, Component> valueStringifier, Supplier<Value> defaultValueSupplier) {
+@@ -170,12 +169,12 @@
+ 
+         public B withValues(AbstractCycleButton.ValueListSupplier<Value> valueListSupplier) {
+             this.values = valueListSupplier;
+-            return (B)this;
++            return (B) this;
+         }
+ 
+         public B withTooltip(OptionInstance.TooltipSupplier<Value> tooltipSupplier) {
+             this.tooltipSupplier = tooltipSupplier;
+-            return (B)this;
++            return (B) this;
+         }
+ 
+         public B withTooltip() {
+@@ -185,10 +184,12 @@
+ 
+     @FunctionalInterface
+     public interface OnValueChange<Value> {
++
+         void onValueChange(AbstractCycleButton<Value> button, Value value);
+     }
+ 
+     public interface ValueListSupplier<Value> {
++
+         List<Value> getSelectedList();
+ 
+         List<Value> getDefaultList();
+@@ -196,6 +197,7 @@
+         static <Value> AbstractCycleButton.ValueListSupplier<Value> create(Collection<Value> values) {
+             final List<Value> copy = ImmutableList.copyOf(values);
+             return new AbstractCycleButton.ValueListSupplier<Value>() {
++
+                 @Override
+                 public List<Value> getSelectedList() {
+                     return copy;
+@@ -212,6 +214,7 @@
+             final List<Value> defaultCopy = ImmutableList.copyOf(defaultList);
+             final List<Value> altCopy = ImmutableList.copyOf(altList);
+             return new AbstractCycleButton.ValueListSupplier<Value>() {
++
+                 @Override
+                 public List<Value> getSelectedList() {
+                     return altSelector.getAsBoolean() ? altCopy : defaultCopy;
+@@ -224,4 +227,8 @@
+             };
+         }
+     }
++
++    protected void beforeCycleValue(int delta) {
+ }
++}
++

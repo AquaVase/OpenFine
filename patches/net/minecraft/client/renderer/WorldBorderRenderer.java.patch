@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/WorldBorderRenderer.java
 +++ b/net/minecraft/client/renderer/WorldBorderRenderer.java
-@@ -31,23 +31,38 @@
+@@ -32,23 +32,38 @@
  import org.joml.Vector3f;
  import org.joml.Vector4f;
  import org.jspecify.annotations.Nullable;
@@ -28,12 +28,12 @@
      private double lastBorderMinZ;
 +
      private double lastBorderMaxZ;
--    private @Nullable AbstractTexture texture;
+-    private @Nullable TextureHandle texture;
 -    private final GpuBuffer worldBorderBuffer = RenderSystem.getDevice()
 -        .createBuffer(() -> "World border vertex buffer", 40, 16L * DefaultVertexFormat.POSITION_TEX.getVertexSize());
 +
 +    @Nullable
-+    private AbstractTexture texture;
++    private TextureHandle texture;
 +
 +    private final GpuBuffer worldBorderBuffer = RenderSystem.getDevice().createBuffer(() -> "World border vertex buffer", 40, 16L * DefaultVertexFormat.POSITION_TEX.getVertexSize());
 +
@@ -42,24 +42,18 @@
      private final TextureManager textureManager;
  
      public WorldBorderRenderer() {
-@@ -61,15 +76,7 @@
+@@ -62,9 +77,7 @@
          this.worldBorderBuffer.close();
      }
  
 -    private void rebuildWorldBorderBuffer(
--        final WorldBorderRenderState state,
--        final double renderDistance,
--        final double cameraZ,
--        final double cameraX,
--        final float halfHeightY,
--        final float v1,
--        final float v0
+-        WorldBorderRenderState state, double renderDistance, double cameraZ, double cameraX, float halfHeightY, float v1, float v0
 -    ) {
 +    private void rebuildWorldBorderBuffer(WorldBorderRenderState state, double renderDistance, double cameraZ, double cameraX, float halfHeightY, float v1, float v0) {
          try (ByteBufferBuilder byteBufferBuilder = ByteBufferBuilder.exactlySized(DefaultVertexFormat.POSITION_TEX.getVertexSize() * 4 * 4)) {
              double borderMinX = state.minX + 0.01;
              double borderMaxX = state.maxX - 0.01;
-@@ -78,33 +85,31 @@
+@@ -73,33 +86,31 @@
              double minZ = Math.max(Mth.floor(cameraZ - renderDistance), borderMinZ);
              double maxZ = Math.min(Mth.ceil(cameraZ + renderDistance), borderMaxZ);
              float u0z = (Mth.floor(minZ) & 1) * 0.5F;
@@ -107,15 +101,7 @@
              this.lastBorderMinX = state.minX;
              this.lastBorderMaxX = state.maxX;
              this.lastBorderMinZ = state.minZ;
-@@ -115,23 +120,12 @@
-         }
-     }
- 
--    public void extract(
--        final WorldBorder border, final float deltaPartialTick, final Vec3 cameraPos, final double renderDistance, final WorldBorderRenderState state
--    ) {
-+    public void extract(WorldBorder border, float deltaPartialTick, Vec3 cameraPos, double renderDistance, WorldBorderRenderState state) {
-         state.minX = border.getMinX(deltaPartialTick);
+@@ -115,16 +126,7 @@
          state.maxX = border.getMaxX(deltaPartialTick);
          state.minZ = border.getMinZ(deltaPartialTick);
          state.maxZ = border.getMaxZ(deltaPartialTick);
@@ -132,13 +118,8 @@
 +        if ((!(cameraPos.x < state.maxX - renderDistance) || !(cameraPos.x > state.minX + renderDistance) || !(cameraPos.z < state.maxZ - renderDistance) || !(cameraPos.z > state.minZ + renderDistance)) && !(cameraPos.x < state.minX - renderDistance) && !(cameraPos.x > state.maxX + renderDistance) && !(cameraPos.z < state.minZ - renderDistance) && !(cameraPos.z > state.maxZ + renderDistance)) {
              state.alpha = 1.0 - border.getDistanceToBorder(cameraPos.x, cameraPos.z) / renderDistance;
              state.alpha = Math.pow(state.alpha, 4.0);
-             state.alpha = Mth.clamp(state.alpha, 0.0, 1.0);
-@@ -141,24 +135,30 @@
-         }
-     }
- 
--    public void prepare(final WorldBorderRenderState state, final Vec3 cameraPos, final double renderDistance, final double depthFar) {
-+    public void prepare(WorldBorderRenderState state, Vec3 cameraPos, double renderDistance, double depthFar) {
+             state.alpha = Math.clamp(state.alpha, 0.0, 1.0);
+@@ -138,13 +140,12 @@
          if (!(state.alpha <= 0.0)) {
              double cameraX = cameraPos.x;
              double cameraZ = cameraPos.z;
@@ -154,10 +135,9 @@
              this.indices.requestIndexCount(6);
              this.texture = this.textureManager.getTexture(FORCEFIELD_LOCATION);
          }
-     }
+@@ -152,6 +153,13 @@
  
--    public void render(final WorldBorderRenderState state, final RenderPass renderPass, final Vec3 cameraPos, final double renderDistance) {
-+    public void render(WorldBorderRenderState state, RenderPass renderPass, Vec3 cameraPos, double renderDistance) {
+     public void render(WorldBorderRenderState state, RenderPass renderPass, Vec3 cameraPos, double renderDistance, @Nullable OitStage oitStage) {
          if (!(state.alpha <= 0.0) && this.texture != null) {
 +            boolean shaders = net.optifine.Config.isShaders();
 +            if (shaders) {
@@ -167,10 +147,10 @@
 +            }
 +            try {
              List<WorldBorderRenderState.DistancePerDirection> distancesPerDirection = state.closestBorder(cameraPos.x, cameraPos.z);
-             RenderPipeline renderPipeline = RenderPipelines.WORLD_BORDER;
+             RenderPipeline renderPipeline = RenderPipelines.worldBorder(oitStage);
              GpuBuffer indexBuffer = this.indices.getBuffer();
-@@ -166,12 +166,16 @@
-             renderPass.setPipeline(RenderSystem.getCompiledPipeline(renderPipeline));
+@@ -159,21 +167,21 @@
+             renderPass.setPipeline(RenderSystem.getCompiledPipeline(renderPipeline, renderPass.activeSubpass()));
              this.prepareRenderPass(renderPass, dynamicTransforms, indexBuffer, this.texture);
              this.draw(distancesPerDirection, renderDistance, cameraPos.x, cameraPos.z, indexBuffer, renderPass);
 +            } finally {
@@ -182,19 +162,7 @@
 +        }
 +    }
  
--    public void renderOit(
--        final WorldBorderRenderState state, final Vec3 cameraPos, final double renderDistance, final OitStage stage, final RenderPass renderPass
--    ) {
-+    public void renderOit(WorldBorderRenderState state, Vec3 cameraPos, double renderDistance, OitStage stage, RenderPass renderPass) {
-         if (!(state.alpha <= 0.0) && this.texture != null) {
-             List<WorldBorderRenderState.DistancePerDirection> distancesPerDirection = state.closestBorder(cameraPos.x, cameraPos.z);
-             GpuBuffer indexBuffer = this.indices.getBuffer();
-@@ -183,23 +187,15 @@
-         }
-     }
- 
--    private GpuBufferSlice prepareDynamicTransforms(final WorldBorderRenderState state, final Vec3 cameraPos) {
-+    private GpuBufferSlice prepareDynamicTransforms(WorldBorderRenderState state, Vec3 cameraPos) {
+     private GpuBufferSlice prepareDynamicTransforms(WorldBorderRenderState state, Vec3 cameraPos) {
          float red = ARGB.red(state.tint) / 255.0F;
          float green = ARGB.green(state.tint) / 255.0F;
          float blue = ARGB.blue(state.tint) / 255.0F;
@@ -210,24 +178,18 @@
 +        return RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(), new Vector4f(red, green, blue, (float) state.alpha), new Vector3f((float) (this.lastMinX - cameraPos.x), (float) (-cameraPos.y), (float) (this.lastMinZ - cameraPos.z)), new Matrix4f().translation(offset, offset, 0.0F));
      }
  
--    private void prepareRenderPass(
--        final RenderPass renderPass, final GpuBufferSlice dynamicTransforms, final GpuBuffer indexBuffer, final AbstractTexture abstractTexture
--    ) {
-+    private void prepareRenderPass(RenderPass renderPass, GpuBufferSlice dynamicTransforms, GpuBuffer indexBuffer, AbstractTexture abstractTexture) {
-         RenderSystem.bindDefaultUniforms(renderPass);
-         renderPass.setUniform("DynamicTransforms", dynamicTransforms);
-         renderPass.setIndexBuffer(indexBuffer, this.indices.type());
-@@ -207,24 +203,15 @@
+     private void prepareRenderPass(RenderPass renderPass, GpuBufferSlice dynamicTransforms, GpuBuffer indexBuffer, TextureHandle textureHandle) {
+@@ -184,24 +192,15 @@
          renderPass.setVertexBuffer(0, this.worldBorderBuffer.slice());
      }
  
 -    private void draw(
--        final List<WorldBorderRenderState.DistancePerDirection> distancesPerDirection,
--        final double renderDistance,
--        final double cameraX,
--        final double cameraZ,
--        final GpuBuffer indexBuffer,
--        final RenderPass renderPass
+-        List<WorldBorderRenderState.DistancePerDirection> distancesPerDirection,
+-        double renderDistance,
+-        double cameraX,
+-        double cameraZ,
+-        GpuBuffer indexBuffer,
+-        RenderPass renderPass
 -    ) {
 +    private void draw(List<WorldBorderRenderState.DistancePerDirection> distancesPerDirection, double renderDistance, double cameraX, double cameraZ, GpuBuffer indexBuffer, RenderPass renderPass) {
          renderPass.pushDebugGroup(() -> "World Border");
@@ -236,26 +198,23 @@
          for (WorldBorderRenderState.DistancePerDirection distancePerDirection : distancesPerDirection) {
              if (distancePerDirection.distance() < renderDistance) {
                  int sideIndex = distancePerDirection.direction().get2DDataValue();
-                 draws.add(new RenderPass.Draw<>(0, this.worldBorderBuffer, indexBuffer, this.indices.type(), 6 * sideIndex, 6, 0));
+                 draws.add(new RenderPass.Draw<>(6 * sideIndex, 6, 0));
              }
          }
 -
-         renderPass.drawMultipleIndexed(draws, null, null, Collections.emptyList(), this);
-         renderPass.popDebugGroup();
-     }
-@@ -233,11 +220,7 @@
-         this.needsRebuild = true;
+         renderPass.setVertexBuffer(0, this.worldBorderBuffer.slice());
+         renderPass.setIndexBuffer(indexBuffer, this.indices.type());
+         renderPass.drawMultipleIndexed(draws, Collections.emptyList(), this);
+@@ -213,10 +212,7 @@
      }
  
--    private boolean shouldRebuildWorldBorderBuffer(final WorldBorderRenderState state) {
+     private boolean shouldRebuildWorldBorderBuffer(WorldBorderRenderState state) {
 -        return this.needsRebuild
 -            || state.minX != this.lastBorderMinX
 -            || state.minZ != this.lastBorderMinZ
 -            || state.maxX != this.lastBorderMaxX
 -            || state.maxZ != this.lastBorderMaxZ;
-+    private boolean shouldRebuildWorldBorderBuffer(WorldBorderRenderState state) {
 +        return this.needsRebuild || state.minX != this.lastBorderMinX || state.minZ != this.lastBorderMinZ || state.maxX != this.lastBorderMaxX || state.maxZ != this.lastBorderMaxZ;
      }
--}
-\ No newline at end of file
-+}
+ }
++

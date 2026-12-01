@@ -44,6 +44,11 @@ public final class VulkanShaderBackend implements ShaderBackend {
 
     @Override
     public ShaderDeviceInfo startup() {
+        var device = (com.mojang.renderpearl.backend.vulkan.VulkanDevice)
+                com.mojang.blaze3d.systems.RenderSystem.getDevice().getBackend();
+        if (!device.vkDevice().getCapabilities().VK_KHR_dynamic_rendering) {
+            throw new IllegalStateException("Vulkan shader packs require VK_KHR_dynamic_rendering");
+        }
         return this.deviceInfo();
     }
 
@@ -59,10 +64,13 @@ public final class VulkanShaderBackend implements ShaderBackend {
 
     @Override
     public int maxDrawBuffers() {
-        return com.mojang.blaze3d.systems.RenderSystem.getDevice()
-                .getDeviceInfo()
-                .limits()
-                .maxColorAttachments();
+        var device = (com.mojang.renderpearl.backend.vulkan.VulkanDevice)
+                com.mojang.blaze3d.systems.RenderSystem.getDevice().getBackend();
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            var properties = org.lwjgl.vulkan.VkPhysicalDeviceProperties.malloc(stack);
+            org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties(device.vkDevice().getPhysicalDevice(), properties);
+            return properties.limits().maxColorAttachments();
+        }
     }
 
     @Override

@@ -1,25 +1,11 @@
 --- a/net/minecraft/client/renderer/entity/ItemFrameRenderer.java
 +++ b/net/minecraft/client/renderer/entity/ItemFrameRenderer.java
-@@ -7,6 +7,7 @@
- import net.minecraft.client.renderer.SubmitNodeCollector;
- import net.minecraft.client.renderer.block.BlockModelResolver;
- import net.minecraft.client.renderer.block.model.BlockDisplayContext;
-+import net.minecraft.client.renderer.entity.EntityRendererProvider.Context;
- import net.minecraft.client.renderer.entity.state.ItemFrameRenderState;
- import net.minecraft.client.renderer.item.ItemModelResolver;
- import net.minecraft.client.renderer.state.level.CameraRenderState;
-@@ -14,6 +15,7 @@
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Direction;
- import net.minecraft.network.chat.Component;
-+import net.minecraft.world.entity.Entity;
- import net.minecraft.world.entity.EntityTypes;
- import net.minecraft.world.entity.decoration.ItemFrame;
- import net.minecraft.world.item.ItemDisplayContext;
-@@ -23,30 +25,43 @@
+@@ -23,17 +23,34 @@
  import net.minecraft.world.phys.Vec3;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
++import net.minecraft.client.renderer.entity.EntityRendererProvider.Context;
++import net.minecraft.world.entity.Entity;
 +import net.optifine.Config;
 +import net.optifine.reflect.Reflector;
 +import net.optifine.shaders.Shaders;
@@ -39,7 +25,7 @@
 +
      private final MapRenderer mapRenderer;
  
--    public ItemFrameRenderer(final EntityRendererProvider.Context context) {
+-    public ItemFrameRenderer(EntityRendererProvider.Context context) {
 +    private static double itemRenderDistanceSq = 4096.0;
 +
 +    private static boolean renderItemFrame = false;
@@ -50,22 +36,7 @@
          super(context);
          this.blockModelResolver = context.getBlockModelResolver();
          this.itemModelResolver = context.getItemModelResolver();
-         this.mapRenderer = context.getMapRenderer();
-     }
- 
--    protected int getBlockLightLevel(final T entity, final BlockPos blockPos) {
-+    protected int getBlockLightLevel(T entity, BlockPos blockPos) {
-         return entity.is(EntityTypes.GLOW_ITEM_FRAME) ? Math.max(5, super.getBlockLightLevel(entity, blockPos)) : super.getBlockLightLevel(entity, blockPos);
-     }
- 
--    public void submit(
--        final ItemFrameRenderState state, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final CameraRenderState camera
--    ) {
-+    public void submit(ItemFrameRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
-         super.submit(state, poseStack, submitNodeCollector, camera);
-         poseStack.pushPose();
-         Direction direction = state.direction;
-@@ -63,7 +78,6 @@
+@@ -61,7 +78,6 @@
              xRot = -90 * direction.getAxisDirection().getStep();
              yRot = 180.0F;
          }
@@ -73,7 +44,7 @@
          poseStack.rotateDegrees(Axis.XP, xRot);
          poseStack.rotateDegrees(Axis.YP, yRot);
          if (!state.frameModel.isEmpty()) {
-@@ -72,16 +86,15 @@
+@@ -70,16 +86,15 @@
              state.frameModel.submitWithZOffset(poseStack, submitNodeCollector, state.lightCoords, OverlayTexture.NO_OVERLAY, state.outlineColor);
              poseStack.popPose();
          }
@@ -91,10 +62,10 @@
              poseStack.rotateDegrees(Axis.ZP, 180.0F);
              float s = 0.0078125F;
              poseStack.scale(0.0078125F, 0.0078125F, 0.0078125F);
-@@ -89,31 +102,33 @@
+@@ -87,13 +102,17 @@
              poseStack.translate(0.0F, 0.0F, -1.0F);
              int lightCoords = this.getLightCoords(state.isGlowFrame, 15728850, state.lightCoords);
-             this.mapRenderer.render(state.mapRenderState, poseStack, submitNodeCollector, true, lightCoords);
+             this.mapRenderer.submit(state.mapRenderState, poseStack, submitNodeCollector, true, lightCoords);
 +            }
          } else if (!state.item.isEmpty()) {
              poseStack.rotateDegrees(Axis.ZP, state.rotation * 360.0F / 8.0F);
@@ -110,39 +81,18 @@
          poseStack.popPose();
      }
  
--    private int getLightCoords(final boolean isGlowFrame, final int glowLightCoords, final int originalLightCoords) {
-+    private int getLightCoords(boolean isGlowFrame, int glowLightCoords, int originalLightCoords) {
-         return isGlowFrame ? glowLightCoords : originalLightCoords;
+@@ -106,9 +125,7 @@
      }
  
--    public Vec3 getRenderOffset(final ItemFrameRenderState state) {
-+    public Vec3 getRenderOffset(ItemFrameRenderState state) {
-         return new Vec3(state.direction.getStepX() * 0.3F, -0.25, state.direction.getStepZ() * 0.3F);
-     }
- 
--    protected boolean shouldShowName(final T entity, final double distanceToCameraSq) {
+     protected boolean shouldShowName(T entity, double distanceToCameraSq) {
 -        return !Minecraft.getInstance().gui.hud.isHidden()
 -            && this.entityRenderDispatcher.crosshairPickEntity == entity
 -            && entity.getItem().getCustomName() != null;
-+    protected boolean shouldShowName(T entity, double distanceToCameraSq) {
 +        return !Minecraft.getInstance().gui.hud.isHidden() && this.entityRenderDispatcher.crosshairPickEntity == entity && entity.getItem().getCustomName() != null;
      }
  
--    protected Component getNameTag(final T entity) {
-+    protected Component getNameTag(T entity) {
-         return entity.getItem().getHoverName();
-     }
- 
-@@ -121,7 +136,7 @@
-         return new ItemFrameRenderState();
-     }
- 
--    public void extractRenderState(final T entity, final ItemFrameRenderState state, final float partialTicks) {
-+    public void extractRenderState(T entity, ItemFrameRenderState state, float partialTicks) {
-         super.extractRenderState(entity, state, partialTicks);
-         state.direction = entity.getDirection();
-         ItemStack itemStack = entity.getItem();
-@@ -139,11 +154,35 @@
+     protected Component getNameTag(T entity) {
+@@ -137,11 +154,36 @@
                  }
              }
          }
@@ -153,13 +103,11 @@
              state.frameModel.clear();
          }
      }
--}
-\ No newline at end of file
 +
 +    private boolean isRenderItem(Entity itemFrame) {
 +        if (Shaders.isShadowPass) {
 +            return false;
-+        }
+ }
 +        if (!Config.zoomMode) {
 +            Entity viewEntity = mc.getCameraEntity();
 +            double distSq = itemFrame.distanceToSqr(viewEntity.getX(), viewEntity.getY(), viewEntity.getZ());
@@ -181,3 +129,4 @@
 +        return renderItemFrame;
 +    }
 +}
++

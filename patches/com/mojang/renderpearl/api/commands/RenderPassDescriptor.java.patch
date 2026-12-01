@@ -1,11 +1,301 @@
 --- a/com/mojang/renderpearl/api/commands/RenderPassDescriptor.java
 +++ b/com/mojang/renderpearl/api/commands/RenderPassDescriptor.java
-@@ -100,4 +100,6 @@
-             return new RenderPass.RenderArea(0, 0, width, height);
+@@ -5,6 +5,10 @@
+ import com.mojang.renderpearl.api.textures.GpuTextureView;
+ import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
+ import java.util.List;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Optional;
++import java.util.OptionalDouble;
+ import java.util.function.Supplier;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+@@ -13,9 +17,8 @@
+ import org.jspecify.annotations.Nullable;
+ 
+ @OnlyIn(Dist.CLIENT)
+-public record RenderPassDescriptor(
+-    Supplier<String> label, RenderPassLayout layout, List<RenderPassDescriptor.Attachment> attachments, RenderPass.RenderArea renderArea
+-) {
++public record RenderPassDescriptor(Supplier<String> label, RenderPassLayout layout, List<RenderPassDescriptor.Attachment> attachments, RenderPass.RenderArea renderArea) {
++
+     public RenderPassDescriptor {
+         attachments = List.copyOf(attachments);
+     }
+@@ -28,8 +31,70 @@
+         return new RenderPassDescriptor.Builder(label, layout);
+     }
+ 
++    public static RenderPassDescriptor.Builder builder(Supplier<String> label) {
++        return new RenderPassDescriptor.Builder(label, null);
++    }
++
++    public record LegacyAttachment<T>(GpuTextureView textureView, T clearValue) {
++    }
++
++    public List<LegacyAttachment<Optional<Vector4fc>>> colorAttachments() {
++        List<LegacyAttachment<Optional<Vector4fc>>> colors = new ArrayList<>();
++        for (byte index : this.layout.subpass(0).colorAttachments()) {
++            if (index == RenderPassLayout.ATTACHMENT_UNUSED) {
++                colors.add(null);
++            } else {
++                Attachment attachment = this.attachments.get(index);
++                colors.add(new LegacyAttachment<>(attachment.textureView(), Optional.ofNullable(attachment.clearValue()).map(Attachment.ClearValue::color)));
++            }
++        }
++        return Collections.unmodifiableList(colors);
++    }
++
++    @Nullable
++    public LegacyAttachment<OptionalDouble> depthAttachment() {
++        int index = this.layout.subpass(0).depthStencilAttachment();
++        if (index == RenderPassLayout.ATTACHMENT_UNUSED)
++            return null;
++        Attachment attachment = this.attachments.get(index);
++        return new LegacyAttachment<>(attachment.textureView(), attachment.clearValue() == null ? OptionalDouble.empty() : OptionalDouble.of(attachment.clearValue().depth()));
++    }
++
++    private static RenderPassDescriptor fromLegacy(Supplier<String> label, List<LegacyAttachment<Optional<Vector4fc>>> colors, @Nullable LegacyAttachment<OptionalDouble> depth, RenderPass.@Nullable RenderArea area) {
++        RenderPassLayout.Builder layout = RenderPassLayout.builder("OptiFine render pass");
++        RenderPassLayout.Builder.Subpass subpass = layout.withSubpass("main");
++        List<Attachment> attachments = new ArrayList<>();
++        for (LegacyAttachment<Optional<Vector4fc>> color : colors) {
++            if (color == null) {
++                subpass.withColorAttachment(null);
++            } else {
++                GpuFormat format = color.textureView().texture().getFormat();
++                if (!format.hasColorAspect())
++                    throw new IllegalArgumentException("Color attachment must have a color format");
++                subpass.withColorAttachment(layout.withAttachment(format));
++                Attachment.ClearValue clear = color.clearValue().map(value -> new Attachment.ClearValue(value, 0.0F, (byte) 0)).orElse(null);
++                attachments.add(new Attachment(color.textureView(), true, true, clear));
++            }
++        }
++        if (depth != null) {
++            GpuFormat format = depth.textureView().texture().getFormat();
++            if (format.hasColorAspect())
++                throw new IllegalArgumentException("Depth attachment must have a depth/stencil format");
++            subpass.withDepthAttachment(layout.withAttachment(format));
++            Attachment.ClearValue clear = depth.clearValue().isPresent() ? new Attachment.ClearValue(new Vector4f(), (float) depth.clearValue().getAsDouble(), (byte) 0) : null;
++            attachments.add(new Attachment(depth.textureView(), true, true, clear));
++        }
++        if (attachments.isEmpty())
++            throw new IllegalArgumentException("A render pass needs at least one attachment");
++        Builder builder = new Builder(label, layout.build());
++        attachments.forEach(builder::withAttachment);
++        return builder.build(area == null ? new RenderPass.RenderArea(attachments.getFirst().textureView()) : area);
++    }
++
+     public record Attachment(GpuTextureView textureView, boolean load, boolean store, RenderPassDescriptor.Attachment.@Nullable ClearValue clearValue) {
++
+         public record ClearValue(Vector4fc color, float depth, byte stencil) {
++
+             public ClearValue {
+                 color = new Vector4f(color);
+             }
+@@ -37,48 +102,89 @@
+     }
+ 
+     public static class Builder {
++
+         private final Supplier<String> label;
++
++        @Nullable
+         private final RenderPassLayout layout;
++
+         private final List<RenderPassDescriptor.Attachment> attachments = new ReferenceArrayList<>();
+ 
+-        public Builder(Supplier<String> label, RenderPassLayout layout) {
++        private final List<LegacyAttachment<Optional<Vector4fc>>> legacyColors = new ArrayList<>();
++
++        @Nullable
++        private LegacyAttachment<OptionalDouble> legacyDepth;
++
++        private RenderPass.@Nullable RenderArea legacyArea;
++
++        public Builder(Supplier<String> label, @Nullable RenderPassLayout layout) {
+             this.label = label;
+             this.layout = layout;
+         }
+ 
+         public RenderPassDescriptor build(RenderPass.RenderArea renderArea) {
++            if (this.layout == null)
++                return fromLegacy(this.label, this.legacyColors, this.legacyDepth, renderArea);
+             if (this.attachments.size() != this.layout.attachmentFormats().size()) {
+-                throw new IllegalStateException(
+-                    "Attachment count ("
+-                        + this.attachments.size()
+-                        + ") does not match expectation from layout ("
+-                        + this.layout.attachmentFormats().size()
+-                        + ")"
+-                );
++                throw new IllegalStateException("Attachment count (" + this.attachments.size() + ") does not match expectation from layout (" + this.layout.attachmentFormats().size() + ")");
+             } else {
+                 return new RenderPassDescriptor(this.label, this.layout, this.attachments, renderArea);
+             }
+         }
+ 
+         public RenderPassDescriptor build() {
+-            return this.build(new RenderPass.RenderArea(this.attachments.getFirst().textureView()));
++            if (this.layout == null)
++                return fromLegacy(this.label, this.legacyColors, this.legacyDepth, this.legacyArea);
++            return this.build(this.legacyArea == null ? new RenderPass.RenderArea(this.attachments.getFirst().textureView()) : this.legacyArea);
+         }
+ 
++        private void requireLegacyLayout() {
++            if (this.layout != null)
++                throw new IllegalStateException("Use withAttachment with an explicit render pass layout");
++        }
++
++        public Builder withColorAttachment(GpuTextureView textureView) {
++            return this.withColorAttachment(textureView, Optional.empty());
++        }
++
++        public Builder withColorAttachment(GpuTextureView textureView, Optional<Vector4fc> clearValue) {
++            this.requireLegacyLayout();
++            this.legacyColors.add(new LegacyAttachment<>(textureView, clearValue));
++            return this;
++        }
++
++        public Builder withUnusedColorAttachment() {
++            this.requireLegacyLayout();
++            this.legacyColors.add(null);
++            return this;
++        }
++
++        public Builder withDepthAttachment(GpuTextureView textureView) {
++            return this.withDepthAttachment(textureView, OptionalDouble.empty());
++        }
++
++        public Builder withDepthAttachment(GpuTextureView textureView, OptionalDouble clearValue) {
++            this.requireLegacyLayout();
++            this.legacyDepth = new LegacyAttachment<>(textureView, clearValue);
++            return this;
++        }
++
++        public Builder withRenderArea(RenderPass.RenderArea area) {
++            this.legacyArea = area;
++            return this;
++        }
++
+         public void withAttachment(RenderPassDescriptor.Attachment attachment) {
++            if (this.layout == null)
++                throw new IllegalStateException("Use color/depth attachments when deriving a render pass layout");
+             int attachmentIndex = this.attachments.size();
+             if (attachmentIndex >= this.layout.attachmentFormats().size()) {
+-                throw new IllegalStateException(
+-                    "Cannot add another attachment, already reached expected number from layout (" + this.layout.attachmentFormats().size() + ")"
+-                );
++                throw new IllegalStateException("Cannot add another attachment, already reached expected number from layout (" + this.layout.attachmentFormats().size() + ")");
+             }
+-
+             GpuFormat expectedFormat = this.layout.attachmentFormats().get(attachmentIndex);
+             if (attachment.textureView.texture().getFormat() != expectedFormat) {
+-                throw new IllegalArgumentException(
+-                    "Attachment format " + attachment.textureView.texture().getFormat() + " does not match expected format " + expectedFormat
+-                );
++                throw new IllegalArgumentException("Attachment format " + attachment.textureView.texture().getFormat() + " does not match expected format " + expectedFormat);
+             }
+-
+             if (attachmentIndex != 0) {
+                 GpuTextureView firstView = this.attachments.getFirst().textureView();
+                 GpuTextureView currentView = attachment.textureView();
+@@ -86,7 +192,6 @@
+                     throw new IllegalArgumentException("All texture views must be the same size to start a RenderPass");
+                 }
+             }
+-
+             this.attachments.add(attachment);
+         }
+ 
+@@ -104,10 +209,7 @@
+             if (!textureView.texture().getFormat().hasColorAspect()) {
+                 throw new IllegalArgumentException("Cannot use color clear value on non-color texture");
+             }
+-
+-            this.withAttachment(
+-                new RenderPassDescriptor.Attachment(textureView, true, true, new RenderPassDescriptor.Attachment.ClearValue(clearValue, 0.0F, (byte)0))
+-            );
++            this.withAttachment(new RenderPassDescriptor.Attachment(textureView, true, true, new RenderPassDescriptor.Attachment.ClearValue(clearValue, 0.0F, (byte) 0)));
+             return textureView;
+         }
+ 
+@@ -115,12 +217,7 @@
+             if (textureView.texture().getFormat().hasColorAspect()) {
+                 throw new IllegalArgumentException("Cannot clear a color texture with a depth value");
+             }
+-
+-            this.withAttachment(
+-                new RenderPassDescriptor.Attachment(
+-                    textureView, true, true, new RenderPassDescriptor.Attachment.ClearValue(new Vector4f(), clearValue, (byte)0)
+-                )
+-            );
++            this.withAttachment(new RenderPassDescriptor.Attachment(textureView, true, true, new RenderPassDescriptor.Attachment.ClearValue(new Vector4f(), clearValue, (byte) 0)));
+             return textureView;
+         }
+ 
+@@ -128,12 +225,7 @@
+             if (textureView.texture().getFormat().hasColorAspect()) {
+                 throw new IllegalArgumentException("Cannot clear a color texture with a depth/stencil value");
+             }
+-
+-            this.withAttachment(
+-                new RenderPassDescriptor.Attachment(
+-                    textureView, true, true, new RenderPassDescriptor.Attachment.ClearValue(new Vector4f(), clearValueDepth, clearValueStencil)
+-                )
+-            );
++            this.withAttachment(new RenderPassDescriptor.Attachment(textureView, true, true, new RenderPassDescriptor.Attachment.ClearValue(new Vector4f(), clearValueDepth, clearValueStencil)));
+             return textureView;
+         }
+ 
+@@ -146,10 +238,7 @@
+             if (!textureView.texture().getFormat().hasColorAspect()) {
+                 throw new IllegalArgumentException("Cannot use color clear value on non-color texture");
+             }
+-
+-            this.withAttachment(
+-                new RenderPassDescriptor.Attachment(textureView, true, false, new RenderPassDescriptor.Attachment.ClearValue(clearValue, 0.0F, (byte)0))
+-            );
++            this.withAttachment(new RenderPassDescriptor.Attachment(textureView, true, false, new RenderPassDescriptor.Attachment.ClearValue(clearValue, 0.0F, (byte) 0)));
+             return textureView;
+         }
+ 
+@@ -157,12 +246,7 @@
+             if (textureView.texture().getFormat().hasColorAspect()) {
+                 throw new IllegalArgumentException("Cannot clear a color texture with a depth/stencil value");
+             }
+-
+-            this.withAttachment(
+-                new RenderPassDescriptor.Attachment(
+-                    textureView, true, false, new RenderPassDescriptor.Attachment.ClearValue(new Vector4f(), clearValue, (byte)0)
+-                )
+-            );
++            this.withAttachment(new RenderPassDescriptor.Attachment(textureView, true, false, new RenderPassDescriptor.Attachment.ClearValue(new Vector4f(), clearValue, (byte) 0)));
+             return textureView;
+         }
+ 
+@@ -170,12 +254,7 @@
+             if (textureView.texture().getFormat().hasColorAspect()) {
+                 throw new IllegalArgumentException("Cannot clear a color texture with a depth/stencil value");
+             }
+-
+-            this.withAttachment(
+-                new RenderPassDescriptor.Attachment(
+-                    textureView, true, false, new RenderPassDescriptor.Attachment.ClearValue(new Vector4f(), clearValueDepth, clearValueStencil)
+-                )
+-            );
++            this.withAttachment(new RenderPassDescriptor.Attachment(textureView, true, false, new RenderPassDescriptor.Attachment.ClearValue(new Vector4f(), clearValueDepth, clearValueStencil)));
+             return textureView;
+         }
+ 
+@@ -189,4 +268,9 @@
+             return textureView;
          }
      }
--}
-\ No newline at end of file
 +
-+    public RenderPassDescriptor withRenderArea(RenderPass.RenderArea area){return new RenderPassDescriptor(this.label,this.colorAttachments,this.depthAttachment,area);}
++    public RenderPassDescriptor withRenderArea(RenderPass.RenderArea area) {
++        return new RenderPassDescriptor(this.label, this.layout, this.attachments, area);
+ }
 +}
++

@@ -223,7 +223,7 @@ public final class OpenGlShaderBackend implements ShaderBackend {
 
     @Override
     public void bindFramebuffer(net.optifine.shaders.IShadersFramebuffer framebuffer) {
-        com.mojang.renderpearl.backend.opengl.GlStateManager._glBindFramebuffer(
+        com.mojang.renderpearl.backend.opengl.OptiFineGlStateManager._glBindFramebuffer(
                 36160, OpenGlShaderFramebuffer.handleOf(framebuffer));
     }
 

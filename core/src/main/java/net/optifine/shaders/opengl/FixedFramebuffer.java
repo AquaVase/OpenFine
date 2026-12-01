@@ -3,7 +3,7 @@ package net.optifine.shaders.opengl;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.OptiFineGlStateManager;
 import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import java.nio.IntBuffer;
 import java.util.Arrays;
@@ -33,7 +33,7 @@ public final class FixedFramebuffer implements IShadersFramebuffer {
         this.delete();
         try {
             this.depth = OpenGlFramebuffer.createTexture(RenderSystem.getDevice(), this.name + " depth", GpuFormat.D32_FLOAT, this.width, this.height, false);
-            GlStateManager._bindTexture(((GlTextureView) this.depth.sampled()).glId());
+            OptiFineGlStateManager._bindTexture(((GlTextureView) this.depth.sampled()).glId());
             GL30.glTexParameteri(3553, 10242, 33071);
             GL30.glTexParameteri(3553, 10243, 33071);
             int filter = this.depthFilterNearest ? 9728 : 9729;
@@ -52,7 +52,7 @@ public final class FixedFramebuffer implements IShadersFramebuffer {
                 this.glDrawBuffers.put(i, this.colorAttachments[i]);
             }
             if (this.colors.length != 0) GL30.glDrawBuffers(this.glDrawBuffers);
-            GlStateManager._bindTexture(0);
+            OptiFineGlStateManager._bindTexture(0);
             int status = GL30.glCheckFramebufferStatus(36160);
             if (status != 36053) throw new IllegalStateException("Error creating fixed framebuffer " + this.name + ": " + status);
             SMCLog.info("Framebuffer created: " + this.name);
@@ -65,7 +65,7 @@ public final class FixedFramebuffer implements IShadersFramebuffer {
     public int getGlFramebuffer() { return this.glFramebuffer; }
 
     public void delete() {
-        if (this.glFramebuffer != 0) { GlStateManager._glDeleteFramebuffers(this.glFramebuffer); this.glFramebuffer = 0; }
+        if (this.glFramebuffer != 0) { OptiFineGlStateManager._glDeleteFramebuffers(this.glFramebuffer); this.glFramebuffer = 0; }
         if (this.depth != null) { this.depth.close(); this.depth = null; }
         this.glDrawBuffers = null;
         // Color views remain owned by OpenGlFramebuffer.

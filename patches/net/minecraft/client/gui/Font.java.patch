@@ -1,20 +1,12 @@
 --- a/net/minecraft/client/gui/Font.java
 +++ b/net/minecraft/client/gui/Font.java
-@@ -8,6 +8,7 @@
- import java.util.List;
- import net.minecraft.client.StringSplitter;
- import net.minecraft.client.gui.font.EmptyArea;
+@@ -26,18 +26,31 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import net.minecraft.client.gui.font.TextRenderable.Styled;
- import net.minecraft.client.gui.font.TextRenderable;
- import net.minecraft.client.gui.font.glyphs.BakedGlyph;
- import net.minecraft.client.gui.font.glyphs.EffectGlyph;
-@@ -25,29 +26,41 @@
- import net.minecraft.util.StringDecomposer;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.minecraftforge.client.extensions.IForgeFont;
 +import org.joml.Matrix4f;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
 -public class Font {
@@ -36,30 +28,14 @@
 +
      private final StringSplitter splitter;
  
--    public Font(final Font.Provider provider) {
 +    private Matrix4f matrixShadow = new Matrix4f();
 +
-+    public Font(Font.Provider provider) {
+     public Font(Font.Provider provider) {
          this.provider = provider;
          this.splitter = new StringSplitter((codepoint, style) -> this.getGlyphSource(style.getFont()).getGlyph(codepoint).info().getAdvance(style.isBold()));
-     }
+@@ -59,11 +72,10 @@
  
--    private GlyphSource getGlyphSource(final FontDescription fontLocation) {
-+    private GlyphSource getGlyphSource(FontDescription fontLocation) {
-         return this.provider.glyphs(fontLocation);
-     }
- 
--    public String bidirectionalShaping(final String text) {
-+    public String bidirectionalShaping(String text) {
-         try {
-             Bidi bidi = new Bidi(new ArabicShaping(8).shape(text), 127);
-             bidi.setReorderingMode(0);
-@@ -57,13 +70,12 @@
-         }
-     }
- 
--    public Font.PreparedText prepare8xTextOutline(final FormattedCharSequence str, final float x, final float y, final int outlineColor) {
-+    public Font.PreparedText prepare8xTextOutline(FormattedCharSequence str, float x, float y, int outlineColor) {
+     public Font.PreparedText prepare8xTextOutline(FormattedCharSequence str, float x, float y, int outlineColor) {
          Font.PreparedTextBuilder outlineOutput = new Font.PreparedTextBuilder(0.0F, 0.0F, outlineColor, false, false);
 -
          for (int xo = -1; xo <= 1; xo++) {
@@ -70,7 +46,7 @@
                      int finalXo = xo;
                      int finalYo = yo;
                      str.accept((position, style, codepoint) -> {
-@@ -77,85 +89,72 @@
+@@ -77,7 +89,6 @@
                  }
              }
          }
@@ -78,17 +54,7 @@
          outlineOutput.discardEffects();
          return outlineOutput;
      }
- 
--    public TextRenderable prepareBackground(final float x0, final float y0, final float x1, final float y1, final int color) {
-+    public TextRenderable prepareBackground(float x0, float y0, float x1, float y1, int color) {
-         return this.provider.effect().createEffect(x0, y0, x1, y1, -0.01F, color, 0, 0.0F);
-     }
- 
--    private BakedGlyph getGlyph(final int codepoint, final Style style) {
-+    private BakedGlyph getGlyph(int codepoint, Style style) {
-         GlyphSource glyphSource = this.getGlyphSource(style.getFont());
-         BakedGlyph glyph = glyphSource.getGlyph(codepoint);
-         if (style.isObfuscated() && codepoint != 32) {
+@@ -93,7 +104,6 @@
              int targetWidth = Mth.ceil(glyph.info().getAdvance(false));
              glyph = glyphSource.getRandomGlyph(this.random, targetWidth);
          }
@@ -96,10 +62,7 @@
          return glyph;
      }
  
--    public Font.PreparedText prepareText(
--        String text, final float x, final float y, final int originalColor, final boolean drawShadow, final int backgroundColor
--    ) {
-+    public Font.PreparedText prepareText(String text, float x, float y, int originalColor, boolean drawShadow, int backgroundColor) {
+@@ -101,15 +111,12 @@
          if (this.isBidirectional()) {
              text = this.bidirectionalShaping(text);
          }
@@ -110,68 +73,15 @@
      }
  
 -    public Font.PreparedText prepareText(
--        final FormattedCharSequence text,
--        final float x,
--        final float y,
--        final int originalColor,
--        final boolean drawShadow,
--        final boolean includeEmpty,
--        final int backgroundColor
+-        FormattedCharSequence text, float x, float y, int originalColor, boolean drawShadow, boolean includeEmpty, int backgroundColor
 -    ) {
 +    public Font.PreparedText prepareText(FormattedCharSequence text, float x, float y, int originalColor, boolean drawShadow, boolean includeEmpty, int backgroundColor) {
          Font.PreparedTextBuilder builder = new Font.PreparedTextBuilder(x, y, originalColor, backgroundColor, drawShadow, includeEmpty);
          text.accept(builder);
          return builder;
+@@ -160,13 +167,13 @@
      }
  
--    public int width(final String str) {
-+    public int width(String str) {
-         return Mth.ceil(this.splitter.stringWidth(str));
-     }
- 
--    public int width(final FormattedText text) {
-+    public int width(FormattedText text) {
-         return Mth.ceil(this.splitter.stringWidth(text));
-     }
- 
--    public int width(final FormattedCharSequence text) {
-+    public int width(FormattedCharSequence text) {
-         return Mth.ceil(this.splitter.stringWidth(text));
-     }
- 
--    public String plainSubstrByWidth(final String str, final int width, final boolean reverse) {
-+    public String plainSubstrByWidth(String str, int width, boolean reverse) {
-         return reverse ? this.splitter.plainTailByWidth(str, width, Style.EMPTY) : this.splitter.plainHeadByWidth(str, width, Style.EMPTY);
-     }
- 
--    public String plainSubstrByWidth(final String str, final int width) {
-+    public String plainSubstrByWidth(String str, int width) {
-         return this.splitter.plainHeadByWidth(str, width, Style.EMPTY);
-     }
- 
--    public FormattedText substrByWidth(final FormattedText text, final int width) {
-+    public FormattedText substrByWidth(FormattedText text, int width) {
-         return this.splitter.headByWidth(text, width, Style.EMPTY);
-     }
- 
--    public int wordWrapHeight(final FormattedText input, final int textWidth) {
-+    public int wordWrapHeight(FormattedText input, int textWidth) {
-         return 9 * this.splitter.splitLines(input, textWidth, Style.EMPTY).size();
-     }
- 
--    public List<FormattedCharSequence> split(final FormattedText input, final int maxWidth) {
-+    public List<FormattedCharSequence> split(FormattedText input, int maxWidth) {
-         return Language.getInstance().getVisualOrder(this.splitter.splitLines(input, maxWidth, Style.EMPTY));
-     }
- 
--    public List<FormattedText> splitIgnoringLanguage(final FormattedText input, final int maxWidth) {
-+    public List<FormattedText> splitIgnoringLanguage(FormattedText input, int maxWidth) {
-         return this.splitter.splitLines(input, maxWidth, Style.EMPTY);
-     }
- 
-@@ -169,62 +168,81 @@
- 
-     @OnlyIn(Dist.CLIENT)
      public enum DisplayMode {
 -        NORMAL,
 -        SEE_THROUGH,
@@ -180,29 +90,16 @@
 +        NORMAL, SEE_THROUGH, POLYGON_OFFSET
      }
  
-     @OnlyIn(Dist.CLIENT)
      public interface GlyphVisitor {
--        default void acceptGlyph(final TextRenderable.Styled glyph) {
+-        default void acceptGlyph(TextRenderable.Styled glyph) {
 +
 +        default void acceptGlyph(Styled glyph) {
              this.acceptRenderable(glyph);
          }
  
--        default void acceptEffect(final TextRenderable effect) {
-+        default void acceptEffect(TextRenderable effect) {
-             this.acceptRenderable(effect);
-         }
- 
--        default void acceptRenderable(final TextRenderable renderable) {
-+        default void acceptRenderable(TextRenderable renderable) {
-         }
- 
--        default void acceptEmptyArea(final EmptyArea empty) {
-+        default void acceptEmptyArea(EmptyArea empty) {
-         }
+@@ -182,30 +189,51 @@
      }
  
-     @OnlyIn(Dist.CLIENT)
      public interface PreparedText {
 -        void visit(Font.GlyphVisitor visitor);
  
@@ -213,7 +110,6 @@
 +        ScreenRectangle bounds();
      }
  
-     @OnlyIn(Dist.CLIENT)
      private class PreparedTextBuilder implements Font.PreparedText, FormattedCharSink {
 +
          private final boolean drawShadow;
@@ -247,7 +143,6 @@
 -        private @Nullable List<TextRenderable> effects;
 -        private @Nullable List<EmptyArea> emptyAreas;
  
--        public PreparedTextBuilder(final float x, final float y, final int color, final boolean drawShadow, final boolean includeEmpty) {
 +        private final List<Styled> glyphs = new ArrayList<>();
 +
 +        @Nullable
@@ -256,46 +151,19 @@
 +        @Nullable
 +        private List<EmptyArea> emptyAreas;
 +
-+        public PreparedTextBuilder(float x, float y, int color, boolean drawShadow, boolean includeEmpty) {
+         public PreparedTextBuilder(float x, float y, int color, boolean drawShadow, boolean includeEmpty) {
              this(x, y, color, 0, drawShadow, includeEmpty);
          }
- 
--        public PreparedTextBuilder(
--            final float x, final float y, final int color, final int backgroundColor, final boolean drawShadow, final boolean includeEmpty
--        ) {
-+        public PreparedTextBuilder(float x, float y, int color, int backgroundColor, boolean drawShadow, boolean includeEmpty) {
-             this.x = x;
-             this.y = y;
-             this.drawShadow = drawShadow;
-@@ -234,14 +252,14 @@
-             this.markBackground(x, y, 0.0F);
-         }
- 
--        private void markSize(final float left, final float top, final float right, final float bottom) {
-+        private void markSize(float left, float top, float right, float bottom) {
-             this.left = Math.min(this.left, left);
-             this.top = Math.min(this.top, top);
-             this.right = Math.max(this.right, right);
-             this.bottom = Math.max(this.bottom, bottom);
-         }
- 
--        private void markBackground(final float x, final float y, final float advance) {
-+        private void markBackground(float x, float y, float advance) {
-             if (ARGB.alpha(this.backgroundColor) != 0) {
-                 this.backgroundLeft = Math.min(this.backgroundLeft, x - 1.0F);
-                 this.backgroundTop = Math.min(this.backgroundTop, y - 1.0F);
-@@ -251,35 +269,33 @@
+@@ -237,7 +265,7 @@
              }
          }
  
--        private void addGlyph(final TextRenderable.Styled instance) {
+-        private void addGlyph(TextRenderable.Styled instance) {
 +        private void addGlyph(Styled instance) {
              this.glyphs.add(instance);
              this.markSize(instance.left(), instance.top(), instance.right(), instance.bottom());
          }
- 
--        private void addEffect(final TextRenderable effect) {
-+        private void addEffect(TextRenderable effect) {
+@@ -246,7 +274,6 @@
              if (this.effects == null) {
                  this.effects = new ArrayList<>();
              }
@@ -303,9 +171,7 @@
              this.effects.add(effect);
              this.markSize(effect.left(), effect.top(), effect.right(), effect.bottom());
          }
- 
--        private void addEmptyGlyph(final EmptyArea empty) {
-+        private void addEmptyGlyph(EmptyArea empty) {
+@@ -255,7 +282,6 @@
              if (this.emptyAreas == null) {
                  this.emptyAreas = new ArrayList<>();
              }
@@ -313,19 +179,7 @@
              this.emptyAreas.add(empty);
          }
  
-         @Override
--        public boolean accept(final int position, final Style style, final int c) {
-+        public boolean accept(int position, Style style, int c) {
-             BakedGlyph glyph = Font.this.getGlyph(c, style);
-             return this.accept(position, style, glyph);
-         }
- 
--        public boolean accept(final int position, final Style style, final BakedGlyph glyph) {
-+        public boolean accept(int position, Style style, BakedGlyph glyph) {
-             GlyphInfo glyphInfo = glyph.info();
-             boolean bold = style.isBold();
-             TextColor styleColor = style.getColor();
-@@ -289,56 +305,36 @@
+@@ -275,30 +301,19 @@
              float effectX0 = position == 0 ? this.x - 1.0F : this.x;
              float shadowOffset = glyphInfo.getShadowOffset();
              float boldOffset = bold ? glyphInfo.getBoldOffset() : 0.0F;
@@ -359,10 +213,9 @@
              this.x += advance;
              return true;
          }
- 
+@@ -306,25 +321,16 @@
          @Override
--        public void visit(final Font.GlyphVisitor visitor) {
-+        public void visit(Font.GlyphVisitor visitor) {
+         public void visit(Font.GlyphVisitor visitor) {
              if (ARGB.alpha(this.backgroundColor) != 0) {
 -                visitor.acceptEffect(
 -                    Font.this.provider
@@ -388,25 +241,7 @@
              if (this.emptyAreas != null) {
                  for (EmptyArea emptyArea : this.emptyAreas) {
                      visitor.acceptEmptyArea(emptyArea);
-@@ -350,7 +346,7 @@
-             this.effects = null;
-         }
- 
--        private int getTextColor(final @Nullable TextColor textColor) {
-+        private int getTextColor(@Nullable TextColor textColor) {
-             if (textColor != null) {
-                 int alpha = ARGB.alpha(this.color);
-                 int rgb = textColor.getValue();
-@@ -360,7 +356,7 @@
-             }
-         }
- 
--        private int getShadowColor(final Style style, final int textColor) {
-+        private int getShadowColor(Style style, int textColor) {
-             Integer shadow = style.getShadowColor();
-             if (shadow != null) {
-                 float textAlpha = ARGB.alphaFloat(textColor);
-@@ -372,7 +368,8 @@
+@@ -358,7 +364,8 @@
          }
  
          @Override
@@ -416,9 +251,9 @@
              if (!(this.left >= this.right) && !(this.top >= this.bottom)) {
                  int left = Mth.floor(this.left);
                  int top = Mth.floor(this.top);
-@@ -387,8 +384,9 @@
+@@ -372,8 +379,10 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      public interface Provider {
 -        GlyphSource glyphs(FontDescription font);
  
@@ -426,6 +261,5 @@
 +
          EffectGlyph effect();
      }
--}
-\ No newline at end of file
-+}
+ }
++

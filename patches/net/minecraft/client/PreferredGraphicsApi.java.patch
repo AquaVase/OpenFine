@@ -1,14 +1,14 @@
 --- a/net/minecraft/client/PreferredGraphicsApi.java
 +++ b/net/minecraft/client/PreferredGraphicsApi.java
-@@ -11,15 +11,16 @@
+@@ -11,12 +11,13 @@
  
  @OnlyIn(Dist.CLIENT)
  public enum PreferredGraphicsApi implements StringRepresentable {
 -    DEFAULT("default", "options.graphicsApi.default"),
 -    OPENGL("opengl", "options.graphicsApi.opengl"),
--    VULKAN("vulkan", "options.graphicsApi.vulkan");
+-    VULKAN("vulkan", "options.graphicsApi.vulkanNonExperimental");
  
-+    DEFAULT("default", "options.graphicsApi.default"), OPENGL("opengl", "options.graphicsApi.opengl"), VULKAN("vulkan", "options.graphicsApi.vulkan");
++    DEFAULT("default", "options.graphicsApi.default"), OPENGL("opengl", "options.graphicsApi.opengl"), VULKAN("vulkan", "options.graphicsApi.vulkanNonExperimental");
 +
      public static final Codec<PreferredGraphicsApi> CODEC = StringRepresentable.fromEnum(PreferredGraphicsApi::values);
 -    private final String serializedName;
@@ -17,18 +17,21 @@
 +
      private final Component key;
  
--    PreferredGraphicsApi(final String serializedName, final String key) {
-+    PreferredGraphicsApi(String serializedName, String key) {
-         this.serializedName = serializedName;
-         this.key = Component.translatable(key);
-     }
-@@ -36,6 +37,6 @@
+     PreferredGraphicsApi(String serializedName, String key) {
+@@ -36,10 +37,12 @@
      public GpuBackend[] getBackendsToTry() {
          GlBackend gl = new GlBackend();
          VulkanBackend vulkan = new VulkanBackend();
--        return this == VULKAN ? new GpuBackend[]{vulkan, gl} : new GpuBackend[]{gl, vulkan};
-+        return this == VULKAN ? new GpuBackend[] { vulkan, gl } : new GpuBackend[] { gl, vulkan };
+-
+-        return switch (this) {
+-            case DEFAULT, VULKAN -> new GpuBackend[]{vulkan, gl};
+-            case OPENGL -> new GpuBackend[]{gl, vulkan};
++        return switch(this) {
++            case DEFAULT, VULKAN ->
++                new GpuBackend[] { vulkan, gl };
++            case OPENGL ->
++                new GpuBackend[] { gl, vulkan };
+         };
      }
--}
-\ No newline at end of file
-+}
+ }
++

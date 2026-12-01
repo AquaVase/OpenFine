@@ -45,7 +45,7 @@ import net.minecraft.client.Options;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DynamicUniforms;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.feature.BlockModelFeatureRenderer;
@@ -54,7 +54,7 @@ import net.minecraft.client.renderer.feature.GizmoFeatureRenderer;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.fog.FogData;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.MipmapStrategy;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
@@ -465,7 +465,7 @@ public class Shaders {
     public static boolean hasPreparePrograms = false;
     public static Properties loadedShaders = null;
     public static Properties shadersConfig = null;
-    public static AbstractTexture defaultTexture = null;
+    public static TextureHandle defaultTexture = null;
     public static boolean[] shadowHardwareFilteringEnabled = new boolean[2];
     public static boolean[] shadowMipmapEnabled = new boolean[2];
     public static boolean[] shadowFilterNearest = new boolean[2];
@@ -3639,7 +3639,7 @@ public class Shaders {
                 float tempBrightness = (float)Math.exp(Math.log(0.5) * fadeScalarBrightness / eyeBrightnessHalflife);
                 eyeBrightnessFadeX = eyeBrightnessFadeX * tempBrightness + (eyeBrightness & 65535) * (1.0F - tempBrightness);
                 eyeBrightnessFadeY = eyeBrightnessFadeY * tempBrightness + (eyeBrightness >> 16) * (1.0F - tempBrightness);
-                FogType cameraFogType = activeRenderInfo.getFluidInCamera();
+                FogType cameraFogType = activeRenderInfo.getFogType();
                 if (cameraFogType == FogType.WATER) {
                     isEyeInWater = 1;
                 } else if (cameraFogType == FogType.LAVA) {
@@ -3814,6 +3814,9 @@ public class Shaders {
         } else {
             debugLabels.pushDebugGroup(() -> "Clear DFB");
             checkGLError("clear pre");
+            // The shader framebuffer owns its depth target independently of the
+            // window target. Discard the previous frame before opaque terrain.
+            dfb.clearDepthBuffer(clearColor);
             Vector4f[] clearColors = new Vector4f[usedColorBuffers];
 
             for (int i = 0; i < clearColors.length; i++) {

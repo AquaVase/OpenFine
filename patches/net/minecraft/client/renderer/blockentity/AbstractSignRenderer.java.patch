@@ -1,21 +1,13 @@
 --- a/net/minecraft/client/renderer/blockentity/AbstractSignRenderer.java
 +++ b/net/minecraft/client/renderer/blockentity/AbstractSignRenderer.java
-@@ -6,6 +6,7 @@
- import net.minecraft.client.gui.Font;
- import net.minecraft.client.player.LocalPlayer;
- import net.minecraft.client.renderer.SubmitNodeCollector;
+@@ -23,18 +23,27 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider.Context;
- import net.minecraft.client.renderer.blockentity.state.SignRenderState;
- import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
- import net.minecraft.client.renderer.state.level.CameraRenderState;
-@@ -21,26 +22,33 @@
- import net.minecraft.world.phys.Vec3;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
 +import net.optifine.shaders.Shaders;
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
  public abstract class AbstractSignRenderer<S extends SignRenderState> implements BlockEntityRenderer<SignBlockEntity, S> {
@@ -23,21 +15,24 @@
      private static final int BLACK_TEXT_OUTLINE_COLOR = -988212;
 +
      private static final int OUTLINE_RENDER_DISTANCE = Mth.square(16);
+-    public static final ColorCollection<Integer> BRIGHT_TEXT_COLORS = new ColorCollection<>(
+-        -1, -38881, -65281, -6635315, -256, -4194560, -38476, -8355712, -2894893, -16711681, -6283024, -16776961, -7650029, -16711936, -65536, -16777216
+-    );
++
++    public static final ColorCollection<Integer> BRIGHT_TEXT_COLORS = new ColorCollection<>(-1, -38881, -65281, -6635315, -256, -4194560, -38476, -8355712, -2894893, -16711681, -6283024, -16776961, -7650029, -16711936, -65536, -16777216);
++
+     public static final ColorCollection<Integer> DARK_TEXT_COLORS = BRIGHT_TEXT_COLORS.map(c -> ARGB.scaleRGB(c, 0.4F));
 +
      private final Font font;
  
--    public AbstractSignRenderer(final BlockEntityRendererProvider.Context context) {
+-    public AbstractSignRenderer(BlockEntityRendererProvider.Context context) {
 +    private static double textRenderDistanceSq = 4096.0;
 +
 +    public AbstractSignRenderer(Context context) {
          this.font = context.font();
      }
  
--    public void submit(final S state, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final CameraRenderState camera) {
-+    public void submit(S state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
-         if (state.frontText != null) {
-             poseStack.pushPose();
-             poseStack.mulPose(state.transformations.frontText());
+@@ -45,7 +54,6 @@
              this.submitSignText(state, poseStack, submitNodeCollector, state.frontText);
              poseStack.popPose();
          }
@@ -45,31 +40,23 @@
          if (state.backText != null) {
              poseStack.pushPose();
              poseStack.mulPose(state.transformations.backText());
-@@ -49,7 +57,8 @@
-         }
+@@ -55,6 +63,8 @@
      }
  
--    private void submitSignText(final S state, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final SignText signText) {
-+    private void submitSignText(S state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, SignText signText) {
-+        if (isRenderText(state.blockPos)) {
-         int darkColor = getDarkColor(signText);
+     private void submitSignText(S state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, SignText signText) {
++        if (!isRenderText(state.blockPos))
++            return;
          int signMidpoint = 4 * state.textLineHeight / 2;
          FormattedCharSequence[] formattedLines = signText.getRenderMessages(state.isTextFilteringEnabled, input -> {
-@@ -61,6 +70,9 @@
-         int lightVal;
-         if (signText.hasGlowingText()) {
-             textColor = signText.getColor().getTextColor();
-+                if (Config.isCustomColors()) {
-+                    textColor = CustomColors.getSignTextColor(textColor);
-+                }
-             drawOutline = textColor == DyeColor.BLACK.getTextColor() || state.drawOutline;
-             lightVal = 15728880;
-         } else {
-@@ -68,48 +80,33 @@
-             drawOutline = false;
+             List<FormattedCharSequence> components = this.font.split(input, state.maxTextLineWidth);
+@@ -76,22 +86,13 @@
              lightVal = state.lightCoords;
+             outlineColor = 0;
          }
 -
++        if (Config.isCustomColors()) {
++            textColor = signText.hasGlowingText() ? CustomColors.getSignTextColor(textColor) : getDarkColor(signText);
++        }
          for (int i = 0; i < formattedLines.length; i++) {
              FormattedCharSequence actualLine = formattedLines[i];
              float x1 = -this.font.width(actualLine) / 2;
@@ -83,17 +70,13 @@
 -                lightVal,
 -                textColor,
 -                0,
--                drawOutline ? darkColor : 0
+-                outlineColor
 -            );
-+                submitNodeCollector.submitText(poseStack, x1, i * state.textLineHeight - signMidpoint, actualLine, false, Font.DisplayMode.POLYGON_OFFSET, lightVal, textColor, 0, drawOutline ? darkColor : 0);
++            submitNodeCollector.submitText(poseStack, x1, i * state.textLineHeight - signMidpoint, actualLine, false, Font.DisplayMode.POLYGON_OFFSET, lightVal, textColor, 0, outlineColor);
          }
      }
-+    }
  
--    private static boolean isOutlineVisible(final BlockPos pos) {
-+    private static boolean isOutlineVisible(BlockPos pos) {
-         Minecraft minecraft = Minecraft.getInstance();
-         LocalPlayer player = minecraft.player;
+@@ -101,14 +102,11 @@
          if (player != null && minecraft.options.getCameraType().isFirstPerson() && player.isScoping()) {
              return true;
          }
@@ -102,32 +85,25 @@
          return camera != null && camera.distanceToSqr(Vec3.atCenterOf(pos)) < OUTLINE_RENDER_DISTANCE;
      }
  
--    public static int getDarkColor(final SignText signText) {
-+    public static int getDarkColor(SignText signText) {
-         int color = signText.getColor().getTextColor();
-+        if (Config.isCustomColors()) {
-+            color = CustomColors.getSignTextColor(color);
-+        }
-         return color == DyeColor.BLACK.getTextColor() && signText.hasGlowingText() ? -988212 : ARGB.scaleRGB(color, 0.4F);
-     }
- 
 -    public void extractRenderState(
--        final SignBlockEntity blockEntity,
--        final S state,
--        final float partialTicks,
--        final Vec3 cameraPosition,
--        final ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
+-        SignBlockEntity blockEntity, S state, float partialTicks, Vec3 cameraPosition, ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
 -    ) {
 +    public void extractRenderState(SignBlockEntity blockEntity, S state, float partialTicks, Vec3 cameraPosition, ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress) {
          BlockEntityRenderer.super.extractRenderState(blockEntity, state, partialTicks, cameraPosition, breakProgress);
          state.maxTextLineWidth = blockEntity.getMaxTextLineWidth();
          state.textLineHeight = blockEntity.getTextLineHeight();
-@@ -118,4 +115,25 @@
+@@ -117,4 +115,34 @@
          state.isTextFilteringEnabled = Minecraft.getInstance().isTextFilteringEnabled();
          state.drawOutline = isOutlineVisible(blockEntity.getBlockPos());
      }
--}
-\ No newline at end of file
++
++    public static int getDarkColor(SignText signText) {
++        int color = BRIGHT_TEXT_COLORS.pick(signText.getColor());
++        if (Config.isCustomColors()) {
++            color = CustomColors.getSignTextColor(color);
+ }
++        return signText.getColor() == DyeColor.BLACK && signText.hasGlowingText() ? -988212 : ARGB.scaleRGB(color, 0.4F);
++    }
 +
 +    private static boolean isRenderText(BlockPos tileEntityPos) {
 +        if (Shaders.isShadowPass) {
@@ -150,3 +126,4 @@
 +        textRenderDistanceSq = textRenderDistance * textRenderDistance;
 +    }
 +}
++

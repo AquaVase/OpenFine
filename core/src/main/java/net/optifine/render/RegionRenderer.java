@@ -125,7 +125,7 @@ public class RegionRenderer {
             var position = entry.getKey();
             int index = infos.size();
             infos.add(new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo(
-                    position.getLeft(), 0, position.getRight(), 1.0F));
+                    position.getLeft(), 0, position.getRight(), 1.0F, 0, 0));
             draws.get(this.layer).add(new RenderPass.Draw<>(0, null, null, null, 0, 0, 0,
                     (buffers, uploader) -> uploader.setUniform("ChunkSection", buffers[index]),
                     new RegionRenderData(this, position), null));

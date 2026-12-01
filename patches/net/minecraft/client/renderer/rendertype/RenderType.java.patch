@@ -1,23 +1,14 @@
 --- a/net/minecraft/client/renderer/rendertype/RenderType.java
 +++ b/net/minecraft/client/renderer/rendertype/RenderType.java
-@@ -7,37 +7,60 @@
- import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
- import com.mojang.renderpearl.api.pipeline.RenderPipeline;
- import com.mojang.renderpearl.api.vertex.VertexFormat;
+@@ -14,27 +14,50 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.joml.Matrix4f;
 +import java.util.HashMap;
- import java.util.List;
 +import java.util.Map;
- import java.util.Objects;
- import java.util.Optional;
- import java.util.function.Consumer;
- import net.minecraft.client.Minecraft;
-+import net.minecraft.client.renderer.RenderPipelines;
 +import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 +import net.minecraft.client.renderer.texture.TextureAtlas;
 +import net.minecraft.resources.Identifier;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
- import org.joml.Matrix4f;
  
  @OnlyIn(Dist.CLIENT)
  public class RenderType {
@@ -32,13 +23,14 @@
 +
      private final RenderSetup state;
 +
+     private final RenderPipeline nonOitPipeline;
++
      private final boolean hasBlending;
 +
      private final Optional<RenderType> outline;
 +
      protected final String name;
  
--    private RenderType(final String name, final RenderSetup state) {
 +    private Identifier textureLocation;
 +
 +    private Map<Identifier, RenderType> mapTextured = new HashMap<>();
@@ -47,14 +39,15 @@
 +
 +    public static String SAMPLER0 = "Sampler0";
 +
-+    private RenderType(String name, RenderSetup state) {
+     private RenderType(String name, RenderSetup state) {
          this.name = name;
          this.state = state;
+         this.nonOitPipeline = state.pipelineProvider.apply(null);
 -        this.outline = state.outlineProperty == RenderSetup.OutlineProperty.AFFECTS_OUTLINE
 -            ? Optional.ofNullable(state.textures.get(Objects.requireNonNullElse(state.outlineTextureName, "Sampler0")))
--                .map(texture -> RenderTypes.OUTLINE.apply(texture.location(), state.pipeline.isCull()))
+-                .map(texture -> RenderTypes.OUTLINE.apply(texture.location(), this.nonOitPipeline.isCull()))
 -            : Optional.empty();
-+        this.outline = state.outlineProperty == RenderSetup.OutlineProperty.AFFECTS_OUTLINE ? Optional.ofNullable(state.textures.get(Objects.requireNonNullElse(state.outlineTextureName, "Sampler0"))).map(texture -> RenderTypes.OUTLINE.apply(texture.location(), state.pipeline.isCull())) : Optional.empty();
++        this.outline = state.outlineProperty == RenderSetup.OutlineProperty.AFFECTS_OUTLINE ? Optional.ofNullable(state.textures.get(Objects.requireNonNullElse(state.outlineTextureName, "Sampler0"))).map(texture -> RenderTypes.OUTLINE.apply(texture.location(), this.nonOitPipeline.isCull())) : Optional.empty();
 +        RenderSetup.TextureBinding texBind = state.textures.get(SAMPLER0);
 +        if (texBind != null) {
 +            this.textureLocation = texBind.location();
@@ -62,12 +55,7 @@
          this.hasBlending = this.calculateHasBlending();
      }
  
--    static RenderType create(final String name, final RenderSetup state) {
-+    static RenderType create(String name, RenderSetup state) {
-         return new RenderType(name, state);
-     }
- 
-@@ -56,35 +79,20 @@
+@@ -57,20 +80,13 @@
                  return true;
              }
          }
@@ -84,21 +72,13 @@
 -                minecraft.gameRenderer.overlayTexture().getTextureView(),
 -                minecraft.gameRenderer.lightmap()
 -            );
--        return new PreparedRenderType(
--            this.name,
--            this.state.pipeline,
--            this.state.oitPipelineSet,
--            this.writeDynamicTransforms(RenderSystem.getModelViewMatrixCopy()),
--            new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws()),
--            textures
--        );
+-        return new PreparedRenderType(this.name, this.state.pipelineProvider, this.writeDynamicTransforms(RenderSystem.getModelViewMatrixCopy()), textures);
 +        List<PreparedRenderType.Texture> textures = this.state.prepareTextures(minecraft.getTextureManager(), RenderSystem.getSamplerCache(), minecraft.gameRenderer.overlayTexture().getTextureView(), minecraft.gameRenderer.lightmap());
-+        return new PreparedRenderType(this.name, this.state.pipeline, this.state.oitPipelineSet, this.writeDynamicTransforms(RenderSystem.getModelViewMatrixCopy()), new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws()), textures, this);
++        return new PreparedRenderType(this.name, this.state.pipelineProvider, this.writeDynamicTransforms(RenderSystem.getModelViewMatrixCopy()), textures, this);
      }
  
--    private GpuBufferSlice writeDynamicTransforms(final Matrix4f modelViewMatrix) {
-+    private GpuBufferSlice writeDynamicTransforms(Matrix4f modelViewMatrix) {
-         Consumer<Matrix4f> modelViewModifier = this.state.layeringTransform.getModifier();
+     private GpuBufferSlice writeDynamicTransforms(Matrix4f modelViewMatrix) {
+@@ -78,7 +94,6 @@
          if (modelViewModifier != null) {
              modelViewModifier.accept(modelViewMatrix);
          }
@@ -106,7 +86,7 @@
          return RenderSystem.getDynamicUniforms().writeTransform(modelViewMatrix, this.state.textureTransform.createMatrix());
      }
  
-@@ -120,7 +128,55 @@
+@@ -110,7 +125,56 @@
          return this.state.sortOnUpload;
      }
  
@@ -115,11 +95,11 @@
 +    }
 +
 +    public boolean isEntitySolid() {
-+        return this.state.pipeline == RenderPipelines.ENTITY_SOLID;
++        return this.name.equals("entity_solid");
 +    }
 +
 +    public boolean isEyes() {
-+        return this.state.pipeline == RenderPipelines.EYES;
++        return this.name.equals("eyes");
 +    }
 +
 +    public Identifier getTextureLocation() {
@@ -161,6 +141,5 @@
      public boolean forceSolidModelPhase() {
          return this.state.forceSolidModelPhase;
      }
--}
-\ No newline at end of file
-+}
+ }
++

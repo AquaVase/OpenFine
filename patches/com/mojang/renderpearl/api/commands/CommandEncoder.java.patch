@@ -1,0 +1,145 @@
+--- a/com/mojang/renderpearl/api/commands/CommandEncoder.java
++++ b/com/mojang/renderpearl/api/commands/CommandEncoder.java
+@@ -17,6 +17,47 @@
+ 
+ @OnlyIn(Dist.CLIENT)
+ public interface CommandEncoder {
++
++    default void writeToTexture(GpuTexture destination, com.mojang.blaze3d.platform.NativeImage source) {
++        this.writeToTexture(destination, source, 0, 0, 0, 0);
++    }
++
++    default RenderPass createRenderPass(Supplier<String> label, GpuTextureView color, Optional<Vector4fc> clearColor) {
++        return this.createRenderPass(RenderPassDescriptor.builder(label).withColorAttachment(color, clearColor).build());
++    }
++
++    default RenderPass createRenderPass(Supplier<String> label, GpuTextureView color, Optional<Vector4fc> clearColor, GpuTextureView depth, OptionalDouble clearDepth) {
++        return this.createRenderPass(label, color, clearColor, depth, clearDepth, new RenderPass.RenderArea(color));
++    }
++
++    default RenderPass createRenderPass(Supplier<String> label, GpuTextureView color, Optional<Vector4fc> clearColor, GpuTextureView depth, OptionalDouble clearDepth, RenderPass.RenderArea area) {
++        RenderPassDescriptor.Builder builder = RenderPassDescriptor.builder(label).withColorAttachment(color, clearColor).withRenderArea(area);
++        if (depth != null)
++            builder.withDepthAttachment(depth, clearDepth);
++        return this.createRenderPass(builder.build());
++    }
++
++    default void writeToTexture(GpuTexture destination, com.mojang.blaze3d.platform.NativeImage source, int mipLevel, int depthOrLayer, int destX, int destY) {
++        this.writeToTexture(destination, source.getPixelBytes(), mipLevel, depthOrLayer, destX, destY, source.getWidth(), source.getHeight());
++    }
++
++    default void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, Runnable onComplete, int mipLevel) {
++        this.copyTextureToBuffer(source, destination, offset, onComplete, mipLevel, 0, 0, source.getWidth(mipLevel), source.getHeight(mipLevel));
++    }
++
++    default void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, Runnable onComplete, int mipLevel, int x, int y, int width, int height) {
++        this.copyTextureToBuffer(source, destination, offset, mipLevel, x, y, width, height);
++        com.mojang.blaze3d.systems.RenderSystem.queueFencedTask(onComplete, this.createFence());
++    }
++
++    default void clearColorAndDepthTextures(GpuTexture color, Vector4fc clearColor, GpuTexture depth, double clearDepth, int x, int y, int width, int height, int mipLevel) {
++        var device = com.mojang.blaze3d.systems.RenderSystem.getDevice();
++        try (GpuTextureView colorView = device.createTextureView(color, mipLevel, 1);
++            GpuTextureView depthView = device.createTextureView(depth, mipLevel, 1);
++            RenderPass pass = this.createRenderPass(() -> "Clear color and depth", colorView, Optional.of(clearColor), depthView, OptionalDouble.of(clearDepth), new RenderPass.RenderArea(x, y, width, height))) {
++        }
++    }
++
+     void submit();
+ 
+     TransientMemory transientMemory();
+@@ -25,62 +66,33 @@
+         return this.createRenderPass(label, layout, colorTexture, clearColor, null, OptionalDouble.empty());
+     }
+ 
+-    default RenderPass createRenderPass(
+-        Supplier<String> label,
+-        RenderPassLayout layout,
+-        GpuTextureView colorTexture,
+-        Optional<Vector4fc> clearColor,
+-        @Nullable GpuTextureView depthTexture,
+-        OptionalDouble clearDepth
+-    ) {
+-        return this.createRenderPass(
+-            label,
+-            layout,
+-            colorTexture,
+-            clearColor,
+-            depthTexture,
+-            clearDepth,
+-            new RenderPass.RenderArea(0, 0, colorTexture.getWidth(0), colorTexture.getHeight(0))
+-        );
++    default RenderPass createRenderPass(Supplier<String> label, RenderPassLayout layout, GpuTextureView colorTexture, Optional<Vector4fc> clearColor, @Nullable GpuTextureView depthTexture, OptionalDouble clearDepth) {
++        return this.createRenderPass(label, layout, colorTexture, clearColor, depthTexture, clearDepth, new RenderPass.RenderArea(0, 0, colorTexture.getWidth(0), colorTexture.getHeight(0)));
+     }
+ 
+-    default RenderPass createRenderPass(
+-        Supplier<String> label,
+-        RenderPassLayout layout,
+-        GpuTextureView colorTexture,
+-        Optional<Vector4fc> clearColor,
+-        @Nullable GpuTextureView depthTexture,
+-        OptionalDouble clearDepth,
+-        RenderPass.RenderArea renderArea
+-    ) {
++    default RenderPass createRenderPass(Supplier<String> label, RenderPassLayout layout, GpuTextureView colorTexture, Optional<Vector4fc> clearColor, @Nullable GpuTextureView depthTexture, OptionalDouble clearDepth, RenderPass.RenderArea renderArea) {
+         RenderPassDescriptor.Builder builder = RenderPassDescriptor.builder(label, layout);
+         if (clearColor.isPresent()) {
+             builder.withAttachment(colorTexture, clearColor.get());
+         } else {
+             builder.withAttachment(colorTexture);
+         }
+-
+         if (depthTexture != null) {
+             if (clearDepth.isPresent()) {
+-                builder.withAttachment(depthTexture, (float)clearDepth.getAsDouble());
++                builder.withAttachment(depthTexture, (float) clearDepth.getAsDouble());
+             } else {
+                 builder.withAttachment(depthTexture);
+             }
+         }
+-
+         return this.createRenderPass(builder.build(renderArea));
+     }
+ 
+-    default RenderPass createRenderPass(
+-        Supplier<String> label, RenderPassLayout layout, GpuTextureView firstAttachmentView, GpuTextureView... additionalAttachmentViews
+-    ) {
++    default RenderPass createRenderPass(Supplier<String> label, RenderPassLayout layout, GpuTextureView firstAttachmentView, GpuTextureView... additionalAttachmentViews) {
+         RenderPassDescriptor.Builder builder = RenderPassDescriptor.builder(label, layout);
+         builder.withAttachment(firstAttachmentView);
+-
+         for (GpuTextureView attachmentTextureView : additionalAttachmentViews) {
+             builder.withAttachment(attachmentTextureView);
+         }
+-
+         return this.createRenderPass(builder.build());
+     }
+ 
+@@ -100,20 +112,7 @@
+ 
+     void writeToTexture(GpuTexture destination, ByteBuffer source, int mipLevel, int depthOrLayer, int destX, int destY, int width, int height);
+ 
+-    void copyBufferToTexture(
+-        GpuBufferSlice source,
+-        int sourceX,
+-        int sourceY,
+-        int sourceWidth,
+-        int sourceHeight,
+-        GpuTexture destination,
+-        int destinationX,
+-        int destinationY,
+-        int copyWidth,
+-        int copyHeight,
+-        int mipLevel,
+-        int arrayLayer
+-    );
++    void copyBufferToTexture(GpuBufferSlice source, int sourceX, int sourceY, int sourceWidth, int sourceHeight, GpuTexture destination, int destinationX, int destinationY, int copyWidth, int copyHeight, int mipLevel, int arrayLayer);
+ 
+     void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, int mipLevel);
+ 
+@@ -125,3 +124,4 @@
+ 
+     void writeTimestamp(GpuQueryPool pool, int index);
+ }
++

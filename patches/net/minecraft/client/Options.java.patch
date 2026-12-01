@@ -1,58 +1,26 @@
 --- a/net/minecraft/client/Options.java
 +++ b/net/minecraft/client/Options.java
-@@ -9,6 +9,7 @@
- import com.google.gson.Gson;
- import com.google.gson.JsonElement;
- import com.google.gson.reflect.TypeToken;
-+import com.mojang.blaze3d.platform.InputConstants.Type;
- import com.mojang.blaze3d.platform.InputConstants;
- import com.mojang.blaze3d.platform.MacosUtil;
- import com.mojang.blaze3d.platform.Window;
-@@ -19,7 +20,9 @@
- import com.mojang.serialization.JsonOps;
- import java.io.BufferedReader;
- import java.io.File;
-+import java.io.FileInputStream;
- import java.io.FileOutputStream;
-+import java.io.InputStreamReader;
- import java.io.OutputStreamWriter;
- import java.io.PrintWriter;
- import java.nio.charset.StandardCharsets;
-@@ -27,9 +30,12 @@
- import java.util.Arrays;
- import java.util.Comparator;
- import java.util.EnumSet;
-+import java.util.HashMap;
-+import java.util.HashSet;
- import java.util.Iterator;
- import java.util.List;
- import java.util.Locale;
-+import java.util.Map.Entry;
- import java.util.Map;
- import java.util.Objects;
- import java.util.Optional;
-@@ -39,14 +45,16 @@
- import java.util.stream.Collectors;
- import java.util.stream.Stream;
- import net.minecraft.SharedConstants;
-+import net.minecraft.client.KeyMapping.Category;
- import net.minecraft.client.gui.components.ChatComponent;
- import net.minecraft.client.gui.components.Tooltip;
- import net.minecraft.client.gui.screens.options.OptionsSubScreen;
- import net.minecraft.client.input.InputQuirks;
- import net.minecraft.client.player.LocalPlayer;
+@@ -46,7 +46,6 @@
  import net.minecraft.client.renderer.extract.LevelExtractor;
-+import net.minecraft.client.resources.language.I18n;
+ import net.minecraft.client.renderer.state.OptionsRenderState;
  import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 -import net.minecraft.client.sounds.MusicManager;
-+import net.minecraft.client.sounds.MusicManager.MusicFrequency;
  import net.minecraft.client.sounds.SoundEngine;
  import net.minecraft.client.sounds.SoundManager;
  import net.minecraft.client.sounds.SoundPreviewHandler;
-@@ -73,33 +81,61 @@
- import net.minecraft.world.entity.player.PlayerModelPart;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -76,31 +75,68 @@
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
++import com.mojang.blaze3d.platform.InputConstants.Type;
++import java.io.FileInputStream;
++import java.io.InputStreamReader;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map.Entry;
++import net.minecraft.client.KeyMapping.Category;
++import net.minecraft.client.resources.language.I18n;
++import net.minecraft.client.sounds.MusicManager.MusicFrequency;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
 +import net.optifine.CustomGuis;
@@ -69,8 +37,6 @@
 +import net.optifine.util.ArrayUtils;
 +import net.optifine.util.FontUtils;
 +import net.optifine.util.KeyUtils;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
  
  @OnlyIn(Dist.CLIENT)
  public class Options {
@@ -121,7 +87,7 @@
      private final OptionInstance<Double> sensitivity = new OptionInstance<>("options.sensitivity", OptionInstance.noTooltip(), (caption, value) -> {
          if (value == 0.0) {
              return genericValueLabel(caption, Component.translatable("options.sensitivity.min"));
-@@ -107,217 +143,151 @@
+@@ -108,227 +144,163 @@
              return value == 1.0 ? genericValueLabel(caption, Component.translatable("options.sensitivity.max")) : percentValueLabel(caption, 2.0 * value);
          }
      }, OptionInstance.UnitDouble.INSTANCE, 0.5, OptionInstance.NO_ACTION);
@@ -170,8 +136,6 @@
      private PreferredGraphicsApi preferredGraphicsBackendFromStartup = PreferredGraphicsApi.DEFAULT;
 +
      private static final Component GRAPHICS_API_TOOLTIP = Component.translatable("options.graphicsApi.tooltip");
-+
-     private static final Component GRAPHICS_API_TOOLTIP_VULKAN = Component.translatable("options.graphicsApi.tooltip.vulkan");
 -    private final OptionInstance<PreferredGraphicsApi> preferredGraphicsBackend = new OptionInstance<>(
 -        "options.graphicsApi",
 -        value -> {
@@ -184,11 +148,6 @@
              }
 -
              tooltipLines.add(GRAPHICS_API_TOOLTIP);
-             if (value == PreferredGraphicsApi.VULKAN) {
-                 tooltipLines.add(CommonComponents.EMPTY);
-                 tooltipLines.add(GRAPHICS_API_TOOLTIP_VULKAN);
-             }
--
              return Tooltip.create(CommonComponents.joinLines(tooltipLines));
 -        },
 -        (caption, value) -> ((PreferredGraphicsApi)value).caption(),
@@ -198,6 +157,21 @@
 -        OptionInstance.NO_ACTION
 -    );
 +    }, (caption, value) -> ((PreferredGraphicsApi) value).caption(), new OptionInstance.Enum<>(List.of(PreferredGraphicsApi.values()), PreferredGraphicsApi.CODEC), PreferredGraphicsApi.CODEC, PreferredGraphicsApi.DEFAULT, OptionInstance.NO_ACTION);
++
+     private boolean preferDXGIFromStartup = false;
++
+     private static final Component PREFER_DXGI_TOOLTIP = Component.translatable("options.preferDXGIPresent.tooltip.experimental");
++
+     private final OptionInstance<Boolean> preferDXGIPresent = OptionInstance.createBoolean("options.preferDXGIPresent.experimental", value -> {
+         List<Component> tooltipLines = new ArrayList<>();
+         if (value != this.preferDXGIFromStartup) {
+             tooltipLines.add(TOOLTIP_NEEDS_RESTART);
+             tooltipLines.add(CommonComponents.EMPTY);
+         }
+-
+         tooltipLines.add(PREFER_DXGI_TOOLTIP);
+         return Tooltip.create(CommonComponents.joinLines(tooltipLines));
+     }, false);
 +
      private boolean isApplyingGraphicsPreset;
 -    private final OptionInstance<GraphicsPreset> graphicsPreset = new OptionInstance<>(
@@ -293,7 +267,14 @@
 +
 +    private final OptionInstance<Boolean> vignette = OptionInstance.createBoolean("options.vignette", OptionInstance.noTooltip(), true);
 +
-     private static final Component GRAPHICS_TOOLTIP_IMPROVED_TRANSPARENCY = Component.translatable("options.improvedTransparency.oit.tooltip");
+     private static final Component GRAPHICS_TOOLTIP_IMPROVED_FOG = Component.translatable("options.improvedFog.tooltip");
+-    private final OptionInstance<Boolean> improvedFog = OptionInstance.createBoolean(
+-        "options.improvedFog", OptionInstance.cachedConstantTooltip(GRAPHICS_TOOLTIP_IMPROVED_FOG), true, var1 -> this.setGraphicsPresetToCustom()
+-    );
++
++    private final OptionInstance<Boolean> improvedFog = OptionInstance.createBoolean("options.improvedFog", OptionInstance.cachedConstantTooltip(GRAPHICS_TOOLTIP_IMPROVED_FOG), true, var1 -> this.setGraphicsPresetToCustom());
++
+     private static final Component GRAPHICS_TOOLTIP_IMPROVED_TRANSPARENCY = Component.translatable("options.improvedTransparency.oitWithCloudsInFog.tooltip");
 -    private final OptionInstance<Boolean> improvedTransparency = OptionInstance.createBoolean(
 -        "options.improvedTransparency", OptionInstance.cachedConstantTooltip(GRAPHICS_TOOLTIP_IMPROVED_TRANSPARENCY), false, value -> {
 +
@@ -358,9 +339,9 @@
 -    );
 +    }, (caption, value) -> value.caption(), new OptionInstance.Enum<>(Arrays.asList(PrioritizeChunkUpdates.values()), PrioritizeChunkUpdates.LEGACY_CODEC), PrioritizeChunkUpdates.NONE, var1x -> this.setGraphicsPresetToCustom());
 +
-     public List<String> resourcePacks = Lists.newArrayList();
+     public List<String> resourcePacks = new ArrayList<>();
 +
-     public List<String> incompatibleResourcePacks = Lists.newArrayList();
+     public List<String> incompatibleResourcePacks = new ArrayList<>();
 -    private final OptionInstance<ChatVisiblity> chatVisibility = new OptionInstance<>(
 -        "options.chat.visibility",
 -        OptionInstance.noTooltip(),
@@ -435,7 +416,7 @@
              PackRepository packRepo = Minecraft.getInstance().getResourcePackRepository();
              boolean isSelected = packRepo.getSelectedIds().contains("high_contrast");
              if (!isSelected && value) {
-@@ -327,696 +297,749 @@
+@@ -338,705 +310,750 @@
              } else if (isSelected && !value && packRepo.removePack("high_contrast")) {
                  this.updateResourcePacks(packRepo);
              }
@@ -770,7 +751,11 @@
 -        "options.sharePresence",
 -        value -> Tooltip.create(value.getTooltip()),
 -        (var0, value) -> value.getTranslation(),
--        new OptionInstance.Enum<>(List.of(PresenceSharing.values()), PresenceSharing.CODEC),
+-        new OptionInstance.Enum<>(
+-            List.of(PresenceSharing.values()),
+-            PresenceSharing.CODEC,
+-            valueSet -> OptionInstance.ButtonFactory.iconCycleButton(valueSet, PresenceSharing::getSprites)
+-        ),
 -        PresenceSharing.CODEC,
 -        PresenceSharing.ALL,
 -        var0 -> {}
@@ -781,7 +766,7 @@
 +
 +    private final OptionInstance<Boolean> inGameNotification = OptionInstance.createBoolean("options.inGameNotification", OptionInstance.cachedConstantTooltip(IN_GAME_NOTIFICATION_TOOLTIP), false);
 +
-+    private final OptionInstance<PresenceSharing> sharePresence = new OptionInstance<>("options.sharePresence", value -> Tooltip.create(value.getTooltip()), (var0, value) -> value.getTranslation(), new OptionInstance.Enum<>(List.of(PresenceSharing.values()), PresenceSharing.CODEC), PresenceSharing.CODEC, PresenceSharing.ALL, var0 -> {
++    private final OptionInstance<PresenceSharing> sharePresence = new OptionInstance<>("options.sharePresence", value -> Tooltip.create(value.getTooltip()), (var0, value) -> value.getTranslation(), new OptionInstance.Enum<>(List.of(PresenceSharing.values()), PresenceSharing.CODEC, valueSet -> OptionInstance.ButtonFactory.iconCycleButton(valueSet, PresenceSharing::getSprites)), PresenceSharing.CODEC, PresenceSharing.ALL, var0 -> {
 +    });
 +
 +    private final Map<SoundSource, OptionInstance<Double>> soundSourceVolumes = Util.makeEnumMap(SoundSource.class, source -> this.createSoundSliderOptionInstance("soundCategory." + source.getName(), source));
@@ -805,7 +790,7 @@
 +    private final OptionInstance<Boolean> directionalAudio = OptionInstance.createBoolean("options.directionalAudio", value -> value ? Tooltip.create(DIRECTIONAL_AUDIO_TOOLTIP_ON) : Tooltip.create(DIRECTIONAL_AUDIO_TOOLTIP_OFF), false, var0 -> {
              SoundManager soundManager = Minecraft.getInstance().getSoundManager();
              soundManager.reload();
-             soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+             soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
 -        }
 -    );
 -    private final OptionInstance<Boolean> backgroundForChatOnly = new OptionInstance<>(
@@ -943,6 +928,30 @@
 -    public final KeyMapping keyInventory = new KeyMapping("key.inventory", 8, KeyMapping.Category.INVENTORY);
 -    public final KeyMapping keySwapOffhand = new KeyMapping("key.swapOffhand", 9, KeyMapping.Category.INVENTORY);
 -    public final KeyMapping keyDrop = new KeyMapping("key.drop", 20, KeyMapping.Category.INVENTORY);
++
++    private final OptionInstance<Boolean> saveChatDrafts = OptionInstance.createBoolean("options.chat.drafts", OptionInstance.cachedConstantTooltip(CHAT_TOOLTIP_SAVE_DRAFTS), false);
++
++    public final KeyMapping keyUp = new KeyMapping("key.forward", 26, Category.MOVEMENT);
++
++    public final KeyMapping keyLeft = new KeyMapping("key.left", 4, Category.MOVEMENT);
++
++    public final KeyMapping keyDown = new KeyMapping("key.back", 22, Category.MOVEMENT);
++
++    public final KeyMapping keyRight = new KeyMapping("key.right", 7, Category.MOVEMENT);
++
++    public final KeyMapping keyJump = new KeyMapping("key.jump", 44, Category.MOVEMENT);
++
++    public final KeyMapping keyShift = new ToggleKeyMapping("key.sneak", 225, Category.MOVEMENT, this.toggleCrouch::get, true);
++
++    public final KeyMapping keySprint = new ToggleKeyMapping("key.sprint", 224, Category.MOVEMENT, this.toggleSprint::get, true);
++
++    public final KeyMapping keyInventory = new KeyMapping("key.inventory", 8, Category.INVENTORY);
++
++    public final KeyMapping keySwapOffhand = new KeyMapping("key.swapOffhand", 9, Category.INVENTORY);
++
++    public final KeyMapping keyDrop = new KeyMapping("key.drop", 20, Category.INVENTORY);
++
+     public final KeyMapping keyRepeatRecipeOrTrade = new KeyMapping("key.repeatRecipeOrTrade", 21, KeyMapping.Category.INVENTORY);
 -    public final KeyMapping keyUse = new ToggleKeyMapping("key.use", InputConstants.Type.MOUSE, 3, KeyMapping.Category.GAMEPLAY, this.toggleUse::get, false);
 -    public final KeyMapping keyAttack = new ToggleKeyMapping(
 -        "key.attack", InputConstants.Type.MOUSE, 1, KeyMapping.Category.GAMEPLAY, this.toggleAttack::get, true
@@ -952,7 +961,22 @@
 -    public final KeyMapping keyPlayerList = new KeyMapping("key.playerlist", 43, KeyMapping.Category.MULTIPLAYER);
 -    public final KeyMapping keyCommand = new KeyMapping("key.command", 56, KeyMapping.Category.MULTIPLAYER);
 -    public final KeyMapping keyFriends = new KeyMapping("key.friends", 18, KeyMapping.Category.MULTIPLAYER);
--    public final KeyMapping keySocialInteractions = new KeyMapping("key.socialInteractions", 19, KeyMapping.Category.MULTIPLAYER);
++
++    public final KeyMapping keyUse = new ToggleKeyMapping("key.use", Type.MOUSE, 3, Category.GAMEPLAY, this.toggleUse::get, false);
++
++    public final KeyMapping keyAttack = new ToggleKeyMapping("key.attack", Type.MOUSE, 1, Category.GAMEPLAY, this.toggleAttack::get, true);
++
++    public final KeyMapping keyPickItem = new KeyMapping("key.pickItem", Type.MOUSE, 2, Category.GAMEPLAY);
++
++    public final KeyMapping keyChat = new KeyMapping("key.chat", 23, Category.MULTIPLAYER);
++
++    public final KeyMapping keyPlayerList = new KeyMapping("key.playerlist", 43, Category.MULTIPLAYER);
++
++    public final KeyMapping keyCommand = new KeyMapping("key.command", 56, Category.MULTIPLAYER);
++
++    public final KeyMapping keyFriends = new KeyMapping("key.friends", 18, Category.MULTIPLAYER);
++
+     public final KeyMapping keyOtherPlayers = new KeyMapping("key.otherPlayers", 19, KeyMapping.Category.MULTIPLAYER);
 -    public final KeyMapping keyScreenshot = new KeyMapping("key.screenshot", 59, KeyMapping.Category.MISC);
 -    public final KeyMapping keyTogglePerspective = new KeyMapping("key.togglePerspective", 62, KeyMapping.Category.MISC);
 -    public final KeyMapping keySmoothCamera = new KeyMapping("key.smoothCamera", InputConstants.UNKNOWN.getValue(), KeyMapping.Category.MISC);
@@ -1011,29 +1035,35 @@
 -    public final KeyMapping keyDebugSwitchTranslucencyMode = new KeyMapping(
 -        "key.debug.improvedTransparency", InputConstants.Type.KEYBOARD, 27, KeyMapping.Category.DEBUG
 -    );
--    public final KeyMapping[] debugKeys = new KeyMapping[]{
--        this.keyDebugReloadChunk,
--        this.keyDebugShowHitboxes,
--        this.keyDebugClearChat,
--        this.keyDebugCrash,
--        this.keyDebugShowChunkBorders,
--        this.keyDebugShowAdvancedTooltips,
--        this.keyDebugCopyRecreateCommand,
--        this.keyDebugSpectate,
--        this.keyDebugSwitchGameMode,
--        this.keyDebugDebugOptions,
--        this.keyDebugFocusPause,
--        this.keyDebugDumpDynamicTextures,
--        this.keyDebugReloadResourcePacks,
--        this.keyDebugProfiling,
--        this.keyDebugCopyLocation,
--        this.keyDebugDumpVersion,
--        this.keyDebugPofilingChart,
--        this.keyDebugFpsCharts,
--        this.keyDebugNetworkCharts,
--        this.keyDebugLightmapTexture,
--        this.keyDebugSwitchTranslucencyMode
--    };
+-    public final KeyMapping keyDebugEnvironmentAttributeOptions = new KeyMapping(
+-        "key.debug.environmentAttributeOptions", InputConstants.Type.KEYBOARD, 34, KeyMapping.Category.DEBUG, 5
+-    );
+-    public final KeyMapping[] debugKeys = Stream.of(
+-            this.keyDebugReloadChunk,
+-            this.keyDebugShowHitboxes,
+-            this.keyDebugClearChat,
+-            this.keyDebugCrash,
+-            this.keyDebugShowChunkBorders,
+-            this.keyDebugShowAdvancedTooltips,
+-            this.keyDebugCopyRecreateCommand,
+-            this.keyDebugSpectate,
+-            this.keyDebugSwitchGameMode,
+-            this.keyDebugDebugOptions,
+-            this.keyDebugFocusPause,
+-            this.keyDebugDumpDynamicTextures,
+-            this.keyDebugReloadResourcePacks,
+-            this.keyDebugProfiling,
+-            this.keyDebugCopyLocation,
+-            this.keyDebugDumpVersion,
+-            this.keyDebugPofilingChart,
+-            this.keyDebugFpsCharts,
+-            this.keyDebugNetworkCharts,
+-            this.keyDebugLightmapTexture,
+-            this.keyDebugSwitchTranslucencyMode,
+-            this.keyDebugEnvironmentAttributeOptions
+-        )
+-        .filter(key -> key != this.keyDebugEnvironmentAttributeOptions || SharedConstants.DEBUG_ENABLED || DevUtil.IS_RUNNING_IN_IDE)
+-        .toArray(KeyMapping[]::new);
 -    public final KeyMapping[] keyMappings = Stream.of(
 -            new KeyMapping[]{
 -                this.keyAttack,
@@ -1052,7 +1082,7 @@
 -                this.keyPickItem,
 -                this.keyCommand,
 -                this.keyFriends,
--                this.keySocialInteractions,
+-                this.keyOtherPlayers,
 -                this.keyToggleGui,
 -                this.keyToggleSpectatorShaderEffects,
 -                this.keyScreenshot,
@@ -1062,6 +1092,7 @@
 -                this.keySpectatorOutlines,
 -                this.keySpectatorHotbar,
 -                this.keySwapOffhand,
+-                this.keyRepeatRecipeOrTrade,
 -                this.keySaveHotbarActivator,
 -                this.keyLoadHotbarActivator,
 -                this.keyAdvancements,
@@ -1074,44 +1105,6 @@
 -        )
 -        .flatMap(Stream::of)
 -        .toArray(KeyMapping[]::new);
-+
-+    private final OptionInstance<Boolean> saveChatDrafts = OptionInstance.createBoolean("options.chat.drafts", OptionInstance.cachedConstantTooltip(CHAT_TOOLTIP_SAVE_DRAFTS), false);
-+
-+    public final KeyMapping keyUp = new KeyMapping("key.forward", 26, Category.MOVEMENT);
-+
-+    public final KeyMapping keyLeft = new KeyMapping("key.left", 4, Category.MOVEMENT);
-+
-+    public final KeyMapping keyDown = new KeyMapping("key.back", 22, Category.MOVEMENT);
-+
-+    public final KeyMapping keyRight = new KeyMapping("key.right", 7, Category.MOVEMENT);
-+
-+    public final KeyMapping keyJump = new KeyMapping("key.jump", 44, Category.MOVEMENT);
-+
-+    public final KeyMapping keyShift = new ToggleKeyMapping("key.sneak", 225, Category.MOVEMENT, this.toggleCrouch::get, true);
-+
-+    public final KeyMapping keySprint = new ToggleKeyMapping("key.sprint", 224, Category.MOVEMENT, this.toggleSprint::get, true);
-+
-+    public final KeyMapping keyInventory = new KeyMapping("key.inventory", 8, Category.INVENTORY);
-+
-+    public final KeyMapping keySwapOffhand = new KeyMapping("key.swapOffhand", 9, Category.INVENTORY);
-+
-+    public final KeyMapping keyDrop = new KeyMapping("key.drop", 20, Category.INVENTORY);
-+
-+    public final KeyMapping keyUse = new ToggleKeyMapping("key.use", Type.MOUSE, 3, Category.GAMEPLAY, this.toggleUse::get, false);
-+
-+    public final KeyMapping keyAttack = new ToggleKeyMapping("key.attack", Type.MOUSE, 1, Category.GAMEPLAY, this.toggleAttack::get, true);
-+
-+    public final KeyMapping keyPickItem = new KeyMapping("key.pickItem", Type.MOUSE, 2, Category.GAMEPLAY);
-+
-+    public final KeyMapping keyChat = new KeyMapping("key.chat", 23, Category.MULTIPLAYER);
-+
-+    public final KeyMapping keyPlayerList = new KeyMapping("key.playerlist", 43, Category.MULTIPLAYER);
-+
-+    public final KeyMapping keyCommand = new KeyMapping("key.command", 56, Category.MULTIPLAYER);
-+
-+    public final KeyMapping keyFriends = new KeyMapping("key.friends", 18, Category.MULTIPLAYER);
-+
-+    public final KeyMapping keySocialInteractions = new KeyMapping("key.socialInteractions", 19, Category.MULTIPLAYER);
 +
 +    public final KeyMapping keyScreenshot = new KeyMapping("key.screenshot", 59, Category.MISC);
 +
@@ -1185,9 +1178,11 @@
 +
 +    public final KeyMapping keyDebugSwitchTranslucencyMode = new KeyMapping("key.debug.improvedTransparency", InputConstants.Type.KEYBOARD, 27, KeyMapping.Category.DEBUG);
 +
-+    public final KeyMapping[] debugKeys = new KeyMapping[] { this.keyDebugReloadChunk, this.keyDebugShowHitboxes, this.keyDebugClearChat, this.keyDebugCrash, this.keyDebugShowChunkBorders, this.keyDebugShowAdvancedTooltips, this.keyDebugCopyRecreateCommand, this.keyDebugSpectate, this.keyDebugSwitchGameMode, this.keyDebugDebugOptions, this.keyDebugFocusPause, this.keyDebugDumpDynamicTextures, this.keyDebugReloadResourcePacks, this.keyDebugProfiling, this.keyDebugCopyLocation, this.keyDebugDumpVersion, this.keyDebugPofilingChart, this.keyDebugFpsCharts, this.keyDebugNetworkCharts, this.keyDebugLightmapTexture, this.keyDebugSwitchTranslucencyMode };
++    public final KeyMapping keyDebugEnvironmentAttributeOptions = new KeyMapping("key.debug.environmentAttributeOptions", InputConstants.Type.KEYBOARD, 34, KeyMapping.Category.DEBUG, 5);
 +
-+    public KeyMapping[] keyMappings = Stream.of(new KeyMapping[] { this.keyAttack, this.keyUse, this.keyUp, this.keyLeft, this.keyDown, this.keyRight, this.keyJump, this.keyShift, this.keySprint, this.keyDrop, this.keyInventory, this.keyChat, this.keyPlayerList, this.keyPickItem, this.keyCommand, this.keyFriends, this.keySocialInteractions, this.keyToggleGui, this.keyToggleSpectatorShaderEffects, this.keyScreenshot, this.keyTogglePerspective, this.keySmoothCamera, this.keyFullscreen, this.keySpectatorOutlines, this.keySpectatorHotbar, this.keySwapOffhand, this.keySaveHotbarActivator, this.keyLoadHotbarActivator, this.keyAdvancements, this.keyQuickActions, this.keyDebugOverlay, this.keyDebugModifier }, this.keyHotbarSlots, this.debugKeys).flatMap(Stream::of).toArray(KeyMapping[]::new);
++    public final KeyMapping[] debugKeys = Stream.of(this.keyDebugReloadChunk, this.keyDebugShowHitboxes, this.keyDebugClearChat, this.keyDebugCrash, this.keyDebugShowChunkBorders, this.keyDebugShowAdvancedTooltips, this.keyDebugCopyRecreateCommand, this.keyDebugSpectate, this.keyDebugSwitchGameMode, this.keyDebugDebugOptions, this.keyDebugFocusPause, this.keyDebugDumpDynamicTextures, this.keyDebugReloadResourcePacks, this.keyDebugProfiling, this.keyDebugCopyLocation, this.keyDebugDumpVersion, this.keyDebugPofilingChart, this.keyDebugFpsCharts, this.keyDebugNetworkCharts, this.keyDebugLightmapTexture, this.keyDebugSwitchTranslucencyMode, this.keyDebugEnvironmentAttributeOptions).filter(key -> key != this.keyDebugEnvironmentAttributeOptions || SharedConstants.DEBUG_ENABLED || DevUtil.IS_RUNNING_IN_IDE).toArray(KeyMapping[]::new);
++
++    public KeyMapping[] keyMappings = Stream.of(new KeyMapping[] { this.keyAttack, this.keyUse, this.keyUp, this.keyLeft, this.keyDown, this.keyRight, this.keyJump, this.keyShift, this.keySprint, this.keyDrop, this.keyInventory, this.keyChat, this.keyPlayerList, this.keyPickItem, this.keyCommand, this.keyFriends, this.keyOtherPlayers, this.keyToggleGui, this.keyToggleSpectatorShaderEffects, this.keyScreenshot, this.keyTogglePerspective, this.keySmoothCamera, this.keyFullscreen, this.keySpectatorOutlines, this.keySpectatorHotbar, this.keySwapOffhand, this.keyRepeatRecipeOrTrade, this.keySaveHotbarActivator, this.keyLoadHotbarActivator, this.keyAdvancements, this.keyQuickActions, this.keyDebugOverlay, this.keyDebugModifier }, this.keyHotbarSlots, this.debugKeys).flatMap(Stream::of).toArray(KeyMapping[]::new);
 +
      protected Minecraft minecraft;
 +
@@ -1441,7 +1436,7 @@
 +    }, new OptionInstance.LazyEnum<>(() -> Stream.concat(Stream.of(""), Minecraft.getInstance().getSoundManager().getAvailableSoundDevices().stream()).toList(), device -> Minecraft.getInstance().isRunning() && !isSoundDeviceDefault(device) && !Minecraft.getInstance().getSoundManager().getAvailableSoundDevices().contains(device) ? Optional.empty() : Optional.of(device), Codec.STRING), "", var0 -> {
              SoundManager soundManager = Minecraft.getInstance().getSoundManager();
              soundManager.reload();
-             soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+             soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
 -        }
 -    );
 +    });
@@ -1474,8 +1469,6 @@
 +
      public boolean startedCleanly = true;
  
--    public static boolean isSoundDeviceDefault(final String deviceName) {
--        return deviceName.equals("");
 +    private final Map<String, String> unknownKeys = new HashMap<>();
 +
 +    public int ofFogType = 1;
@@ -1742,21 +1735,13 @@
 +
 +    public final OptionInstance CHUNK_FADE = this.chunkSectionFadeInTime;
 +
-+    public static boolean isSoundDeviceDefault(String deviceName) {
+     public static boolean isSoundDeviceDefault(String deviceName) {
+-        return deviceName.equals("");
 +        return deviceName == null || deviceName.equals("");
      }
  
--    private static void operateOnLevelExtractor(final Consumer<LevelExtractor> consumer) {
-+    private static void operateOnLevelExtractor(Consumer<LevelExtractor> consumer) {
-         LevelExtractor levelExtractor = Minecraft.getInstance().levelExtractor;
-         if (levelExtractor != null) {
-             consumer.accept(levelExtractor);
-@@ -1063,10 +1086,11 @@
-         return this.preferredGraphicsBackend.get() != this.preferredGraphicsBackendFromStartup;
-     }
- 
--    public void applyGraphicsPreset(final GraphicsPreset value) {
-+    public void applyGraphicsPreset(GraphicsPreset value) {
+     private static void operateOnLevelExtractor(Consumer<LevelExtractor> consumer) {
+@@ -1094,6 +1111,7 @@
          this.isApplyingGraphicsPreset = true;
          value.apply(this.minecraft);
          this.isApplyingGraphicsPreset = false;
@@ -1764,12 +1749,7 @@
      }
  
      public OptionInstance<GraphicsPreset> graphicsPreset() {
-@@ -1113,11 +1137,10 @@
-         return this.prioritizeChunkUpdates;
-     }
- 
--    public void updateResourcePacks(final PackRepository packRepository) {
-+    public void updateResourcePacks(PackRepository packRepository) {
+@@ -1148,7 +1166,6 @@
          List<String> oldPacks = ImmutableList.copyOf(this.resourcePacks);
          this.resourcePacks.clear();
          this.incompatibleResourcePacks.clear();
@@ -1777,7 +1757,7 @@
          for (Pack entry : packRepository.getSelectedPacks()) {
              if (!entry.isFixedPosition()) {
                  this.resourcePacks.add(entry.getId());
-@@ -1126,7 +1149,6 @@
+@@ -1157,7 +1174,6 @@
                  }
              }
          }
@@ -1785,47 +1765,18 @@
          this.save();
          List<String> newPacks = ImmutableList.copyOf(this.resourcePacks);
          if (!newPacks.equals(oldPacks)) {
-@@ -1226,11 +1248,11 @@
-         return this.biomeBlendRadius;
+@@ -1370,9 +1386,7 @@
      }
  
--    private static double logMouse(final int value) {
-+    private static double logMouse(int value) {
-         return Math.pow(10.0, value / 100.0);
-     }
- 
--    private static int unlogMouse(final double value) {
-+    private static int unlogMouse(double value) {
-         return Mth.floor(Math.log10(value) * 100.0);
-     }
- 
-@@ -1338,28 +1360,25 @@
-         return this.sharePresence;
-     }
- 
--    public final float getFinalSoundSourceVolume(final SoundSource source) {
+     public final float getFinalSoundSourceVolume(SoundSource source) {
 -        return source == SoundSource.MASTER
 -            ? this.getSoundSourceVolume(source)
 -            : this.getSoundSourceVolume(source) * this.getSoundSourceVolume(SoundSource.MASTER);
-+    public final float getFinalSoundSourceVolume(SoundSource source) {
 +        return source == SoundSource.MASTER ? this.getSoundSourceVolume(source) : this.getSoundSourceVolume(source) * this.getSoundSourceVolume(SoundSource.MASTER);
      }
  
--    public final float getSoundSourceVolume(final SoundSource source) {
-+    public final float getSoundSourceVolume(SoundSource source) {
-         return this.getSoundSourceOptionInstance(source).get().floatValue();
-     }
- 
--    public final OptionInstance<Double> getSoundSourceOptionInstance(final SoundSource source) {
-+    public final OptionInstance<Double> getSoundSourceOptionInstance(SoundSource source) {
-         return Objects.requireNonNull(this.soundSourceVolumes.get(source));
-     }
- 
--    private OptionInstance<Double> createSoundSliderOptionInstance(final String captionId, final SoundSource category) {
-+    private OptionInstance<Double> createSoundSliderOptionInstance(String captionId, SoundSource category) {
-         return new OptionInstance<>(captionId, OptionInstance.noTooltip(), Options::percentValueOrOffLabel, OptionInstance.UnitDouble.INSTANCE, 1.0, value -> {
-             Minecraft minecraft = Minecraft.getInstance();
-             SoundManager soundManager = minecraft.getSoundManager();
+     public final float getSoundSourceVolume(SoundSource source) {
+@@ -1390,7 +1404,6 @@
              if ((category == SoundSource.MASTER || category == SoundSource.MUSIC) && this.getFinalSoundSourceVolume(SoundSource.MUSIC) > 0.0F) {
                  minecraft.getMusicManager().showNowPlayingToastIfNeeded();
              }
@@ -1833,7 +1784,7 @@
              soundManager.refreshCategoryVolume(category);
              if (minecraft.level == null) {
                  SoundPreviewHandler.preview(soundManager, category, value.floatValue());
-@@ -1434,7 +1453,7 @@
+@@ -1465,7 +1478,7 @@
      private void setGraphicsPresetToCustom() {
          if (!this.isApplyingGraphicsPreset) {
              this.graphicsPreset.set(GraphicsPreset.CUSTOM);
@@ -1842,7 +1793,7 @@
                  optionsSubScreen.resetOption(this.graphicsPreset);
              }
          }
-@@ -1501,7 +1520,7 @@
+@@ -1532,7 +1545,7 @@
          this.save();
      }
  
@@ -1851,12 +1802,10 @@
          return this.musicFrequency;
      }
  
-@@ -1509,43 +1528,47 @@
-         return this.musicToast;
+@@ -1541,27 +1554,31 @@
      }
  
--    public Options(final Minecraft minecraft, final File workingDirectory) {
-+    public Options(Minecraft minecraft, File workingDirectory) {
+     public Options(Minecraft minecraft, File workingDirectory) {
 +        this.setForgeKeybindProperties();
 +        long MB = 1000000L;
 +        int maxRenderDist = 32;
@@ -1900,36 +1849,8 @@
 +        Config.initGameSettings(this);
      }
  
--    public float getBackgroundOpacity(final float defaultOpacity) {
-+    public float getBackgroundOpacity(float defaultOpacity) {
-         return this.backgroundForChatOnly.get() ? defaultOpacity : this.textBackgroundOpacity().get().floatValue();
-     }
- 
--    public int getBackgroundColor(final float defaultOpacity) {
-+    public int getBackgroundColor(float defaultOpacity) {
-         return ARGB.colorFromFloat(this.getBackgroundOpacity(defaultOpacity), 0.0F, 0.0F, 0.0F);
-     }
- 
--    public int getBackgroundColor(final int defaultColor) {
-+    public int getBackgroundColor(int defaultColor) {
-         return this.backgroundForChatOnly.get() ? defaultColor : ARGB.colorFromFloat(this.textBackgroundOpacity.get().floatValue(), 0.0F, 0.0F, 0.0F);
-     }
- 
--    private void processDumpedOptions(final Options.OptionAccess access) {
-+    private void processDumpedOptions(Options.OptionAccess access) {
-         access.process("ao", this.ambientOcclusion);
-         access.process("biomeBlendRadius", this.biomeBlendRadius);
-         access.process("chunkSectionFadeInTime", this.chunkSectionFadeInTime);
-@@ -1588,7 +1611,7 @@
-         access.process("weatherRadius", this.weatherRadius);
-     }
- 
--    private void processOptions(final Options.FieldAccess access) {
-+    private void processOptions(Options.FieldAccess access) {
-         this.processDumpedOptions(access);
-         access.process("autoJump", this.autoJump);
-         access.process("rotateWithMinecart", this.rotateWithMinecart);
-@@ -1663,9 +1686,18 @@
+     public float getBackgroundOpacity(float defaultOpacity) {
+@@ -1696,9 +1713,18 @@
          this.startedCleanly = access.process("startedCleanly", this.startedCleanly);
          access.process("musicToast", this.musicToast);
          access.process("musicFrequency", this.musicFrequency);
@@ -1948,7 +1869,7 @@
              String newValue = access.process("key_" + keyMapping.getName(), currentValue);
              if (!currentValue.equals(newValue)) {
                  try {
-@@ -1674,13 +1706,24 @@
+@@ -1707,13 +1733,24 @@
                      LOGGER.warn("Invalid keyMapping {} = {}, unbinding", keyMapping.getName(), newValue, e);
                      keyMapping.setKey(InputConstants.UNKNOWN);
                  }
@@ -1974,7 +1895,7 @@
          for (PlayerModelPart part : PlayerModelPart.values()) {
              boolean wasEnabled = this.modelParts.contains(part);
              boolean isEnabled = access.process("modelPart_" + part.getId(), wasEnabled);
-@@ -1691,13 +1734,15 @@
+@@ -1724,13 +1761,15 @@
      }
  
      public void load() {
@@ -1992,7 +1913,7 @@
              try (BufferedReader reader = Files.newReader(this.optionsFile, StandardCharsets.UTF_8)) {
                  reader.lines().forEach(line -> {
                      try {
-@@ -1708,11 +1753,12 @@
+@@ -1741,11 +1780,12 @@
                      }
                  });
              }
@@ -2000,7 +1921,7 @@
              final CompoundTag options = this.dataFix(rawOptions);
 -            this.processOptions(
 -                new Options.FieldAccess() {
--                    private @Nullable String getValue(final String name) {
+-                    private @Nullable String getValue(String name) {
 +            Consumer<Options.FieldAccess> processor = limited ? this::processOptionsKeysOnly : this::processOptions;
 +            processor.accept(new Options.FieldAccess() {
 +
@@ -2009,12 +1930,7 @@
                          Tag tag = options.get(name);
                          if (tag == null) {
                              return null;
-@@ -1724,19 +1770,16 @@
-                     }
- 
-                     @Override
--                    public <T> void process(final String name, final OptionInstance<T> option) {
-+                public <T> void process(String name, OptionInstance<T> option) {
+@@ -1761,10 +1801,7 @@
                          String result = this.getValue(name);
                          if (result != null) {
                              JsonElement element = LenientJsonParser.parse(result.isEmpty() ? "\"\"" : result);
@@ -2026,13 +1942,7 @@
                          }
                      }
  
-                     @Override
--                    public int process(final String name, final int current) {
-+                public int process(String name, int current) {
-                         String result = this.getValue(name);
-                         if (result != null) {
-                             try {
-@@ -1745,36 +1788,32 @@
+@@ -1778,7 +1815,6 @@
                                  Options.LOGGER.warn("Invalid integer value for option {} = {}", name, result, e);
                              }
                          }
@@ -2040,23 +1950,7 @@
                          return current;
                      }
  
-                     @Override
--                    public boolean process(final String name, final boolean current) {
-+                public boolean process(String name, boolean current) {
-                         String result = this.getValue(name);
-                         return result != null ? Options.isTrue(result) : current;
-                     }
- 
-                     @Override
--                    public String process(final String name, final String current) {
-+                public String process(String name, String current) {
-                         return MoreObjects.firstNonNull(this.getValue(name), current);
-                     }
- 
-                     @Override
--                    public float process(final String name, final float current) {
-+                public float process(String name, float current) {
-                         String result = this.getValue(name);
+@@ -1799,15 +1835,12 @@
                          if (result == null) {
                              return current;
                          }
@@ -2072,12 +1966,7 @@
                          try {
                              return Float.parseFloat(result);
                          } catch (NumberFormatException e) {
-@@ -1784,109 +1823,121 @@
-                     }
- 
-                     @Override
--                    public <T> T process(final String name, final T current, final Function<String, T> reader, final Function<T, String> writer) {
-+                public <T> T process(String name, T current, Function<String, T> reader, Function<T, String> writer) {
+@@ -1821,16 +1854,25 @@
                          String rawResult = this.getValue(name);
                          return rawResult == null ? current : reader.apply(rawResult);
                      }
@@ -2103,20 +1992,13 @@
 +        this.loadOfOptions();
 +        this.postLoadOptions();
          this.preferredGraphicsBackendFromStartup = this.preferredGraphicsBackend.get();
+-        this.preferDXGIFromStartup = this.preferDXGIPresent.get();
      }
  
--    private static boolean isTrue(final String value) {
-+    private static boolean isTrue(String value) {
-         return "true".equals(value);
-     }
+     private static boolean isTrue(String value) {
+@@ -1843,31 +1885,28 @@
  
--    private static boolean isFalse(final String value) {
-+    private static boolean isFalse(String value) {
-         return "false".equals(value);
-     }
- 
--    private CompoundTag dataFix(final CompoundTag tag) {
-+    private CompoundTag dataFix(CompoundTag tag) {
+     private CompoundTag dataFix(CompoundTag tag) {
          int version = 0;
 -
          try {
@@ -2132,65 +2014,26 @@
              writer.println("version:" + SharedConstants.getCurrentVersion().dataVersion().version());
 -            this.processOptions(
 -                new Options.FieldAccess() {
--                    public void writePrefix(final String name) {
 +            final HashSet<String> seen = new HashSet<>();
 +            this.processOptions(new Options.FieldAccess() {
 +
-+                public void writePrefix(String name) {
+                     public void writePrefix(String name) {
 +                    seen.add(name);
                          writer.print(name);
                          writer.print(':');
                      }
  
                      @Override
--                    public <T> void process(final String name, final OptionInstance<T> option) {
+                     public <T> void process(String name, OptionInstance<T> option) {
 -                        option.codec()
 -                            .encodeStart(JsonOps.INSTANCE, option.get())
 -                            .ifError(error -> Options.LOGGER.error("Error saving option {}: {}", option, error.message()))
 -                            .ifSuccess(element -> {
-+                public <T> void process(String name, OptionInstance<T> option) {
 +                    option.codec().encodeStart(JsonOps.INSTANCE, option.get()).ifError(error -> Options.LOGGER.error("Error saving option {}: {}", option, error.message())).ifSuccess(element -> {
                                  this.writePrefix(name);
                                  writer.println(Options.GSON.toJson(element));
                              });
-                     }
- 
-                     @Override
--                    public int process(final String name, final int value) {
-+                public int process(String name, int value) {
-                         this.writePrefix(name);
-                         writer.println(value);
-                         return value;
-                     }
- 
-                     @Override
--                    public boolean process(final String name, final boolean value) {
-+                public boolean process(String name, boolean value) {
-                         this.writePrefix(name);
-                         writer.println(value);
-                         return value;
-                     }
- 
-                     @Override
--                    public String process(final String name, final String value) {
-+                public String process(String name, String value) {
-                         this.writePrefix(name);
-                         writer.println(value);
-                         return value;
-                     }
- 
-                     @Override
--                    public float process(final String name, final float value) {
-+                public float process(String name, float value) {
-                         this.writePrefix(name);
-                         writer.println(value);
-                         return value;
-                     }
- 
-                     @Override
--                    public <T> T process(final String name, final T value, final Function<String, T> reader, final Function<T, String> converter) {
-+                public <T> T process(String name, T value, Function<String, T> reader, Function<T, String> converter) {
-                         this.writePrefix(name);
+@@ -1907,20 +1946,25 @@
                          writer.println(converter.apply(value));
                          return value;
                      }
@@ -2220,7 +2063,7 @@
          Window window = this.minecraft.getWindow();
          if (window == null) {
              return this.fullscreenVideoModeString;
-@@ -1897,31 +1948,21 @@
+@@ -1931,29 +1975,19 @@
  
      public ClientInformation buildPlayerInformation() {
          int parts = 0;
@@ -2251,25 +2094,12 @@
      }
 +    }
  
--    public void setModelPart(final PlayerModelPart part, final boolean visible) {
-+    public void setModelPart(PlayerModelPart part, boolean visible) {
+     public void setModelPart(PlayerModelPart part, boolean visible) {
          if (visible) {
-             this.modelParts.add(part);
-         } else {
-@@ -1929,7 +1970,7 @@
-         }
-     }
- 
--    public boolean isModelPartEnabled(final PlayerModelPart part) {
-+    public boolean isModelPartEnabled(PlayerModelPart part) {
-         return this.modelParts.contains(part);
-     }
- 
-@@ -1941,17 +1982,1310 @@
+@@ -1975,17 +2009,1310 @@
          return this.useNativeTransport;
      }
  
--    public void loadSelectedResourcePacks(final PackRepository repository) {
 +    public void setOptionFloatValueOF(OptionInstance option, double val) {
 +        if (option == Option.CLOUD_HEIGHT) {
 +            this.ofCloudsHeight = val;
@@ -3565,8 +3395,8 @@
 +        }
 +    }
 +
-+    public void loadSelectedResourcePacks(PackRepository repository) {
-         Set<String> selected = Sets.newLinkedHashSet();
+     public void loadSelectedResourcePacks(PackRepository repository) {
+         Set<String> selected = new LinkedHashSet<>();
          Iterator<String> iterator = this.resourcePacks.iterator();
 -
          while (iterator.hasNext()) {
@@ -3579,7 +3409,7 @@
              if (pack == null) {
                  LOGGER.warn("Removed resource pack {} from options because it doesn't seem to exist anymore", id);
                  iterator.remove();
-@@ -1965,7 +3299,6 @@
+@@ -1999,7 +3326,6 @@
                  selected.add(pack.getId());
              }
          }
@@ -3587,32 +3417,15 @@
          repository.setSelected(selected);
      }
  
-@@ -1973,11 +3306,11 @@
-         return this.cameraType;
-     }
- 
--    public void setCameraType(final CameraType cameraType) {
-+    public void setCameraType(CameraType cameraType) {
-         this.cameraType = cameraType;
-     }
- 
--    private static List<String> readListOfStrings(final String value) {
-+    private static List<String> readListOfStrings(String value) {
-         List<String> result = GsonHelper.fromNullableJson(GSON, value, LIST_OF_STRINGS_TYPE);
-         return result != null ? result : Lists.newArrayList();
-     }
-@@ -1989,8 +3322,9 @@
+@@ -2023,6 +3349,7 @@
      public String dumpOptionsForReport() {
          final List<Pair<String, Object>> optionsForReport = new ArrayList<>();
          this.processDumpedOptions(new Options.OptionAccess() {
 +
              @Override
--            public <T> void process(final String name, final OptionInstance<T> option) {
-+            public <T> void process(String name, OptionInstance<T> option) {
+             public <T> void process(String name, OptionInstance<T> option) {
                  optionsForReport.add(Pair.of(name, option.get()));
-             }
-         });
-@@ -2001,13 +3335,10 @@
+@@ -2035,10 +3362,7 @@
          optionsForReport.add(Pair.of("syncChunkWrites", this.syncWrites));
          optionsForReport.add(Pair.of("useNativeTransport", this.useNativeTransport));
          optionsForReport.add(Pair.of("resourcePacks", this.resourcePacks));
@@ -3623,47 +3436,19 @@
 +        return optionsForReport.stream().sorted(Comparator.comparing(Pair::getFirst)).map(e -> e.getFirst() + ": " + e.getSecond()).collect(Collectors.joining(System.lineSeparator()));
      }
  
--    public void setServerRenderDistance(final int serverRenderDistance) {
-+    public void setServerRenderDistance(int serverRenderDistance) {
-         this.serverRenderDistance = serverRenderDistance;
+     public void setServerRenderDistance(int serverRenderDistance) {
+@@ -2079,7 +3403,7 @@
      }
  
-@@ -2015,45 +3346,47 @@
-         return this.serverRenderDistance > 0 ? Math.min(this.renderDistance.get(), this.serverRenderDistance) : this.renderDistance.get();
-     }
- 
--    private static Component pixelValueLabel(final Component caption, final int value) {
-+    private static Component pixelValueLabel(Component caption, int value) {
-         return Component.translatable("options.pixel_value", caption, value);
-     }
- 
--    private static Component percentValueLabel(final Component caption, final double value) {
+     private static Component percentValueLabel(Component caption, double value) {
 -        return Component.translatable("options.percent_value", caption, (int)(value * 100.0));
-+    private static Component percentValueLabel(Component caption, double value) {
 +        return Component.translatable("options.percent_value", caption, (int) (value * 100.0));
      }
  
--    public static Component genericValueLabel(final Component caption, final Component value) {
-+    public static Component genericValueLabel(Component caption, Component value) {
-         return Component.translatable("options.generic_value", caption, value);
+     public static Component genericValueLabel(Component caption, Component value) {
+@@ -2099,18 +3423,23 @@
      }
  
--    public static Component genericValueLabel(final Component caption, final int value) {
-+    public static Component genericValueLabel(Component caption, int value) {
-         return genericValueLabel(caption, Component.literal(Integer.toString(value)));
-     }
- 
--    public static Component genericValueOrOffLabel(final Component caption, final int value) {
-+    public static Component genericValueOrOffLabel(Component caption, int value) {
-         return value == 0 ? genericValueLabel(caption, CommonComponents.OPTION_OFF) : genericValueLabel(caption, value);
-     }
- 
--    private static Component percentValueOrOffLabel(final Component caption, final double value) {
-+    private static Component percentValueOrOffLabel(Component caption, double value) {
-         return value == 0.0 ? genericValueLabel(caption, CommonComponents.OPTION_OFF) : percentValueLabel(caption, value);
-     }
- 
-     @OnlyIn(Dist.CLIENT)
      private interface FieldAccess extends Options.OptionAccess {
 -        int process(String name, int value);
  
@@ -3682,12 +3467,12 @@
 +        <T> T process(String var1, T var2, Function<String, T> var3, Function<T, String> var4);
      }
  
-     @OnlyIn(Dist.CLIENT)
      private interface OptionAccess {
 -        <T> void process(String name, OptionInstance<T> option);
 +
 +        <T> void process(String var1, OptionInstance<T> var2);
      }
--}
-\ No newline at end of file
-+}
++
++    public final KeyMapping keySocialInteractions = new KeyMapping("key.socialInteractions", 19, Category.MULTIPLAYER);
+ }
++

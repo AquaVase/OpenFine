@@ -1,19 +1,15 @@
 --- a/net/minecraft/util/profiling/ActiveProfiler.java
 +++ b/net/minecraft/util/profiling/ActiveProfiler.java
-@@ -18,28 +18,68 @@
- import java.util.function.IntSupplier;
- import java.util.function.LongSupplier;
- import java.util.function.Supplier;
-+import net.minecraft.client.Minecraft;
- import net.minecraft.util.Util;
+@@ -22,23 +22,63 @@
  import net.minecraft.util.profiling.metrics.MetricCategory;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
++import net.minecraft.client.Minecraft;
 +import net.optifine.Config;
 +import net.optifine.Lagometer;
 +import net.optifine.reflect.Reflector;
 +import net.optifine.reflect.ReflectorClass;
 +import net.optifine.reflect.ReflectorField;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
  
  public class ActiveProfiler implements ProfileCollector {
 +
@@ -21,11 +17,11 @@
 +
      private static final Logger LOGGER = LogUtils.getLogger();
 +
-     private final List<String> paths = Lists.newArrayList();
+     private final List<String> paths = new ArrayList<>();
 +
      private final LongList startTimes = new LongArrayList();
 +
-     private final Map<String, ActiveProfiler.PathEntry> entries = Maps.newHashMap();
+     private final Map<String, ActiveProfiler.PathEntry> entries = new HashMap<>();
 +
      private final IntSupplier getTickTime;
 +
@@ -45,7 +41,6 @@
 +
      private final Set<Pair<String, MetricCategory>> chartedPaths = new ObjectArraySet<>();
  
--    public ActiveProfiler(final LongSupplier getRealTime, final IntSupplier getTickTime, final BooleanSupplier suppressWarnings) {
 +    private boolean clientProfiler = false;
 +
 +    private boolean lagometerActive = false;
@@ -66,10 +61,9 @@
 +
 +    private static final ReflectorField Minecraft_timeTracker = new ReflectorField(MINECRAFT, ContinuousProfiler.class);
 +
-+    public ActiveProfiler(LongSupplier getRealTime, IntSupplier getTickTime, BooleanSupplier suppressWarnings) {
+     public ActiveProfiler(LongSupplier getRealTime, IntSupplier getTickTime, BooleanSupplier suppressWarnings) {
          this.startTimeNano = getRealTime.getAsLong();
          this.getRealTime = getRealTime;
-         this.startTimeTicks = getTickTime.getAsInt();
 @@ -49,6 +89,9 @@
  
      @Override
@@ -94,8 +88,7 @@
      }
  
      @Override
--    public void push(final String name) {
-+    public void push(String name) {
+     public void push(String name) {
 +        if (this.lagometerActive) {
 +            int hashName = name.hashCode();
 +            if (hashName == HASH_SCHEDULED_EXECUTABLES && name.equals("scheduledExecutables")) {
@@ -115,22 +108,7 @@
              this.path = this.path + name;
              this.paths.add(this.path);
              this.startTimes.add(Util.getNanos());
-@@ -92,12 +140,12 @@
-     }
- 
-     @Override
--    public void push(final Supplier<String> name) {
-+    public void push(Supplier<String> name) {
-         this.push(name.get());
-     }
- 
-     @Override
--    public void markForCharting(final MetricCategory category) {
-+    public void markForCharting(MetricCategory category) {
-         this.chartedPaths.add(Pair.of(this.path, category));
-     }
- 
-@@ -113,31 +161,34 @@
+@@ -113,18 +161,15 @@
              this.paths.removeLast();
              long time = endTime - startTime;
              ActiveProfiler.PathEntry currentEntry = this.getCurrentEntry();
@@ -152,11 +130,10 @@
              this.path = this.paths.isEmpty() ? "" : this.paths.getLast();
              this.currentEntry = null;
          }
-     }
+@@ -132,6 +177,12 @@
  
      @Override
--    public void popPush(final String name) {
-+    public void popPush(String name) {
+     public void popPush(String name) {
 +        if (this.lagometerActive) {
 +            int hashName = name.hashCode();
 +            if (hashName == HASH_SOUND && name.equals("sound")) {
@@ -166,40 +143,12 @@
          this.pop();
          this.push(name);
      }
- 
-     @Override
--    public void popPush(final Supplier<String> name) {
-+    public void popPush(Supplier<String> name) {
-         this.pop();
-         this.push(name);
-     }
-@@ -146,17 +197,16 @@
+@@ -146,7 +197,6 @@
          if (this.currentEntry == null) {
              this.currentEntry = this.entries.computeIfAbsent(this.path, key -> new ActiveProfiler.PathEntry());
          }
 -
          return this.currentEntry;
-     }
- 
-     @Override
--    public void incrementCounter(final String name, final int amount) {
-+    public void incrementCounter(String name, int amount) {
-         this.getCurrentEntry().counters.addTo(name, amount);
-     }
- 
-     @Override
--    public void incrementCounter(final Supplier<String> name, final int amount) {
-+    public void incrementCounter(Supplier<String> name, int amount) {
-         this.getCurrentEntry().counters.addTo(name.get(), amount);
-     }
- 
-@@ -166,7 +216,7 @@
-     }
- 
-     @Override
--    public ActiveProfiler.@Nullable PathEntry getEntry(final String path) {
-+    public ActiveProfiler.@Nullable PathEntry getEntry(String path) {
-         return this.entries.get(path);
      }
  
 @@ -176,10 +226,15 @@
@@ -218,10 +167,8 @@
          private final Object2LongOpenHashMap<String> counters = new Object2LongOpenHashMap<>();
  
          @Override
-@@ -202,4 +257,4 @@
-             return Object2LongMaps.unmodifiable(this.counters);
+@@ -203,3 +258,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

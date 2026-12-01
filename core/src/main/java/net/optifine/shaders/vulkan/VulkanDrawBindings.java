@@ -117,7 +117,7 @@ public class VulkanDrawBindings implements AutoCloseable {
                         var resource = binding.resources().getFirst().resource();
                         VulkanShaderRuntime.TextureBinding texture = resource.imageDimension() < 0 ? runtime.getTexture(unit)
                             : runtime.getTexture(unit, resource.imageDimension(), resource.imageArrayed());
-                        if (texture == null || texture.view().isClosed() || texture.view().texture().isClosed()) {
+                        if (texture == null || texture.view().isClosed()) {
                             throw new IllegalStateException("Missing shader texture " + binding.name() + " at unit " + unit);
                         }
                         images.get(element).sampler(texture.sampler()).imageView(((VulkanGpuTextureView)texture.view()).vkImageView())
@@ -142,7 +142,7 @@ public class VulkanDrawBindings implements AutoCloseable {
                     for (int element = 0; element < binding.count(); element++) {
                         int unit = resolved.textureUnits()[element];
                         var view = runtime.getImage(unit);
-                        if (view == null || view.isClosed() || view.texture().isClosed()) {
+                        if (view == null || view.isClosed()) {
                             throw new IllegalStateException("Missing shader storage image " + binding.name() + " at unit " + unit);
                         }
                         images.get(element).imageView(((VulkanGpuTextureView)view).vkImageView()).imageLayout(VK12.VK_IMAGE_LAYOUT_GENERAL);

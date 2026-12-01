@@ -1,34 +1,19 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlDebug.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlDebug.java
-@@ -4,16 +4,26 @@
- import com.google.common.collect.ImmutableList;
- import com.google.common.collect.Lists;
- import com.mojang.logging.LogUtils;
+@@ -19,60 +19,149 @@
+ import org.lwjgl.opengl.GLDebugMessageCallback;
+ import org.lwjgl.opengl.KHRDebug;
+ import org.slf4j.Logger;
 +import java.util.Arrays;
- import java.util.HexFormat;
- import java.util.List;
- import java.util.Queue;
- import java.util.Set;
 +import net.minecraft.client.Minecraft;
 +import net.minecraft.client.renderer.rendertype.RenderType;
 +import net.minecraft.client.resources.language.I18n;
 +import net.minecraft.network.chat.Component;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.GlErrors;
 +import net.optifine.util.ArrayUtils;
 +import net.optifine.util.StrUtils;
 +import net.optifine.util.TimedEvent;
- import org.jspecify.annotations.Nullable;
- import org.lwjgl.opengl.ARBDebugOutput;
--import org.lwjgl.opengl.GL;
- import org.lwjgl.opengl.GL33C;
-+import org.lwjgl.opengl.GL;
- import org.lwjgl.opengl.GLCapabilities;
- import org.lwjgl.opengl.GLDebugMessageARBCallback;
- import org.lwjgl.opengl.GLDebugMessageCallback;
-@@ -22,57 +32,136 @@
  
  @OnlyIn(Dist.CLIENT)
  public class GlDebug {
@@ -45,7 +30,6 @@
 +
      private static final List<Integer> DEBUG_LEVELS_ARB = ImmutableList.of(37190, 37191, 37192);
  
--    private static String printUnknownToken(final int token) {
 +    private static int[] ignoredErrors = makeIgnoredErrors();
 +
 +    private static int[] makeIgnoredErrors() {
@@ -68,11 +52,11 @@
 +        return ids;
 +    }
 +
-+    private static String printUnknownToken(int token) {
+     private static String printUnknownToken(int token) {
          return "Unknown (0x" + HexFormat.of().withUpperCase().toHexDigits(token) + ")";
      }
  
--    public static String sourceToString(final int source) {
+     public static String sourceToString(int source) {
 -        return switch (source) {
 -            case 33350 -> "API";
 -            case 33351 -> "WINDOW SYSTEM";
@@ -81,7 +65,6 @@
 -            case 33354 -> "APPLICATION";
 -            case 33355 -> "OTHER";
 -            default -> printUnknownToken(source);
-+    public static String sourceToString(int source) {
 +        return switch(source) {
 +            case 33350 ->
 +                "API";
@@ -100,7 +83,7 @@
          };
      }
  
--    public static String typeToString(final int type) {
+     public static String typeToString(int type) {
 -        return switch (type) {
 -            case 33356 -> "ERROR";
 -            case 33357 -> "DEPRECATED BEHAVIOR";
@@ -110,7 +93,6 @@
 -            case 33361 -> "OTHER";
 -            case 33384 -> "MARKER";
 -            default -> printUnknownToken(type);
-+    public static String typeToString(int type) {
 +        return switch(type) {
 +            case 33356 ->
 +                "ERROR";
@@ -131,14 +113,13 @@
          };
      }
  
--    public static String severityToString(final int severity) {
+     public static String severityToString(int severity) {
 -        return switch (severity) {
 -            case 33387 -> "NOTIFICATION";
 -            case 37190 -> "HIGH";
 -            case 37191 -> "MEDIUM";
 -            case 37192 -> "LOW";
 -            default -> printUnknownToken(severity);
-+    public static String severityToString(int severity) {
 +        return switch(severity) {
 +            case 33387 ->
 +                "NOTIFICATION";
@@ -153,8 +134,7 @@
          };
      }
  
--    private void printDebugLog(final int source, final int type, final int id, final int severity, final int length, final long message, final long userParam) {
-+    private void printDebugLog(int source, int type, int id, int severity, int length, long message, long userParam) {
+     private void printDebugLog(int source, int type, int id, int severity, int length, long message, long userParam) {
 +        if (type != 33385 && type != 33386) {
 +            if (!ArrayUtils.contains(ignoredErrors, id)) {
 +                if (!Config.isShaders() || source != 33352) {
@@ -210,7 +190,7 @@
  
      public List<String> getLastOpenGlDebugMessages() {
          synchronized (this.MESSAGE_BUFFER) {
-             List<String> result = Lists.newArrayListWithCapacity(this.MESSAGE_BUFFER.size());
+             List<String> result = new ArrayList<>(this.MESSAGE_BUFFER.size());
 -
              for (GlDebug.LogEntry e : this.MESSAGE_BUFFER) {
                  result.add(e + " x " + e.count);
@@ -220,7 +200,7 @@
          }
      }
  
--    public static @Nullable GlDebug enableDebugCallback(final int verbosity, final boolean debugSynchronousGlLogs, final Set<String> enabledExtensions) {
+-    public static @Nullable GlDebug enableDebugCallback(int verbosity, boolean debugSynchronousGlLogs, Set<String> enabledExtensions) {
 +    @Nullable
 +    public static GlDebug enableDebugCallback(int verbosity, boolean debugSynchronousGlLogs, Set<String> enabledExtensions) {
          if (verbosity <= 0) {
@@ -258,9 +238,9 @@
              ARBDebugOutput.glDebugMessageCallbackARB(GLDebugMessageARBCallback.create(debug::printDebugLog), 0L);
              return debug;
          } else {
-@@ -139,14 +225,20 @@
+@@ -138,11 +224,17 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      private static class LogEntry {
 +
          private final int id;
@@ -275,19 +255,8 @@
 +
          private int count = 1;
  
--        private LogEntry(final int source, final int type, final int id, final int severity, final String message) {
-+        private LogEntry(int source, int type, int id, int severity, String message) {
-             this.id = id;
-             this.source = source;
-             this.type = type;
-@@ -154,23 +246,13 @@
-             this.message = message;
-         }
- 
--        private boolean isSame(final int source, final int type, final int id, final int severity, final String message) {
-+        private boolean isSame(int source, int type, int id, int severity, String message) {
-             return type == this.type && source == this.source && id == this.id && severity == this.severity && message.equals(this.message);
-         }
+         private LogEntry(int source, int type, int id, int severity, String message) {
+@@ -159,17 +251,8 @@
  
          @Override
          public String toString() {
@@ -305,6 +274,5 @@
 +            return "id=" + this.id + ", source=" + GlDebug.sourceToString(this.source) + ", type=" + GlDebug.typeToString(this.type) + ", severity=" + GlDebug.severityToString(this.severity) + ", message='" + this.message + "'";
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

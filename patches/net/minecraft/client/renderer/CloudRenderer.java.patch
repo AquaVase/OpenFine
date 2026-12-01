@@ -1,13 +1,10 @@
 --- a/net/minecraft/client/renderer/CloudRenderer.java
 +++ b/net/minecraft/client/renderer/CloudRenderer.java
-@@ -30,44 +30,68 @@
- import net.minecraft.world.phys.Vec3;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
-+import net.optifine.shaders.Shaders;
+@@ -28,42 +28,65 @@
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
++import net.optifine.Config;
  
  @OnlyIn(Dist.CLIENT)
  public class CloudRenderer extends SimplePreparableReloadListener<Optional<CloudRenderer.TextureData>> implements AutoCloseable {
@@ -59,15 +56,14 @@
      private final MappableRingBuffer ubo = new MappableRingBuffer(() -> "Cloud UBO", 130, UBO_SIZE);
 -    private @Nullable MappableRingBuffer utb;
  
--    protected Optional<CloudRenderer.TextureData> prepare(final ResourceManager manager, final ProfilerFiller profiler) {
++    @Nullable
++    private MappableRingBuffer utb;
++
+     protected Optional<CloudRenderer.TextureData> prepare(ResourceManager manager, ProfilerFiller profiler) {
 -        try (
 -            InputStream input = manager.open(TEXTURE_LOCATION);
 -            NativeImage texture = NativeImage.read(input);
 -        ) {
-+    @Nullable
-+    private MappableRingBuffer utb;
-+
-+    protected Optional<CloudRenderer.TextureData> prepare(ResourceManager manager, ProfilerFiller profiler) {
 +        try (InputStream input = manager.open(TEXTURE_LOCATION);
 +            NativeImage texture = NativeImage.read(input)) {
              int width = texture.getWidth();
@@ -77,7 +73,7 @@
              for (int y = 0; y < height; y++) {
                  for (int x = 0; x < width; x++) {
                      int color = texture.getPixel(x, y);
-@@ -82,7 +106,6 @@
+@@ -78,7 +101,6 @@
                      }
                  }
              }
@@ -85,65 +81,19 @@
              return Optional.of(new CloudRenderer.TextureData(cells, width, height));
          } catch (IOException e) {
              LOGGER.error("Failed to load cloud texture", e);
-@@ -90,52 +113,51 @@
-         }
+@@ -103,7 +125,7 @@
      }
  
--    private static int getSizeForCloudDistance(final int radiusCells) {
-+    private static int getSizeForCloudDistance(int radiusCells) {
-         int maxFacesPerCell = 4;
-         int maxCells = (radiusCells + 1) * 2 * (radiusCells + 1) * 2 / 2;
-         int maxFaces = maxCells * 4 + 54;
-         return maxFaces * 3;
-     }
- 
--    protected void apply(final Optional<CloudRenderer.TextureData> preparations, final ResourceManager manager, final ProfilerFiller profiler) {
-+    protected void apply(Optional<CloudRenderer.TextureData> preparations, ResourceManager manager, ProfilerFiller profiler) {
-         this.texture = preparations.orElse(null);
-         this.needsRebuild = true;
-     }
- 
--    private static boolean isCellEmpty(final int color) {
-+    private static boolean isCellEmpty(int color) {
-         return ARGB.alpha(color) < 10;
-     }
- 
--    private static long packCellData(final int color, final boolean north, final boolean east, final boolean south, final boolean west) {
+     private static long packCellData(int color, boolean north, boolean east, boolean south, boolean west) {
 -        return (long)color << 4 | (north ? 1 : 0) << 3 | (east ? 1 : 0) << 2 | (south ? 1 : 0) << 1 | (west ? 1 : 0) << 0;
-+    private static long packCellData(int color, boolean north, boolean east, boolean south, boolean west) {
 +        return (long) color << 4 | (north ? 1 : 0) << 3 | (east ? 1 : 0) << 2 | (south ? 1 : 0) << 1 | (west ? 1 : 0) << 0;
      }
  
--    private static boolean isNorthEmpty(final long cellData) {
-+    private static boolean isNorthEmpty(long cellData) {
-         return (cellData >> 3 & 1L) != 0L;
+     private static boolean isNorthEmpty(long cellData) {
+@@ -123,7 +145,14 @@
      }
  
--    private static boolean isEastEmpty(final long cellData) {
-+    private static boolean isEastEmpty(long cellData) {
-         return (cellData >> 2 & 1L) != 0L;
-     }
- 
--    private static boolean isSouthEmpty(final long cellData) {
-+    private static boolean isSouthEmpty(long cellData) {
-         return (cellData >> 1 & 1L) != 0L;
-     }
- 
--    private static boolean isWestEmpty(final long cellData) {
-+    private static boolean isWestEmpty(long cellData) {
-         return (cellData >> 0 & 1L) != 0L;
-     }
- 
--    public void prepare(
--        final int color,
--        final CloudStatus cloudStatus,
--        final float bottomY,
--        final int range,
--        final Vec3 cameraPosition,
--        final long gameTime,
--        final float partialTicks
--    ) {
-+    public void prepare(int color, CloudStatus cloudStatus, float bottomY, int range, Vec3 cameraPosition, long gameTime, float partialTicks) {
+     public void prepare(int color, CloudStatus cloudStatus, float bottomY, int range, Vec3 cameraPosition, long gameTime, float partialTicks) {
 +        this.render(color, cloudStatus, bottomY, range, cameraPosition, gameTime, partialTicks, null);
 +    }
 +
@@ -155,7 +105,7 @@
              int radiusBlocks = range * 16;
              int radiusCells = Mth.ceil(radiusBlocks / 12.0F);
              int utbSize = getSizeForCloudDistance(radiusCells);
-@@ -143,11 +165,9 @@
+@@ -131,11 +160,9 @@
                  if (this.utb != null) {
                      this.utb.close();
                  }
@@ -168,7 +118,7 @@
              float relativeTopY = relativeBottomY + 4.0F;
              CloudRenderer.RelativeCameraPos relativeCameraPos;
              if (relativeTopY < 0.0F) {
-@@ -157,8 +177,7 @@
+@@ -145,8 +172,7 @@
              } else {
                  relativeCameraPos = CloudRenderer.RelativeCameraPos.INSIDE_CLOUDS;
              }
@@ -178,7 +128,7 @@
              double cloudX = cameraPosition.x + cloudOffset * 0.030000001F;
              double cloudZ = cameraPosition.z + 3.96F;
              double textureWidthBlocks = this.texture.width * 12.0;
-@@ -167,42 +186,33 @@
+@@ -155,36 +181,27 @@
              cloudZ -= Mth.floor(cloudZ / textureHeightBlocks) * textureHeightBlocks;
              int cellX = Mth.floor(cloudX / 12.0);
              int cellZ = Mth.floor(cloudZ / 12.0);
@@ -221,58 +171,12 @@
                  }
              }
          }
-     }
- 
--    public void render(final CloudStatus cloudStatus, final RenderPass renderPass) {
-+    public void render(CloudStatus cloudStatus, RenderPass renderPass) {
-         if (this.texture != null && this.quadCount != 0) {
-             RenderPipeline renderPipeline = cloudStatus == CloudStatus.FANCY ? RenderPipelines.CLOUDS : RenderPipelines.FLAT_CLOUDS;
-             renderPass.pushDebugGroup(() -> "Clouds");
-@@ -212,27 +222,25 @@
-         }
-     }
- 
--    public void renderOit(
--        final CloudStatus cloudStatus, final OitStage stage, final GpuTextureView mainDepthTextureView, final OitRenderPassProvider.Parameters params
--    ) {
-+    public void renderOit(CloudStatus cloudStatus, OitStage stage, GpuTextureView mainDepthTextureView, OitRenderPassProvider.Parameters params) {
-         if (this.texture != null && this.quadCount != 0) {
-             GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
--            RenderPipeline renderPipeline = (cloudStatus == CloudStatus.FANCY ? RenderPipelines.OIT_CLOUDS : RenderPipelines.OIT_FLAT_CLOUDS)
--                .getPipeline(stage);
--
-+            RenderPipeline renderPipeline = (cloudStatus == CloudStatus.FANCY ? RenderPipelines.OIT_CLOUDS : RenderPipelines.OIT_FLAT_CLOUDS).getPipeline(stage);
-             try (RenderPass renderPass = OitRenderPassProvider.createRenderPass(stage, () -> "Clouds", params)) {
-                 if (stage == OitStage.DEPTH_BOUNDS) {
-                     renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.BLIT_DEPTH_DURING_DEPTH_BOUNDS));
-                     renderPass.setUniform("InSampler", mainDepthTextureView, nearestSampler);
-                     renderPass.draw(3, 1, 0, 0);
-                 }
--
-                 this.render(renderPass, renderPipeline);
-             }
-+            if (Config.isShaders()) {
-+                Shaders.endClouds();
-         }
-     }
-+    }
- 
--    private void render(final RenderPass renderPass, final RenderPipeline renderPipeline) {
-+    private void render(RenderPass renderPass, RenderPipeline renderPipeline) {
-         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy());
-         RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-         GpuBuffer indexBuffer = indices.getBuffer();
-@@ -245,52 +253,26 @@
+@@ -213,47 +230,26 @@
          renderPass.drawIndexed(6 * this.quadCount, 1, 0, 0, 0);
      }
  
 -    private void buildMesh(
--        final CloudRenderer.RelativeCameraPos relativePos,
--        final ByteBuffer faceBuffer,
--        final int centerCellX,
--        final int centerCellZ,
--        final boolean extrude,
--        final int radiusCells
+-        CloudRenderer.RelativeCameraPos relativePos, ByteBuffer faceBuffer, int centerCellX, int centerCellZ, boolean extrude, int radiusCells
 -    ) {
 +    private void buildMesh(CloudRenderer.RelativeCameraPos relativePos, ByteBuffer faceBuffer, int centerCellX, int centerCellZ, boolean extrude, int radiusCells) {
          if (this.texture != null) {
@@ -305,32 +209,22 @@
      }
  
 -    private void tryBuildCell(
--        final CloudRenderer.RelativeCameraPos relativePos,
--        final ByteBuffer faceBuffer,
--        final int cellX,
--        final int cellZ,
--        final boolean extrude,
--        final int relativeCellX,
--        final int textureWidth,
--        final int relativeCellZ,
--        final int textureHeight,
--        final long[] cells
+-        CloudRenderer.RelativeCameraPos relativePos,
+-        ByteBuffer faceBuffer,
+-        int cellX,
+-        int cellZ,
+-        boolean extrude,
+-        int relativeCellX,
+-        int textureWidth,
+-        int relativeCellZ,
+-        int textureHeight,
+-        long[] cells
 -    ) {
 +    private void tryBuildCell(CloudRenderer.RelativeCameraPos relativePos, ByteBuffer faceBuffer, int cellX, int cellZ, boolean extrude, int relativeCellX, int textureWidth, int relativeCellZ, int textureHeight, long[] cells) {
          int indexX = Math.floorMod(cellX + relativeCellX, textureWidth);
          int indexY = Math.floorMod(cellZ + relativeCellZ, textureHeight);
          long cellData = cells[indexX + indexY * textureWidth];
-@@ -303,44 +285,36 @@
-         }
-     }
- 
--    private void buildFlatCell(final ByteBuffer faceBuffer, final int x, final int z) {
-+    private void buildFlatCell(ByteBuffer faceBuffer, int x, int z) {
-         this.encodeFace(faceBuffer, x, z, Direction.DOWN, 32);
-     }
- 
--    private void encodeFace(final ByteBuffer faceBuffer, final int x, final int z, final Direction direction, final int flags) {
-+    private void encodeFace(ByteBuffer faceBuffer, int x, int z, Direction direction, int flags) {
+@@ -274,34 +270,28 @@
          int dirAndFlags = direction.get3DDataValue() | flags;
          dirAndFlags |= (x & 1) << 7;
          dirAndFlags |= (z & 1) << 6;
@@ -338,10 +232,7 @@
 +        faceBuffer.put((byte) (x >> 1)).put((byte) (z >> 1)).put((byte) dirAndFlags);
      }
  
--    private void buildExtrudedCell(
--        final CloudRenderer.RelativeCameraPos relativePos, final ByteBuffer faceBuffer, final int x, final int z, final long cellData
--    ) {
-+    private void buildExtrudedCell(CloudRenderer.RelativeCameraPos relativePos, ByteBuffer faceBuffer, int x, int z, long cellData) {
+     private void buildExtrudedCell(CloudRenderer.RelativeCameraPos relativePos, ByteBuffer faceBuffer, int x, int z, long cellData) {
          if (relativePos != CloudRenderer.RelativeCameraPos.BELOW_CLOUDS) {
              this.encodeFace(faceBuffer, x, z, Direction.UP, 0);
          }
@@ -369,9 +260,9 @@
          boolean addInteriorFaces = Math.abs(x) <= 1 && Math.abs(z) <= 1;
          if (addInteriorFaces) {
              for (Direction direction : Direction.values()) {
-@@ -367,12 +341,11 @@
+@@ -327,11 +317,11 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      private enum RelativeCameraPos {
 -        ABOVE_CLOUDS,
 -        INSIDE_CLOUDS,
@@ -380,9 +271,7 @@
 +        ABOVE_CLOUDS, INSIDE_CLOUDS, BELOW_CLOUDS
      }
  
-     @OnlyIn(Dist.CLIENT)
      public record TextureData(long[] cells, int width, int height) {
      }
--}
-\ No newline at end of file
-+}
+ }
++

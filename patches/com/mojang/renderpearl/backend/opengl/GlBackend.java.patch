@@ -1,13 +1,10 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlBackend.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlBackend.java
-@@ -1,5 +1,6 @@
- package com.mojang.renderpearl.backend.opengl;
- 
+@@ -13,14 +13,20 @@
+ import org.lwjgl.opengl.GL;
+ import org.lwjgl.sdl.SDLError;
+ import org.lwjgl.sdl.SDLVideo;
 +import com.mojang.renderpearl.api.device.BackendCreationException.Reason;
- import com.mojang.renderpearl.api.device.BackendCreationException;
- import com.mojang.renderpearl.api.device.GpuBackend;
- import com.mojang.renderpearl.api.device.GpuDebugOptions;
-@@ -16,11 +17,16 @@
  
  @OnlyIn(Dist.CLIENT)
  public class GlBackend implements GpuBackend {
@@ -25,21 +22,23 @@
      @Override
      public String getName() {
          return "OpenGL";
-@@ -32,21 +38,15 @@
+@@ -32,23 +38,17 @@
              if (this.libraryLoadFailure != null) {
                  throw this.libraryLoadFailure;
              }
 -
--            if (!SDLVideo.SDL_GL_LoadLibrary(((SharedLibrary)GL.getFunctionProvider()).getPath())) {
+-            if (!SDLVideo.SDL_GL_LoadLibrary((ByteBuffer)null)) {
 -                this.libraryLoadFailure = new BackendCreationException(
 -                    "OpenGL is not supported: " + Objects.requireNonNullElse(SDLError.SDL_GetError(), "<no error>"),
 -                    BackendCreationException.Reason.OPENGL_MISSING
 -                );
-+            if (!SDLVideo.SDL_GL_LoadLibrary(((SharedLibrary) GL.getFunctionProvider()).getPath())) {
++            if (!SDLVideo.SDL_GL_LoadLibrary((ByteBuffer) null)) {
 +                this.libraryLoadFailure = new BackendCreationException("OpenGL is not supported: " + Objects.requireNonNullElse(SDLError.SDL_GetError(), "<no error>"), BackendCreationException.Reason.OPENGL_MISSING);
                  throw this.libraryLoadFailure;
              }
 -
+             GL.destroy();
+             GL.create(SDLVideo::SDL_GL_GetProcAddress);
              if (GL.getFunctionProvider().getFunctionAddress("glGetError") != SDLVideo.SDL_GL_GetProcAddress("glGetError")) {
 -                this.libraryLoadFailure = new BackendCreationException("glGetError mismatch", BackendCreationException.Reason.OPENGL_MISSING);
 +                this.libraryLoadFailure = new BackendCreationException("glGetError mismatch", Reason.OPENGL_MISSING);
@@ -50,25 +49,17 @@
              this.libraryLoaded = true;
          }
      }
-@@ -60,7 +60,9 @@
-     }
+@@ -64,6 +64,8 @@
  
      @Override
--    public long createWindow(final @Nullable String title, final int width, final int height, final long flags) {
-+    public long createWindow(@Nullable String title, int width, int height, long flags) {
+     public long createWindow(@Nullable String title, int width, int height, long flags) {
 +        SDLVideo.SDL_GL_SetAttribute(SDLVideo.SDL_GL_MULTISAMPLEBUFFERS, net.optifine.Config.isAntialiasing() ? 1 : 0);
 +        SDLVideo.SDL_GL_SetAttribute(SDLVideo.SDL_GL_MULTISAMPLESAMPLES, net.optifine.Config.isAntialiasing() ? net.optifine.Config.getAntialiasingLevel() : 0);
          SDLVideo.SDL_GL_SetAttribute(17, 3);
          SDLVideo.SDL_GL_SetAttribute(18, 3);
          SDLVideo.SDL_GL_SetAttribute(20, 1);
-@@ -70,7 +72,7 @@
+@@ -77,3 +79,4 @@
+         return new FrontendGpuDevice(new GlDevice(this, debugOptions), debugOptions);
      }
- 
-     @Override
--    public GpuDevice createDevice(final GpuDebugOptions debugOptions) throws BackendCreationException {
-+    public GpuDevice createDevice(GpuDebugOptions debugOptions) throws BackendCreationException {
-         return new FrontendGpuDevice(new GlDevice(this, debugOptions));
-     }
--}
-\ No newline at end of file
-+}
+ }
++

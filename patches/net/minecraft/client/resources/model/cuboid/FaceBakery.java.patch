@@ -1,25 +1,21 @@
 --- a/net/minecraft/client/resources/model/cuboid/FaceBakery.java
 +++ b/net/minecraft/client/resources/model/cuboid/FaceBakery.java
-@@ -7,14 +7,17 @@
- import com.mojang.math.Transformation;
- import java.util.Objects;
- import net.minecraft.client.model.geom.builders.UVPair;
-+import net.minecraft.client.renderer.FaceInfo.VertexInfo;
- import net.minecraft.client.renderer.FaceInfo;
+@@ -11,7 +11,6 @@
  import net.minecraft.client.renderer.block.dispatch.ModelState;
  import net.minecraft.client.resources.model.ModelBaker;
-+import net.minecraft.client.resources.model.cuboid.CuboidFace.UVs;
  import net.minecraft.client.resources.model.geometry.BakedQuad;
 -import net.minecraft.client.resources.model.sprite.Material;
-+import net.minecraft.client.resources.model.sprite.Material.Baked;
  import net.minecraft.core.Direction;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.model.BlockModelUtils;
- import org.joml.GeometryUtils;
- import org.joml.Matrix4fc;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+@@ -20,139 +19,74 @@
  import org.joml.Vector3f;
-@@ -23,136 +26,67 @@
+ import org.joml.Vector3fc;
+ import org.jspecify.annotations.Nullable;
++import net.minecraft.client.renderer.FaceInfo.VertexInfo;
++import net.minecraft.client.resources.model.cuboid.CuboidFace.UVs;
++import net.minecraft.client.resources.model.sprite.Material.Baked;
++import net.optifine.model.BlockModelUtils;
  
  @OnlyIn(Dist.CLIENT)
  public class FaceBakery {
@@ -27,7 +23,7 @@
      private static final Vector3fc BLOCK_MIDDLE = new Vector3f(0.5F, 0.5F, 0.5F);
  
      @VisibleForTesting
--    static CuboidFace.UVs defaultFaceUV(final Vector3fc from, final Vector3fc to, final Direction facing) {
+-    static CuboidFace.UVs defaultFaceUV(Vector3fc from, Vector3fc to, Direction facing) {
 -        return switch (facing) {
 -            case DOWN -> new CuboidFace.UVs(from.x(), 16.0F - to.z(), to.x(), 16.0F - from.z());
 -            case UP -> new CuboidFace.UVs(from.x(), from.z(), to.x(), to.z());
@@ -52,7 +48,7 @@
          };
      }
  
--    private static Transparency computeMaterialTransparency(final Material.Baked material, final CuboidFace.UVs uvs) {
+-    private static Transparency computeMaterialTransparency(Material.Baked material, CuboidFace.UVs uvs) {
 -        return material.forceTranslucent()
 -            ? Transparency.TRANSLUCENT
 -            : material.sprite()
@@ -68,16 +64,16 @@
      }
  
 -    public static BakedQuad bakeQuad(
--        final ModelBaker modelBaker,
--        final Vector3fc from,
--        final Vector3fc to,
--        final CuboidFace face,
--        final Material.Baked material,
--        final Direction facing,
--        final ModelState modelState,
--        final @Nullable CuboidRotation elementRotation,
--        final @Nullable Direction shadeDirectionOverride,
--        final int lightEmission
+-        ModelBaker modelBaker,
+-        Vector3fc from,
+-        Vector3fc to,
+-        CuboidFace face,
+-        Material.Baked material,
+-        Direction facing,
+-        ModelState modelState,
+-        @Nullable CuboidRotation elementRotation,
+-        @Nullable Direction shadeDirectionOverride,
+-        int lightEmission
 -    ) {
 -        CuboidFace.UVs uvs = face.uvs();
 +    public static BakedQuad bakeQuad(ModelBaker modelBaker, Vector3fc from, Vector3fc to, CuboidFace face, Baked material, Direction facing, ModelState modelState, @Nullable CuboidRotation elementRotation, @Nullable Direction shadeDirectionOverride, int lightEmission) {
@@ -96,15 +92,15 @@
      }
  
 -    public static BakedQuad bakeQuad(
--        final ModelBaker.Interner interner,
--        final Vector3fc from,
--        final Vector3fc to,
--        final CuboidFace.UVs uvs,
--        final Quadrant uvRotation,
--        final BakedQuad.MaterialInfo materialInfo,
--        final Direction facing,
--        final ModelState modelState,
--        final @Nullable CuboidRotation elementRotation
+-        ModelBaker.Interner interner,
+-        Vector3fc from,
+-        Vector3fc to,
+-        CuboidFace.UVs uvs,
+-        Quadrant uvRotation,
+-        BakedQuad.MaterialInfo materialInfo,
+-        Direction facing,
+-        ModelState modelState,
+-        @Nullable CuboidRotation elementRotation
 -    ) {
 +    public static BakedQuad bakeQuad(ModelBaker.Interner interner, Vector3fc from, Vector3fc to, UVs uvs, Quadrant uvRotation, BakedQuad.MaterialInfo materialInfo, Direction facing, ModelState modelState, @Nullable CuboidRotation elementRotation) {
          Matrix4fc uvTransform = modelState.inverseFaceTransformation(facing);
@@ -152,19 +148,19 @@
      }
  
 -    private static void bakeVertex(
--        final int index,
--        final FaceInfo faceInfo,
--        final CuboidFace.UVs uvs,
--        final Quadrant uvRotation,
--        final Matrix4fc uvTransform,
--        final Vector3fc from,
--        final Vector3fc to,
--        final BakedQuad.MaterialInfo materialInfo,
--        final Transformation rotation,
--        final @Nullable CuboidRotation elementRotation,
--        final Vector3fc[] positionOutput,
--        final long[] uvOutput,
--        final ModelBaker.Interner interner
+-        int index,
+-        FaceInfo faceInfo,
+-        CuboidFace.UVs uvs,
+-        Quadrant uvRotation,
+-        Matrix4fc uvTransform,
+-        Vector3fc from,
+-        Vector3fc to,
+-        BakedQuad.MaterialInfo materialInfo,
+-        Transformation rotation,
+-        @Nullable CuboidRotation elementRotation,
+-        Vector3fc[] positionOutput,
+-        long[] uvOutput,
+-        ModelBaker.Interner interner
 -    ) {
 -        FaceInfo.VertexInfo vertexInfo = faceInfo.getVertexInfo(index);
 +    private static void bakeVertex(int index, FaceInfo faceInfo, UVs uvs, Quadrant uvRotation, Matrix4fc uvTransform, Vector3fc from, Vector3fc to, BakedQuad.MaterialInfo materialInfo, Transformation rotation, @Nullable CuboidRotation elementRotation, Vector3fc[] positionOutput, long[] uvOutput, ModelBaker.Interner interner) {
@@ -182,7 +178,7 @@
          float rawU = CuboidFace.getU(uvs, uvRotation, index);
          float rawV = CuboidFace.getV(uvs, uvRotation, index);
          float transformedV;
-@@ -165,39 +99,38 @@
+@@ -165,7 +99,6 @@
              transformedU = centerToCorner(transformedUV.x);
              transformedV = centerToCorner(transformedUV.y);
          }
@@ -190,25 +186,11 @@
          positionOutput[index] = interner.vector(vertex);
          uvOutput[index] = UVPair.pack(materialInfo.sprite().getU(transformedU), materialInfo.sprite().getV(transformedV));
      }
- 
--    private static float cornerToCenter(final float value) {
-+    private static float cornerToCenter(float value) {
-         return value - 0.5F;
-     }
- 
--    private static float centerToCorner(final float value) {
-+    private static float centerToCorner(float value) {
-         return value + 0.5F;
-     }
- 
--    private static void rotateVertexBy(final Vector3f vertex, final Vector3fc origin, final Matrix4fc transformation) {
-+    private static void rotateVertexBy(Vector3f vertex, Vector3fc origin, Matrix4fc transformation) {
-         vertex.sub(origin);
-         transformation.transformPosition(vertex);
+@@ -184,20 +117,20 @@
          vertex.add(origin);
      }
  
--    private static @Nullable Direction calculateFacing(final Vector3fc[] positions) {
+-    private static @Nullable Direction calculateFacing(Vector3fc[] positions) {
 +    @Nullable
 +    public static Direction calculateFacing(Vector3fc[] positions) {
          Vector3f normal = new Vector3f();
@@ -216,7 +198,7 @@
          return findClosestDirection(normal);
      }
  
--    private static @Nullable Direction findClosestDirection(final Vector3f direction) {
+-    private static @Nullable Direction findClosestDirection(Vector3f direction) {
 +    @Nullable
 +    private static Direction findClosestDirection(Vector3f direction) {
          if (!direction.isFinite()) {
@@ -229,7 +211,7 @@
          for (Direction candidate : Direction.values()) {
              float product = direction.dot(candidate.getUnitVec3f());
              if (product >= 0.0F && product > closestProduct) {
-@@ -205,18 +138,16 @@
+@@ -205,7 +138,6 @@
                  best = candidate;
              }
          }
@@ -237,11 +219,7 @@
          return best;
      }
  
--    private static void recalculateWinding(final Vector3fc[] positions, final long[] uvs, final Direction direction) {
-+    private static void recalculateWinding(Vector3fc[] positions, long[] uvs, Direction direction) {
-         float minX = 999.0F;
-         float minY = 999.0F;
-         float minZ = 999.0F;
+@@ -216,7 +148,6 @@
          float maxX = -999.0F;
          float maxY = -999.0F;
          float maxZ = -999.0F;
@@ -291,15 +269,7 @@
              if (vertexToSwap != vertex) {
                  swap(positions, vertexToSwap, vertex);
                  swap(uvs, vertexToSwap, vertex);
-@@ -266,26 +189,25 @@
-         }
-     }
- 
--    private static int findVertex(final Vector3fc[] positions, final int start, final float x, final float y, final float z) {
-+    private static int findVertex(Vector3fc[] positions, int start, float x, float y, float z) {
-         for (int i = start; i < 4; i++) {
-             Vector3fc position = positions[i];
-             if (x == position.x() && y == position.y() && z == position.z()) {
+@@ -273,7 +196,6 @@
                  return i;
              }
          }
@@ -307,19 +277,8 @@
          return -1;
      }
  
--    private static void swap(final Vector3fc[] array, final int indexA, final int indexB) {
-+    private static void swap(Vector3fc[] array, int indexA, int indexB) {
-         Vector3fc tmp = array[indexA];
-         array[indexA] = array[indexB];
+@@ -289,3 +211,4 @@
          array[indexB] = tmp;
      }
- 
--    private static void swap(final long[] array, final int indexA, final int indexB) {
-+    private static void swap(long[] array, int indexA, int indexB) {
-         long tmp = array[indexA];
-         array[indexA] = array[indexB];
-         array[indexB] = tmp;
-     }
--}
-\ No newline at end of file
-+}
+ }
++

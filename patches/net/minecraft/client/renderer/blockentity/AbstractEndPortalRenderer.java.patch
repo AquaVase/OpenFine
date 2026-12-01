@@ -1,28 +1,14 @@
 --- a/net/minecraft/client/renderer/blockentity/AbstractEndPortalRenderer.java
 +++ b/net/minecraft/client/renderer/blockentity/AbstractEndPortalRenderer.java
-@@ -7,10 +7,13 @@
- import java.util.Map;
- import java.util.function.Consumer;
- import net.minecraft.client.renderer.FaceInfo;
-+import net.minecraft.client.renderer.Lightmap;
- import net.minecraft.client.renderer.SubmitNodeCollector;
- import net.minecraft.client.renderer.blockentity.state.EndPortalRenderState;
- import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
- import net.minecraft.client.renderer.rendertype.RenderType;
-+import net.minecraft.client.renderer.rendertype.RenderTypes;
-+import net.minecraft.client.renderer.texture.OverlayTexture;
- import net.minecraft.core.Direction;
- import net.minecraft.resources.Identifier;
- import net.minecraft.util.Util;
-@@ -18,40 +21,33 @@
- import net.minecraft.world.phys.Vec3;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
-+import net.optifine.shaders.ShadersRender;
+@@ -21,33 +21,33 @@
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
  import org.jspecify.annotations.Nullable;
++import net.minecraft.client.renderer.Lightmap;
++import net.minecraft.client.renderer.rendertype.RenderTypes;
++import net.minecraft.client.renderer.texture.OverlayTexture;
++import net.optifine.Config;
++import net.optifine.shaders.ShadersRender;
  
  @OnlyIn(Dist.CLIENT)
  public abstract class AbstractEndPortalRenderer<T extends TheEndPortalBlockEntity, S extends EndPortalRenderState> implements BlockEntityRenderer<T, S> {
@@ -54,11 +40,7 @@
      private static final List<Direction> ALL_FACES = List.of(Direction.values());
  
 -    public void extractRenderState(
--        final T blockEntity,
--        final S state,
--        final float partialTicks,
--        final Vec3 cameraPosition,
--        final ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
+-        T blockEntity, S state, float partialTicks, Vec3 cameraPosition, ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
 -    ) {
 +    public void extractRenderState(T blockEntity, S state, float partialTicks, Vec3 cameraPosition, ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress) {
          BlockEntityRenderer.super.extractRenderState(blockEntity, state, partialTicks, cameraPosition, breakProgress);
@@ -67,25 +49,21 @@
          for (Direction direction : Direction.values()) {
              if (blockEntity.shouldRenderFace(direction)) {
                  state.facesToShow.add(direction);
-@@ -59,20 +55,20 @@
-         }
+@@ -56,17 +56,19 @@
      }
  
--    protected static void submitCube(
--        final Collection<Direction> facesToShow, final RenderType renderType, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector
--    ) {
+     protected static void submitCube(Collection<Direction> facesToShow, RenderType renderType, PoseStack poseStack, SubmitNodeCollector submitNodeCollector) {
 -        submitCube(facesToShow, renderType, poseStack, submitNodeCollector, vertex -> {});
-+    protected static void submitCube(Collection<Direction> facesToShow, RenderType renderType, PoseStack poseStack, SubmitNodeCollector submitNodeCollector) {
 +        submitCube(facesToShow, renderType, poseStack, submitNodeCollector, vertex -> {
 +        });
      }
  
 -    private static void submitCube(
--        final Collection<Direction> facesToShow,
--        final RenderType renderType,
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final Consumer<VertexConsumer> vertexDecorator
+-        Collection<Direction> facesToShow,
+-        RenderType renderType,
+-        PoseStack poseStack,
+-        SubmitNodeCollector submitNodeCollector,
+-        Consumer<VertexConsumer> vertexDecorator
 -    ) {
 +    private static void submitCube(Collection<Direction> facesToShow, RenderType renderType, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, Consumer<VertexConsumer> vertexDecorator) {
          if (!facesToShow.isEmpty()) {
@@ -99,26 +77,16 @@
              submitNodeCollector.submitCustomGeometry(poseStack, renderType, (pose, buffer) -> {
                  for (Direction direction : facesToShow) {
                      for (Vector3fc faceVertex : FACES.get(direction)) {
-@@ -82,17 +78,16 @@
+@@ -76,6 +78,7 @@
              });
          }
      }
 +    }
  
--    public static void submitSpecial(
--        final RenderType renderType, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final int outlineColor
--    ) {
-+    public static void submitSpecial(RenderType renderType, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int outlineColor) {
+     public static void submitSpecial(RenderType renderType, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int outlineColor) {
          submitCube(ALL_FACES, renderType, poseStack, submitNodeCollector);
-         if (outlineColor != 0) {
-             submitCube(ALL_FACES, renderType.outline().orElseThrow(), poseStack, submitNodeCollector, vertex -> vertex.setUv(0.0F, 0.0F).setColor(outlineColor));
-         }
-     }
- 
--    public static void getExtents(final Consumer<Vector3fc> output) {
-+    public static void getExtents(Consumer<Vector3fc> output) {
+@@ -88,3 +91,4 @@
          FACES.values().forEach(vertices -> vertices.forEach(output));
      }
--}
-\ No newline at end of file
-+}
+ }
++

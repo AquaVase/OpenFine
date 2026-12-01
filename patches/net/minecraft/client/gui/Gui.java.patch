@@ -1,35 +1,23 @@
 --- a/net/minecraft/client/gui/Gui.java
 +++ b/net/minecraft/client/gui/Gui.java
-@@ -27,16 +27,18 @@
- import net.minecraft.client.gui.components.ChatComponent;
- import net.minecraft.client.gui.components.LogoRenderer;
- import net.minecraft.client.gui.components.toasts.ToastManager;
-+import net.minecraft.client.gui.components.toasts.TutorialToast.Icons;
+@@ -30,7 +30,6 @@
  import net.minecraft.client.gui.components.toasts.TutorialToast;
  import net.minecraft.client.gui.font.ActiveArea;
  import net.minecraft.client.gui.font.EmptyArea;
 -import net.minecraft.client.gui.font.TextRenderable;
-+import net.minecraft.client.gui.font.TextRenderable.Styled;
  import net.minecraft.client.gui.render.TextureSetup;
  import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
  import net.minecraft.client.gui.screens.BanNoticeScreens;
- import net.minecraft.client.gui.screens.ChatScreen;
- import net.minecraft.client.gui.screens.DeathScreen;
- import net.minecraft.client.gui.screens.InBedChatScreen;
-+import net.minecraft.client.gui.screens.LoadingOverlay;
- import net.minecraft.client.gui.screens.Overlay;
- import net.minecraft.client.gui.screens.PauseScreen;
- import net.minecraft.client.gui.screens.Screen;
-@@ -62,29 +64,53 @@
- import net.minecraft.util.profiling.Zone;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
-+import net.optifine.entity.model.CustomEntityModels;
-+import net.optifine.reflect.Reflector;
+@@ -65,25 +64,52 @@
  import org.jetbrains.annotations.Contract;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
++import net.minecraft.client.gui.components.toasts.TutorialToast.Icons;
++import net.minecraft.client.gui.font.TextRenderable.Styled;
++import net.minecraft.client.gui.screens.LoadingOverlay;
++import net.optifine.Config;
++import net.optifine.entity.model.CustomEntityModels;
++import net.optifine.reflect.Reflector;
  
  @OnlyIn(Dist.CLIENT)
  public class Gui {
@@ -38,7 +26,7 @@
 +
      private static final SectionCategory TRACY_CURRENT_SCREEN = TracyClient.createSectionCategory("Current Screen");
 +
-     private static final Component SOCIAL_INTERACTIONS_NOT_AVAILABLE = Component.translatable("multiplayer.socialInteractions.not_available");
+     private static final Component OTHER_PLAYERS_NOT_AVAILABLE = Component.translatable("multiplayer.other_players.not_available");
 +
      public static final Component SAVING_LEVEL = Component.translatable("menu.savingLevel");
 +
@@ -69,25 +57,14 @@
      private final ChatListener chatListener;
 -    private @Nullable TutorialToast socialInteractionsToast;
  
--    public Gui(final Minecraft minecraft, final Hud hud, final GuiRenderState guiRenderState) {
 +    @Nullable
 +    private TutorialToast socialInteractionsToast;
 +
 +    private boolean guiLoadingVisible = false;
 +
-+    public Gui(Minecraft minecraft, Hud hud, GuiRenderState guiRenderState) {
+     public Gui(Minecraft minecraft, Hud hud, GuiRenderState guiRenderState) {
          this.minecraft = minecraft;
          this.hud = hud;
-         this.splashManager = new SplashManager(minecraft.getUser());
-@@ -94,7 +120,7 @@
-         this.guiRenderState = guiRenderState;
-     }
- 
--    public void registerReloadListeners(final ReloadableResourceManager resourceManager) {
-+    public void registerReloadListeners(ReloadableResourceManager resourceManager) {
-         resourceManager.registerReloadListener(this.splashManager);
-         this.hud.registerReloadListeners(resourceManager);
-     }
 @@ -114,16 +140,13 @@
          } else if (player.isSleeping() && this.minecraft.level != null) {
              this.hud.getChat().openScreen(ChatComponent.ChatMethod.MESSAGE, InBedChatScreen::new);
@@ -105,20 +82,27 @@
          if (!this.minecraft.getDebugOverlay().showDebugScreen()) {
              this.hud.clearCache();
          }
-@@ -131,7 +154,6 @@
- 
-     public void update() {
-         this.toastManager.update();
+@@ -144,7 +167,6 @@
+                 throw new ReportedException(report);
+             }
+         }
+-
+         if (this.screen != null) {
+             try {
+                 this.screen.update(deltaTracker);
+@@ -155,9 +177,7 @@
+                 throw new ReportedException(report);
+             }
+         }
+-
+         profiler.pop();
 -
          try {
              if (this.screen != null) {
                  this.screen.handleDelayedNarration();
-@@ -144,10 +166,10 @@
-         }
-     }
+@@ -172,8 +192,8 @@
  
--    public void extractRenderState(final DeltaTracker deltaTracker, final boolean shouldRenderLevel, final boolean resourcesLoaded) {
-+    public void extractRenderState(DeltaTracker deltaTracker, boolean shouldRenderLevel, boolean resourcesLoaded) {
+     public void extractRenderState(DeltaTracker deltaTracker, boolean shouldRenderLevel, boolean resourcesLoaded) {
          ProfilerFiller profiler = Profiler.get();
 -        int xMouse = (int)this.minecraft.mouseHandler.getScaledXPos(this.minecraft.getWindow());
 -        int yMouse = (int)this.minecraft.mouseHandler.getScaledYPos(this.minecraft.getWindow());
@@ -127,8 +111,8 @@
          profiler.push("gui");
          this.guiRenderState.reset();
          GuiGraphicsExtractor graphics = new GuiGraphicsExtractor(this.minecraft, this.guiRenderState, xMouse, yMouse);
-@@ -156,10 +178,18 @@
-             this.hud.extractRenderState(graphics, deltaTracker);
+@@ -182,10 +202,18 @@
+             this.hud.extractRenderState(graphics);
              profiler.pop();
          }
 -
@@ -146,9 +130,9 @@
              profiler.push("overlay");
 -
              try {
-                 this.overlay.extractRenderState(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());
+                 this.overlay.extractRenderState(graphics);
              } catch (Throwable t) {
-@@ -168,13 +198,18 @@
+@@ -194,13 +222,18 @@
                  category.setDetail("Overlay name", () -> this.overlay.getClass().getCanonicalName());
                  throw new ReportedException(report);
              }
@@ -164,12 +148,12 @@
 +                if (Reflector.ForgeHooksClient_drawScreen.exists()) {
 +                    Reflector.callVoid(Reflector.ForgeHooksClient_drawScreen, this.minecraft.gui.screen, graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());
 +                } else {
-                 this.screen.extractRenderStateWithTooltipAndSubtitles(graphics, xMouse, yMouse, deltaTracker.getGameTimeDeltaTicks());
+                 this.screen.extractRenderStateWithTooltipAndSubtitles(graphics);
 +                }
              } catch (Throwable t) {
                  CrashReport report = CrashReport.forThrowable(t, "Rendering screen");
                  CrashReportCategory category = report.addCategory("Screen render details");
-@@ -182,39 +217,33 @@
+@@ -208,39 +241,33 @@
                  this.minecraft.mouseHandler.fillMousePositionDetails(category, this.minecraft.getWindow());
                  throw new ReportedException(report);
              }
@@ -211,8 +195,8 @@
          return this.screen;
      }
  
-@@ -222,12 +251,10 @@
-         if (SharedConstants.IS_RUNNING_IN_IDE && Thread.currentThread() != this.minecraft.getRunningThread()) {
+@@ -250,28 +277,23 @@
+         if (DevUtil.IS_RUNNING_IN_IDE && Thread.currentThread() != this.minecraft.getRunningThread()) {
              LOGGER.error("setScreen called from non-game thread");
          }
 -
@@ -221,38 +205,41 @@
              this.screenTracySection = null;
          }
 -
-         if (this.screen != null) {
-             this.screen.clearFocus();
+         if (hadScreenOpen) {
+             if (oldScreen.isInputCaptured()) {
+                 oldScreen.clearFocus();
+             }
+-
              this.minecraft.textInputManager().stopTextInput();
-@@ -235,12 +262,10 @@
+             oldScreen.removed();
          } else {
-             this.minecraft.setLastInputType(InputType.NONE);
+             this.minecraft.setLastInputType(InputType.MOUSE);
          }
 -
-         if (screen == null) {
+         if (newScreen == null) {
              if (this.clientLevelTeardownInProgress) {
                  throw new IllegalStateException("Trying to return to in-game GUI during disconnection");
              }
 -
              if (this.minecraft.level == null) {
-                 screen = new TitleScreen();
+                 newScreen = new TitleScreen();
              } else if (this.minecraft.player.isDeadOrDying()) {
-@@ -253,14 +278,12 @@
-                 screen = this.hud.getChat().restoreChatScreen();
-             }
+@@ -286,14 +308,12 @@
+         } else if (!hadScreenOpen && this.minecraft.gameMode != null) {
+             this.minecraft.gameMode.stopDestroyBlock();
          }
 -
-         this.screen = screen;
-         if (this.screen != null) {
-             this.screen.added();
-             String name = this.screen.getTitle().getString();
-             this.screenTracySection = TRACY_CURRENT_SCREEN.enterSection(name.isBlank() ? this.screen.getClass().getSimpleName() : name);
+         this.screen = newScreen;
+         if (newScreen != null) {
+             newScreen.added();
+             String name = newScreen.getTitle().getString();
+             this.screenTracySection = TRACY_CURRENT_SCREEN.enterSection(name.isBlank() ? newScreen.getClass().getSimpleName() : name);
          }
 -
-         if (screen != null) {
+         if (newScreen != null) {
              this.minecraft.mouseHandler.releaseMouse();
              KeyMapping.releaseAll();
-@@ -270,21 +293,20 @@
+@@ -303,17 +323,16 @@
              if (this.minecraft.level != null) {
                  KeyMapping.restoreToggleStatesOnScreenClosed();
              }
@@ -272,26 +259,23 @@
          return this.overlay;
      }
  
--    public void setOverlay(final @Nullable Overlay overlay) {
-+    public void setOverlay(@Nullable Overlay overlay) {
-         this.overlay = overlay;
-     }
- 
-@@ -307,11 +329,11 @@
+@@ -340,14 +359,7 @@
      public void addSocialInteractionsToast() {
-         Component title = Component.translatable("tutorial.socialInteractions.title");
-         Component message = Component.translatable("tutorial.socialInteractions.description", Tutorial.key("socialInteractions"));
--        this.socialInteractionsToast = new TutorialToast(this.minecraft.font, TutorialToast.Icons.SOCIAL_INTERACTIONS, title, message, true, 8000);
-+        this.socialInteractionsToast = new TutorialToast(this.minecraft.font, Icons.SOCIAL_INTERACTIONS, title, message, true, 8000);
+         Component title = Component.translatable("tutorial.other_players.title");
+         Component message = Component.translatable("tutorial.other_players.description", Tutorial.key("otherPlayers"));
+-        this.socialInteractionsToast = new TutorialToast(
+-            this.minecraft.font,
+-            TutorialToast.Icons.SOCIAL_INTERACTIONS,
+-            title,
+-            message,
+-            true,
+-            (int)(8000.0 * this.toastManager().getNotificationDisplayTimeMultiplier())
+-        );
++        this.socialInteractionsToast = new TutorialToast(this.minecraft.font, Icons.SOCIAL_INTERACTIONS, title, message, true, (int) (8000.0 * this.toastManager().getNotificationDisplayTimeMultiplier()));
          this.toastManager.addToast(this.socialInteractionsToast);
      }
  
--    public void setPauseScreen(final boolean suppressPauseMenuIfWeReallyArePausing, final boolean canGameReallyBePaused) {
-+    public void setPauseScreen(boolean suppressPauseMenuIfWeReallyArePausing, boolean canGameReallyBePaused) {
-         if (this.screen == null) {
-             if (canGameReallyBePaused) {
-                 this.setScreen(new PauseScreen(!suppressPauseMenuIfWeReallyArePausing));
-@@ -323,15 +345,12 @@
+@@ -363,15 +375,12 @@
  
      public void handleKeybinds() {
          Options options = this.minecraft.options;
@@ -304,10 +288,10 @@
              this.setScreen(new AdvancementsScreen(this.minecraft.player.connection.getAdvancements()));
          }
 -
-         while (options.keySocialInteractions.consumeClick()) {
+         while (options.keyOtherPlayers.consumeClick()) {
              if (!this.minecraft.isMultiplayerServer() && !SharedConstants.DEBUG_SOCIAL_INTERACTIONS) {
-                 this.chatListener.handleOverlay(SOCIAL_INTERACTIONS_NOT_AVAILABLE);
-@@ -341,34 +360,31 @@
+                 this.chatListener.handleOverlay(OTHER_PLAYERS_NOT_AVAILABLE);
+@@ -381,15 +390,12 @@
                      this.socialInteractionsToast.hide();
                      this.socialInteractionsToast = null;
                  }
@@ -323,29 +307,7 @@
          if (this.screen == null && this.overlay == null && options.keyCommand.consumeClick()) {
              this.openChatScreen(ChatComponent.ChatMethod.COMMAND);
          }
-     }
- 
--    public void openChatScreen(final ChatComponent.ChatMethod chatMethod) {
-+    public void openChatScreen(ChatComponent.ChatMethod chatMethod) {
-         if (this.minecraft.player != null) {
-             this.hud.getChat().openScreen(chatMethod, ChatScreen::new);
-         }
-     }
- 
--    public void openChatAndAddText(final ChatComponent.ChatMethod chatMethod, final String text) {
-+    public void openChatAndAddText(ChatComponent.ChatMethod chatMethod, String text) {
-         this.openChatScreen(chatMethod);
-         if (this.screen instanceof ChatScreen chatScreen) {
-             chatScreen.insertText(text, false);
-         }
-     }
- 
--    public Runnable buildInitialScreens(final @Nullable GameLoadCookie cookie) {
-+    public Runnable buildInitialScreens(@Nullable GameLoadCookie cookie) {
-         List<Function<Runnable, Screen>> screens = new ArrayList<>();
-         boolean onboardingScreenAdded = this.addInitialScreens(screens);
-         Runnable nextStep = () -> {
-@@ -378,33 +394,28 @@
+@@ -418,12 +424,10 @@
                  this.setScreen(new TitleScreen(true, new LogoRenderer(onboardingScreenAdded)));
              }
          };
@@ -358,10 +320,7 @@
          return nextStep;
      }
  
--    private boolean addInitialScreens(final List<Function<Runnable, Screen>> screens) {
-+    private boolean addInitialScreens(List<Function<Runnable, Screen>> screens) {
-         boolean onboardingScreenAdded = false;
-         if (this.minecraft.options.onboardAccessibility || SharedConstants.DEBUG_FORCE_ONBOARDING_SCREEN) {
+@@ -433,18 +437,15 @@
              screens.add(next -> new AccessibilityOnboardingScreen(this.minecraft.options, next));
              onboardingScreenAdded = true;
          }
@@ -380,7 +339,7 @@
          ProfileResult profileResult = this.minecraft.getProfileResult();
          if (profileResult != null) {
              GameProfile profile = profileResult.profile();
-@@ -412,12 +423,10 @@
+@@ -452,12 +453,10 @@
              if (actions.contains(ProfileActionType.FORCED_NAME_CHANGE)) {
                  screens.add(onClose -> BanNoticeScreens.createNameBan(profile.name(), onClose));
              }
@@ -393,14 +352,7 @@
          return onboardingScreenAdded;
      }
  
-@@ -425,54 +434,35 @@
-         return (this.screen == null || this.screen.canInterruptWithAnotherScreen()) && !this.clientLevelTeardownInProgress;
-     }
- 
--    public void setClientLevelTeardownInProgress(final boolean clientLevelTeardownInProgress) {
-+    public void setClientLevelTeardownInProgress(boolean clientLevelTeardownInProgress) {
-         this.clientLevelTeardownInProgress = clientLevelTeardownInProgress;
-     }
+@@ -471,15 +470,12 @@
  
      private void renderActiveTextDebug() {
          this.guiRenderState.nextStratum();
@@ -414,29 +366,19 @@
                              private int index;
  
                              @Override
--                            public void acceptGlyph(final TextRenderable.Styled glyph) {
+-                            public void acceptGlyph(TextRenderable.Styled glyph) {
 +            public void acceptGlyph(Styled glyph) {
                                  this.renderDebugMarkers(glyph, false);
                              }
  
-                             @Override
--                            public void acceptEmptyArea(final EmptyArea empty) {
-+            public void acceptEmptyArea(EmptyArea empty) {
-                                 this.renderDebugMarkers(empty, true);
-                             }
- 
--                            private void renderDebugMarkers(final ActiveArea glyph, final boolean isEmpty) {
-+            private void renderDebugMarkers(ActiveArea glyph, boolean isEmpty) {
-                                 int intensity = (isEmpty ? 128 : 255) - (this.index++ & 1) * 64;
-                                 Style style = glyph.style();
-                                 int red = style.getClickEvent() != null ? intensity : 0;
+@@ -495,24 +491,9 @@
                                  int green = style.getHoverEvent() != null ? intensity : 0;
                                  int blue = red != 0 && green != 0 ? 0 : intensity;
                                  int color = ARGB.color(128, red, green, blue);
 -                                Gui.this.guiRenderState
 -                                    .addGuiElement(
 -                                        new ColoredRectangleRenderState(
--                                            RenderPipelines.GUI,
+-                                            GuiPipeline.DEFAULT,
 -                                            TextureSetup.noTexture(),
 -                                            text.pose,
 -                                            (int)glyph.activeLeft(),
@@ -448,7 +390,7 @@
 -                                            text.scissor
 -                                        )
 -                                    );
-+                Gui.this.guiRenderState.addGuiElement(new ColoredRectangleRenderState(RenderPipelines.GUI, TextureSetup.noTexture(), text.pose, (int) glyph.activeLeft(), (int) glyph.activeTop(), (int) glyph.activeRight(), (int) glyph.activeBottom(), color, color, text.scissor));
++                Gui.this.guiRenderState.addGuiElement(new ColoredRectangleRenderState(GuiPipeline.DEFAULT, TextureSetup.noTexture(), text.pose, (int) glyph.activeLeft(), (int) glyph.activeTop(), (int) glyph.activeRight(), (int) glyph.activeBottom(), color, color, text.scissor));
                              }
 +        }));
                          }
@@ -456,4 +398,4 @@
 -            );
      }
 -}
-\ No newline at end of file
++

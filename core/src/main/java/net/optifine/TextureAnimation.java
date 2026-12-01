@@ -3,7 +3,7 @@ package net.optifine;
 import net.optifine.shaders.backend.ShaderBackends;
 import java.nio.ByteBuffer;
 import java.util.Properties;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import net.optifine.util.GlUtil;
 import net.optifine.util.TextureUtils;
@@ -110,7 +110,7 @@ public class TextureAnimation implements AutoCloseable {
     public void updateTexture() {
         if (this.valid) {
             if (this.dstTextId < 0) {
-                AbstractTexture tex = TextureUtils.getTexture(this.dstTexLoc);
+                TextureHandle tex = TextureUtils.getTexture(this.dstTexLoc);
                 if (tex == null) {
                     this.valid = false;
                     return;

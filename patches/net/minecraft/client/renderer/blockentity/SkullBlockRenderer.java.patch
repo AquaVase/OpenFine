@@ -1,43 +1,15 @@
 --- a/net/minecraft/client/renderer/blockentity/SkullBlockRenderer.java
 +++ b/net/minecraft/client/renderer/blockentity/SkullBlockRenderer.java
-@@ -4,6 +4,7 @@
- import com.mojang.blaze3d.vertex.PoseStack;
- import com.mojang.math.Axis;
- import com.mojang.math.Transformation;
-+import java.util.HashMap;
- import java.util.Map;
- import java.util.function.Function;
- import net.minecraft.client.model.geom.EntityModelSet;
-@@ -11,9 +12,11 @@
- import net.minecraft.client.model.object.skull.DragonHeadModel;
- import net.minecraft.client.model.object.skull.PiglinHeadModel;
- import net.minecraft.client.model.object.skull.SkullModel;
-+import net.minecraft.client.model.object.skull.SkullModelBase.State;
- import net.minecraft.client.model.object.skull.SkullModelBase;
- import net.minecraft.client.renderer.PlayerSkinRenderCache;
- import net.minecraft.client.renderer.SubmitNodeCollector;
-+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider.Context;
- import net.minecraft.client.renderer.blockentity.state.SkullBlockRenderState;
- import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
- import net.minecraft.client.renderer.rendertype.RenderType;
-@@ -26,6 +29,8 @@
- import net.minecraft.util.Util;
- import net.minecraft.world.item.component.ResolvableProfile;
- import net.minecraft.world.level.block.AbstractSkullBlock;
-+import net.minecraft.world.level.block.SkullBlock.Type;
-+import net.minecraft.world.level.block.SkullBlock.Types;
- import net.minecraft.world.level.block.SkullBlock;
- import net.minecraft.world.level.block.WallSkullBlock;
- import net.minecraft.world.level.block.entity.SkullBlockEntity;
-@@ -34,44 +39,71 @@
- import net.minecraft.world.phys.Vec3;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.entity.model.CustomEntityModels;
-+import net.optifine.reflect.Reflector;
+@@ -37,41 +37,72 @@
  import org.joml.Matrix4f;
  import org.joml.Vector3f;
  import org.jspecify.annotations.Nullable;
++import net.minecraft.client.model.object.skull.SkullModelBase.State;
++import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider.Context;
++import net.minecraft.world.level.block.SkullBlock.Type;
++import net.minecraft.world.level.block.SkullBlock.Types;
++import net.optifine.entity.model.CustomEntityModels;
++import net.optifine.reflect.Reflector;
  
  @OnlyIn(Dist.CLIENT)
  public class SkullBlockRenderer implements BlockEntityRenderer<SkullBlockEntity, SkullBlockRenderState> {
@@ -45,7 +17,7 @@
 -        SkullBlockRenderer::createWallTransformation, SkullBlockRenderer::createGroundTransformation, 16
 -    );
 -    private final Function<SkullBlock.Type, SkullModelBase> modelByType;
--    private static final Map<SkullBlock.Type, Identifier> SKIN_BY_TYPE = Util.make(Maps.newHashMap(), map -> {
+-    private static final Map<SkullBlock.Type, Identifier> SKIN_BY_TYPE = Util.make(new HashMap<>(), map -> {
 -        map.put(SkullBlock.Types.SKELETON, Identifier.withDefaultNamespace("textures/entity/skeleton/skeleton.png"));
 -        map.put(SkullBlock.Types.WITHER_SKELETON, Identifier.withDefaultNamespace("textures/entity/skeleton/wither_skeleton.png"));
 -        map.put(SkullBlock.Types.ZOMBIE, Identifier.withDefaultNamespace("textures/entity/zombie/zombie.png"));
@@ -58,7 +30,7 @@
 +
 +    private final Function<Type, SkullModelBase> modelByType;
 +
-+    private static final Map<Type, Identifier> SKIN_BY_TYPE = Util.make(Maps.newHashMap(), map -> {
++    private static final Map<Type, Identifier> SKIN_BY_TYPE = Util.make(new HashMap<>(), map -> {
 +        map.put(Types.SKELETON, Identifier.withDefaultNamespace("textures/entity/skeleton/skeleton.png"));
 +        map.put(Types.WITHER_SKELETON, Identifier.withDefaultNamespace("textures/entity/skeleton/wither_skeleton.png"));
 +        map.put(Types.ZOMBIE, Identifier.withDefaultNamespace("textures/entity/zombie/zombie.png"));
@@ -70,7 +42,7 @@
 +
      private final PlayerSkinRenderCache playerSkinRenderCache;
  
--    public static @Nullable SkullModelBase createModel(final EntityModelSet modelSet, final SkullBlock.Type type) {
+-    public static @Nullable SkullModelBase createModel(EntityModelSet modelSet, SkullBlock.Type type) {
 -        if (type instanceof SkullBlock.Types vanillaType) {
 -            return switch (vanillaType) {
 -                case SKELETON -> new SkullModel(modelSet.bakeLayer(ModelLayers.SKELETON_SKULL));
@@ -119,27 +91,27 @@
          }
      }
  
--    public SkullBlockRenderer(final BlockEntityRendererProvider.Context context) {
+-    public SkullBlockRenderer(BlockEntityRendererProvider.Context context) {
 +    public SkullBlockRenderer(Context context) {
          EntityModelSet modelSet = context.entityModelSet();
          this.playerSkinRenderCache = context.playerSkinRenderCache();
          this.modelByType = Util.memoize(type -> createModel(modelSet, type));
-@@ -81,13 +113,7 @@
+@@ -81,13 +112,7 @@
          return new SkullBlockRenderState();
      }
  
 -    public void extractRenderState(
--        final SkullBlockEntity blockEntity,
--        final SkullBlockRenderState state,
--        final float partialTicks,
--        final Vec3 cameraPosition,
--        final ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
+-        SkullBlockEntity blockEntity,
+-        SkullBlockRenderState state,
+-        float partialTicks,
+-        Vec3 cameraPosition,
+-        ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
 -    ) {
 +    public void extractRenderState(SkullBlockEntity blockEntity, SkullBlockRenderState state, float partialTicks, Vec3 cameraPosition, ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress) {
          BlockEntityRenderer.super.extractRenderState(blockEntity, state, partialTicks, cameraPosition, breakProgress);
          state.animationProgress = blockEntity.getAnimation(partialTicks);
          BlockState blockState = blockEntity.getBlockState();
-@@ -97,14 +123,11 @@
+@@ -97,8 +122,7 @@
          } else {
              state.transformation = TRANSFORMATIONS.freeTransformations(blockState.getValue(SkullBlock.ROTATION));
          }
@@ -149,26 +121,19 @@
          state.renderType = this.resolveSkullRenderType(state.skullType, blockEntity);
      }
  
--    public void submit(
--        final SkullBlockRenderState state, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final CameraRenderState camera
--    ) {
-+    public void submit(SkullBlockRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
-         SkullModelBase model = this.modelByType.apply(state.skullType);
-         poseStack.pushPose();
-         poseStack.mulPose(state.transformation);
-@@ -112,61 +135,47 @@
+@@ -110,37 +134,26 @@
          poseStack.popPose();
      }
  
 -    public static void submitSkull(
--        final float animationValue,
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final int lightCoords,
--        final SkullModelBase model,
--        final RenderType renderType,
--        final int outlineColor,
--        final ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
+-        float animationValue,
+-        PoseStack poseStack,
+-        SubmitNodeCollector submitNodeCollector,
+-        int lightCoords,
+-        SkullModelBase model,
+-        RenderType renderType,
+-        int outlineColor,
+-        ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
 -    ) {
 -        SkullModelBase.State modelState = new SkullModelBase.State();
 +    public static void submitSkull(float animationValue, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, SkullModelBase model, RenderType renderType, int outlineColor, ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress) {
@@ -182,7 +147,7 @@
          }
      }
  
--    private RenderType resolveSkullRenderType(final SkullBlock.Type type, final SkullBlockEntity entity) {
+-    private RenderType resolveSkullRenderType(SkullBlock.Type type, SkullBlockEntity entity) {
 -        if (type == SkullBlock.Types.PLAYER) {
 +    private RenderType resolveSkullRenderType(Type type, SkullBlockEntity entity) {
 +        if (type == Types.PLAYER) {
@@ -195,23 +160,14 @@
          return getSkullRenderType(type, null);
      }
  
--    public static RenderType getSkullRenderType(final SkullBlock.Type type, final @Nullable Identifier texture) {
+-    public static RenderType getSkullRenderType(SkullBlock.Type type, @Nullable Identifier texture) {
 +    public static RenderType getSkullRenderType(Type type, @Nullable Identifier texture) {
          return RenderTypes.entityCutoutZOffset(texture != null ? texture : SKIN_BY_TYPE.get(type));
      }
  
--    public static RenderType getPlayerSkinRenderType(final Identifier texture) {
-+    public static RenderType getPlayerSkinRenderType(Identifier texture) {
-         return RenderTypes.entityTranslucent(texture);
-     }
+@@ -154,17 +167,15 @@
  
--    public static RenderType getPlayerSkinRenderTypeCutout(final Identifier texture) {
-+    public static RenderType getPlayerSkinRenderTypeCutout(Identifier texture) {
-         return RenderTypes.entityCutout(texture);
-     }
- 
--    private static Transformation createWallTransformation(final Direction wallDirection) {
-+    private static Transformation createWallTransformation(Direction wallDirection) {
+     private static Transformation createWallTransformation(Direction wallDirection) {
          float offset = 0.25F;
 -        return new Transformation(
 -            new Vector3f(0.5F - wallDirection.getStepX() * 0.25F, 0.25F, 0.5F - wallDirection.getStepZ() * 0.25F),
@@ -222,17 +178,15 @@
 +        return new Transformation(new Vector3f(0.5F - wallDirection.getStepX() * 0.25F, 0.25F, 0.5F - wallDirection.getStepZ() * 0.25F), Axis.YP.rotationDegrees(-wallDirection.getOpposite().toYRot()), new Vector3f(-1.0F, -1.0F, 1.0F), null);
      }
  
--    private static Transformation createGroundTransformation(final int segment) {
+     private static Transformation createGroundTransformation(int segment) {
 -        return new Transformation(
 -            new Matrix4f().translation(0.5F, 0.0F, 0.5F).rotate(Axis.YP.rotationDegrees(-RotationSegment.convertToDegrees(segment))).scale(-1.0F, -1.0F, 1.0F)
 -        );
-+    private static Transformation createGroundTransformation(int segment) {
 +        return new Transformation(new Matrix4f().translation(0.5F, 0.0F, 0.5F).rotate(Axis.YP.rotationDegrees(-RotationSegment.convertToDegrees(segment))).scale(-1.0F, -1.0F, 1.0F));
      }
--}
-\ No newline at end of file
 +
 +    public static Map<Type, SkullModelBase> getGlobalModels() {
 +        return globalModels;
-+    }
+ }
 +}
++

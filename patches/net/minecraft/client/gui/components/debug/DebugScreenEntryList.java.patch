@@ -1,14 +1,6 @@
 --- a/net/minecraft/client/gui/components/debug/DebugScreenEntryList.java
 +++ b/net/minecraft/client/gui/components/debug/DebugScreenEntryList.java
-@@ -13,7 +13,6 @@
- import java.nio.charset.StandardCharsets;
- import java.util.ArrayList;
- import java.util.Collection;
--import java.util.Comparator;
- import java.util.HashMap;
- import java.util.List;
- import java.util.Map;
-@@ -30,17 +29,27 @@
+@@ -32,14 +32,24 @@
  
  @OnlyIn(Dist.CLIENT)
  public class DebugScreenEntryList {
@@ -17,9 +9,9 @@
 +
      private static final int DEFAULT_DEBUG_PROFILE_VERSION = 4649;
 +
-     private final Map<Identifier, DebugScreenEntryStatus> allStatuses = new HashMap<>();
+     private final Map<ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus> allStatuses = new HashMap<>();
 +
-     private final List<Identifier> currentlyEnabled = new ArrayList<>();
+     private final List<ResourceKey<DebugScreenEntry>> currentlyEnabled = new ArrayList<>();
 +
      private boolean isOverlayVisible = false;
 -    private @Nullable DebugScreenProfile profile;
@@ -33,12 +25,8 @@
 +
      private final Codec<DebugScreenEntryList.SerializedOptions> codec;
  
--    public DebugScreenEntryList(final File workingDirectory, final DataFixer dataFixer) {
-+    public DebugScreenEntryList(File workingDirectory, DataFixer dataFixer) {
-         this.debugProfileFile = new File(workingDirectory, "debug-profile.json");
-         this.codec = DataFixTypes.DEBUG_PROFILE.wrapCodec(DebugScreenEntryList.SerializedOptions.CODEC, dataFixer, 4649);
-         this.load();
-@@ -53,13 +62,8 @@
+     public DebugScreenEntryList(File workingDirectory, DataFixer dataFixer) {
+@@ -55,13 +65,8 @@
                  this.rebuildCurrentList();
                  return;
              }
@@ -54,7 +42,7 @@
              if (serializedOptions.profile().isPresent()) {
                  this.resetToProfile(serializedOptions.profile().get());
              } else {
-@@ -71,43 +75,42 @@
+@@ -73,7 +78,6 @@
              this.resetToProfile(DebugScreenProfile.DEFAULT);
              this.save();
          }
@@ -62,51 +50,16 @@
          this.rebuildCurrentList();
      }
  
--    private void resetStatuses(final Map<Identifier, DebugScreenEntryStatus> newEntries) {
-+    private void resetStatuses(Map<Identifier, DebugScreenEntryStatus> newEntries) {
-         this.allStatuses.clear();
-         this.allStatuses.putAll(newEntries);
-     }
+@@ -109,7 +113,7 @@
  
--    private void resetToProfile(final DebugScreenProfile profile) {
-+    private void resetToProfile(DebugScreenProfile profile) {
-         this.profile = profile;
-         this.resetStatuses(DebugScreenEntries.PROFILES.get(profile));
-     }
- 
--    public void loadProfile(final DebugScreenProfile profile) {
-+    public void loadProfile(DebugScreenProfile profile) {
-         this.resetToProfile(profile);
-         this.rebuildCurrentList();
-     }
- 
--    public DebugScreenEntryStatus getStatus(final Identifier location) {
-+    public DebugScreenEntryStatus getStatus(Identifier location) {
-         return this.allStatuses.getOrDefault(location, DebugScreenEntryStatus.NEVER);
-     }
- 
--    public boolean isCurrentlyEnabled(final Identifier location) {
-+    public boolean isCurrentlyEnabled(Identifier location) {
-         return this.currentlyEnabled.contains(location);
-     }
- 
--    public void setStatus(final Identifier location, final DebugScreenEntryStatus status) {
-+    public void setStatus(Identifier location, DebugScreenEntryStatus status) {
-         this.profile = null;
-         this.allStatuses.put(location, status);
-         this.rebuildCurrentList();
-         this.save();
-     }
- 
--    public boolean toggleStatus(final Identifier location) {
-+    public boolean toggleStatus(Identifier location) {
+     public boolean toggleStatus(ResourceKey<DebugScreenEntry> location) {
          DebugScreenEntryStatus status = this.allStatuses.get(location);
 -        switch (status) {
 +        switch(status) {
              case ALWAYS_ON:
                  this.setStatus(location, DebugScreenEntryStatus.NEVER);
                  return false;
-@@ -116,7 +119,6 @@
+@@ -118,7 +122,6 @@
                      this.setStatus(location, DebugScreenEntryStatus.NEVER);
                      return false;
                  }
@@ -114,7 +67,7 @@
                  this.setStatus(location, DebugScreenEntryStatus.ALWAYS_ON);
                  return true;
              case NEVER:
-@@ -125,7 +127,6 @@
+@@ -127,7 +130,6 @@
                  } else {
                      this.setStatus(location, DebugScreenEntryStatus.ALWAYS_ON);
                  }
@@ -122,31 +75,24 @@
                  return true;
              case null:
              default:
-@@ -142,7 +143,7 @@
-         this.setOverlayVisible(!this.isOverlayVisible);
-     }
- 
--    public void setOverlayVisible(final boolean visible) {
-+    public void setOverlayVisible(boolean visible) {
-         if (this.isOverlayVisible != visible) {
-             this.isOverlayVisible = visible;
-             this.rebuildCurrentList();
-@@ -164,7 +165,7 @@
+@@ -161,13 +163,13 @@
+         boolean isReducedDebugInfo = minecraft.showOnlyReducedInfo();
+         this.allStatuses.forEach((key, value) -> {
+             if (value == DebugScreenEntryStatus.ALWAYS_ON || this.isOverlayVisible && value == DebugScreenEntryStatus.IN_OVERLAY) {
+-                DebugScreenEntry debug = BuiltInClientRegistries.DEBUG_SCREEN_ENTRY.getValue((ResourceKey<DebugScreenEntry>)key);
++                DebugScreenEntry debug = BuiltInClientRegistries.DEBUG_SCREEN_ENTRY.getValue((ResourceKey<DebugScreenEntry>) key);
+                 if (debug != null && debug.isAllowed(isReducedDebugInfo)) {
+-                    this.currentlyEnabled.add((ResourceKey<DebugScreenEntry>)key);
++                    this.currentlyEnabled.add((ResourceKey<DebugScreenEntry>) key);
                  }
              }
          });
--        this.currentlyEnabled.sort(Comparator.naturalOrder());
-+        this.currentlyEnabled.sort(DebugScreenEntries::compareIndex);
+-        this.currentlyEnabled.sort(Comparator.comparing(ResourceKey::identifier, Comparator.naturalOrder()));
++        this.currentlyEnabled.sort(Comparator.comparing(ResourceKey::identifier, DebugScreenEntries::compareIndex));
          this.currentlyEnabledVersion++;
      }
  
-@@ -172,19 +173,14 @@
-         return this.currentlyEnabledVersion;
-     }
- 
--    public boolean isUsingProfile(final DebugScreenProfile profile) {
-+    public boolean isUsingProfile(DebugScreenProfile profile) {
-         return this.profile == profile;
+@@ -180,29 +182,19 @@
      }
  
      public void save() {
@@ -163,12 +109,11 @@
          } catch (IOException e) {
              LOGGER.error("Failed to save debug profile file {}", this.debugProfileFile, e);
          }
-@@ -192,15 +188,9 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
-     private record SerializedOptions(Optional<DebugScreenProfile> profile, Optional<Map<Identifier, DebugScreenEntryStatus>> custom) {
--        private static final Codec<Map<Identifier, DebugScreenEntryStatus>> CUSTOM_ENTRIES_CODEC = Codec.unboundedMap(
--            Identifier.CODEC, DebugScreenEntryStatus.CODEC
+     private record SerializedOptions(Optional<DebugScreenProfile> profile, Optional<Map<ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus>> custom) {
+-        private static final Codec<Map<ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus>> CUSTOM_ENTRIES_CODEC = Codec.unboundedMap(
+-            ResourceKey.codec(ClientRegistries.DEBUG_SCREEN_ENTRY), DebugScreenEntryStatus.CODEC
 -        );
 -        public static final Codec<DebugScreenEntryList.SerializedOptions> CODEC = RecordCodecBuilder.create(
 -            i -> i.group(
@@ -178,10 +123,9 @@
 -                .apply(i, DebugScreenEntryList.SerializedOptions::new)
 -        );
 +
-+        private static final Codec<Map<Identifier, DebugScreenEntryStatus>> CUSTOM_ENTRIES_CODEC = Codec.unboundedMap(Identifier.CODEC, DebugScreenEntryStatus.CODEC);
++        private static final Codec<Map<ResourceKey<DebugScreenEntry>, DebugScreenEntryStatus>> CUSTOM_ENTRIES_CODEC = Codec.unboundedMap(ResourceKey.codec(ClientRegistries.DEBUG_SCREEN_ENTRY), DebugScreenEntryStatus.CODEC);
 +
 +        public static final Codec<DebugScreenEntryList.SerializedOptions> CODEC = RecordCodecBuilder.create(i -> i.group(DebugScreenProfile.CODEC.optionalFieldOf("profile").forGetter(DebugScreenEntryList.SerializedOptions::profile), CUSTOM_ENTRIES_CODEC.optionalFieldOf("custom").forGetter(DebugScreenEntryList.SerializedOptions::custom)).apply(i, DebugScreenEntryList.SerializedOptions::new));
      }
--}
-\ No newline at end of file
-+}
+ }
++

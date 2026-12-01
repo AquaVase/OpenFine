@@ -1,6 +1,6 @@
 package net.optifine.shaders.opengl;
 
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.OptiFineGlStateManager;
 
 import net.optifine.shaders.backend.ShaderTextureResource;
 import net.optifine.texture.*;
@@ -114,8 +114,8 @@ final class OpenGlRawShaderTexture implements ShaderTextureResource {
 
     @Override
     public void bind(int unit) {
-        GlStateManager._activeTexture(33984 + unit);
-        if (this.getTarget() == 3553) GlStateManager._bindTexture(this.textureId);
+        OptiFineGlStateManager._activeTexture(33984 + unit);
+        if (this.getTarget() == 3553) OptiFineGlStateManager._bindTexture(this.textureId);
         else GL11.glBindTexture(this.getTarget(), this.textureId);
     }
 

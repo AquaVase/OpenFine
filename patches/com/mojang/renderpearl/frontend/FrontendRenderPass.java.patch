@@ -1,17 +1,15 @@
 --- a/com/mojang/renderpearl/frontend/FrontendRenderPass.java
 +++ b/com/mojang/renderpearl/frontend/FrontendRenderPass.java
-@@ -33,33 +33,45 @@
- import org.lwjgl.PointerBuffer;
- import org.lwjgl.vulkan.VkDrawIndexedIndirectCommand;
- import org.lwjgl.vulkan.VkDrawIndirectCommand;
-+import com.mojang.renderpearl.api.commands.RenderPassDescriptor.Attachment;
+@@ -34,33 +34,47 @@
  
  @OnlyIn(Dist.CLIENT)
  public class FrontendRenderPass implements RenderPass, RenderPass.UniformUploader {
 +
+     private static final Logger LOGGER = LogUtils.getLogger();
++
      private final RenderPassBackend backend;
 +
-     private final GpuDeviceBackend device;
+     private final FrontendGpuDevice device;
 +
      private final DeviceFeatures deviceFeatures;
 +
@@ -21,22 +19,26 @@
 +
      private final RenderPass.@Nullable RenderArea renderArea;
 +
-     private final List<RenderPassDescriptor.@Nullable Attachment<Optional<Vector4fc>>> colorAttachments;
+     private final RenderPassLayout layout;
 +
-     private final boolean hasDepthAttachment;
+     private final List<GpuTextureView> attachmentTextureViews;
++
+     private final List<GpuTexture> attachmentTextures;
 +
      private boolean isClosed;
 +
      private int pushedDebugGroups;
++
+     private int currentSubpassIndex = 0;
 -    private @Nullable FrontendRenderPipeline boundPipeline;
--    private final @Nullable GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[16];
+-    private final @Nullable GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[CompiledRenderPipeline.CreateInfo.MAX_VERTEX_BUFFERS];
 -    protected @Nullable GpuBuffer indexBuffer;
 +
 +    @Nullable
 +    private FrontendRenderPipeline boundPipeline;
 +
 +    @Nullable
-+    private final GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[16];
++    private final GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[CompiledRenderPipeline.CreateInfo.MAX_VERTEX_BUFFERS];
 +
 +    @Nullable
 +    protected GpuBuffer indexBuffer;
@@ -46,23 +48,64 @@
      private boolean constantsPushed = false;
  
 -    public FrontendRenderPass(
--        final RenderPassBackend backend,
--        final GpuDeviceBackend device,
--        final List<RenderPassDescriptor.@Nullable Attachment<Optional<Vector4fc>>> colorAttachments,
--        final boolean hasDepthAttachment,
--        final Runnable onFinish,
--        final RenderPass.@Nullable RenderArea renderArea
+-        RenderPassBackend backend,
+-        FrontendGpuDevice device,
+-        RenderPassLayout layout,
+-        Runnable onFinish,
+-        RenderPass.@Nullable RenderArea renderArea,
+-        List<GpuTextureView> attachmentTextureViews
 -    ) {
-+    public FrontendRenderPass(RenderPassBackend backend, GpuDeviceBackend device, List<RenderPassDescriptor.@Nullable Attachment<Optional<Vector4fc>>> colorAttachments, boolean hasDepthAttachment, Runnable onFinish, RenderPass.@Nullable RenderArea renderArea) {
++    public FrontendRenderPass(RenderPassBackend backend, FrontendGpuDevice device, RenderPassLayout layout, Runnable onFinish, RenderPass.@Nullable RenderArea renderArea, List<GpuTextureView> attachmentTextureViews) {
          this.backend = backend;
          this.device = device;
          this.deviceFeatures = device.getDeviceInfo().features();
-@@ -71,11 +83,10 @@
+@@ -73,32 +87,31 @@
+         if (this.layout().subpasses().size() != 1) {
+             this.pushDebugGroup(() -> this.layout().subpass(0).name());
+         }
++        net.optifine.render.RenderPassContext.enter(this);
      }
  
      @Override
--    public void pushDebugGroup(final Supplier<String> label) {
-+    public void pushDebugGroup(Supplier<String> label) {
+     public void close() {
++        if (this.isClosed)
++            return;
++        try {
+         while (this.currentSubpassIndex < this.layout.subpasses().size() - 1) {
+             this.nextSubpass();
+-            LOGGER.warn(
+-                "Subpass '{}' from RenderPassLayout '{}' skipped on renderpass close, this is likely a bug!",
+-                this.layout.subpass(this.currentSubpassIndex).name(),
+-                this.layout.name()
+-            );
++                LOGGER.warn("Subpass '{}' from RenderPassLayout '{}' skipped on renderpass close, this is likely a bug!", this.layout.subpass(this.currentSubpassIndex).name(), this.layout.name());
+         }
+-
+-        if (this.layout().subpasses().size() != 1) {
++            if (this.layout().subpasses().size() != 1)
+             this.popDebugGroup();
+-        }
+-
+-        if (!this.isClosed) {
+-            this.isClosed = true;
+-            if (this.pushedDebugGroups > 0) {
++            if (this.pushedDebugGroups > 0)
+                 throw new IllegalStateException("Render pass had debug groups left open!");
+-            }
+-
++        } finally {
++            this.isClosed = true;
++            try {
+             this.onFinish.run();
++            } finally {
++                net.optifine.render.RenderPassContext.exit(this);
+         }
+     }
++    }
+ 
+     @Override
+     public RenderPassLayout layout() {
+@@ -124,7 +137,6 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -70,7 +113,7 @@
          this.pushedDebugGroups++;
          this.backend.pushDebugGroup(label);
      }
-@@ -85,17 +96,15 @@
+@@ -134,11 +146,9 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -82,51 +125,52 @@
          this.pushedDebugGroups--;
          this.backend.popDebugGroup();
      }
- 
-     @Override
--    public void writeTimestamp(final GpuQueryPool pool, final int index) {
-+    public void writeTimestamp(GpuQueryPool pool, int index) {
-         if (index >= 0 && index <= pool.size()) {
-             this.backend.writeTimestamp(pool, index);
-         } else {
-@@ -104,7 +113,7 @@
-     }
- 
-     @Override
--    public void setPipeline(final CompiledRenderPipeline pipeline) {
-+    public void setPipeline(CompiledRenderPipeline pipeline) {
-         if (!(pipeline instanceof FrontendRenderPipeline frontendPipeline)) {
-             throw new IllegalArgumentException("Pipeline must be instance of FrontendCompiledRenderPipeline");
-         } else {
-@@ -112,7 +121,6 @@
-             if (colorTargetStates.size() != this.colorAttachments.size()) {
-                 throw new IllegalStateException("Render pass color attachment count must match pipeline color target state count.");
-             }
--
-             for (int i = 0; i < this.colorAttachments.size(); i++) {
-                 RenderPassDescriptor.Attachment<Optional<Vector4fc>> attachment = this.colorAttachments.get(i);
-                 if (attachment != null) {
-@@ -122,8 +130,9 @@
-                     }
+@@ -159,23 +169,14 @@
+                 RenderPassLayout.Subpass expectedSubpass = frontendPipeline.subpass();
+                 RenderPassLayout.Subpass activeSubpass = this.activeSubpass();
+                 if (expectedSubpass.index() != activeSubpass.index()) {
+-                    throw new IllegalStateException(
+-                        "Pipeline's subpass index " + expectedSubpass.index() + " does not match the active subpass's index " + activeSubpass.index()
+-                    );
++                    throw new IllegalStateException("Pipeline's subpass index " + expectedSubpass.index() + " does not match the active subpass's index " + activeSubpass.index());
+                 } else {
+-                    throw new IllegalArgumentException(
+-                        String.format(
+-                            Locale.ROOT,
+-                            "Pipeline was compiled for Subpass '%s' from RenderPassLayout '%s' which is not compatible with active Subpass '%s' from RenderPassLayout %s'",
+-                            frontendPipeline.subpass().name(),
+-                            frontendPipeline.subpass().renderPassLayout().name(),
+-                            activeSubpass.name(),
+-                            activeSubpass.renderPassLayout().name()
+-                        )
+-                    );
++                    throw new IllegalArgumentException(String.format(Locale.ROOT, "Pipeline was compiled for Subpass '%s' from RenderPassLayout '%s' which is not compatible with active Subpass '%s' from RenderPassLayout %s'", frontendPipeline.subpass().name(), frontendPipeline.subpass().renderPassLayout().name(), activeSubpass.name(), activeSubpass.renderPassLayout().name()));
                  }
-             }
+             } else {
+                 this.boundPipeline = frontendPipeline;
++                if (frontendPipeline.sourcePipeline() != null && this.backend instanceof net.optifine.render.ShaderRenderPass shaders)
++                    shaders.setShaderPipeline(frontendPipeline.sourcePipeline(), frontendPipeline.uniformIndices());
+                 this.backend.setPipeline(frontendPipeline.backendRenderPipeline());
+                 this.uniforms.forEach(this::setUniform);
+                 this.constantsPushed = false;
+@@ -190,8 +191,7 @@
+         if (textureView != null && !this.attachmentTextureViews.contains(textureView)) {
+             throw new IllegalArgumentException("TextureView that is not a RenderPass attachment cannot be bound as an input attachment");
+         }
 -
-             this.boundPipeline = frontendPipeline;
-+            if (this.backend instanceof net.optifine.render.ShaderRenderPass shaders)
-+                shaders.setShaderPipeline(frontendPipeline.sourcePipeline(), frontendPipeline.uniformIndices());
-             this.backend.setPipeline(frontendPipeline.backendRenderPipeline());
-             this.uniforms.forEach(this::setUniform);
-             this.constantsPushed = false;
-@@ -131,7 +140,7 @@
+-        this.setUniform(name, (Object)textureView);
++        this.setUniform(name, (Object) textureView);
      }
  
      @Override
--    public void setUniform(final String name, final @Nullable GpuTextureView textureView, final @Nullable GpuSampler sampler) {
-+    public void setUniform(String name, @Nullable GpuTextureView textureView, @Nullable GpuSampler sampler) {
-         if (textureView != null && sampler != null) {
+@@ -200,15 +200,13 @@
+             if (this.attachmentTextures.contains(textureView.texture())) {
+                 throw new IllegalArgumentException("Texture that is a RenderPass attachment cannot be bound as a sampled texture");
+             }
+-
              TextureViewAndSampler pair = new TextureViewAndSampler(textureView, sampler);
              this.setUniform(name, pair);
-@@ -139,33 +148,32 @@
+         } else {
              if (textureView != null || sampler != null) {
                  throw new IllegalArgumentException("textureView and sampler must both or neither be null");
              }
@@ -136,16 +180,7 @@
          }
      }
  
-     @Override
--    public void setUniform(final String name, final GpuBuffer value) {
-+    public void setUniform(String name, GpuBuffer value) {
-         this.setUniform(name, value.slice());
-     }
- 
-     @Override
--    public void setUniform(final String name, final GpuBufferSlice value) {
-+    public void setUniform(String name, GpuBufferSlice value) {
-         int alignment = this.device.getDeviceInfo().limits().minUniformOffsetAlignment();
+@@ -223,17 +221,17 @@
          if (value.offset() % alignment > 0L) {
              throw new IllegalArgumentException("Uniform buffer offset must be aligned to " + alignment);
          }
@@ -154,8 +189,7 @@
 +        this.setUniform(name, (Object) value);
      }
  
--    private void setUniform(final String name, final @Nullable Object value) {
-+    private void setUniform(String name, @Nullable Object value) {
+     private void setUniform(String name, @Nullable Object value) {
 +        if (this.backend instanceof net.optifine.render.ShaderRenderPass shaders)
 +            shaders.setShaderUniform(name, value);
          if (value == null) {
@@ -167,12 +201,7 @@
          if (this.boundPipeline != null) {
              int uniformIndex = this.boundPipeline.uniformIndices().getOrDefault(name, -1);
              if (uniformIndex != -1) {
-@@ -175,31 +183,24 @@
-     }
- 
-     @Override
--    public void pushConstants(final ByteBuffer value) {
-+    public void pushConstants(ByteBuffer value) {
+@@ -247,11 +245,9 @@
          if (this.boundPipeline == null) {
              throw new IllegalStateException("Must bind pipeline before pushing constants");
          }
@@ -184,10 +213,27 @@
          this.constantsPushed = true;
          this.backend.pushConstants(value);
      }
- 
+@@ -259,15 +255,10 @@
      @Override
--    public void enableScissor(final int x, final int y, final int width, final int height) {
-+    public void enableScissor(int x, int y, int width, int height) {
+     public void setViewport(int x, int y, int width, int height) {
+         if (width > 0 && height > 0) {
+-            if (x >= this.renderArea.x()
+-                && y >= this.renderArea.y()
+-                && x + width <= this.renderArea.x() + this.renderArea.width()
+-                && y + height <= this.renderArea.y() + this.renderArea.height()) {
++            if (x >= this.renderArea.x() && y >= this.renderArea.y() && x + width <= this.renderArea.x() + this.renderArea.width() && y + height <= this.renderArea.y() + this.renderArea.height()) {
+                 this.backend.setViewport(x, y, width, height);
+             } else {
+-                throw new IllegalArgumentException(
+-                    "Viewport at " + x + ", " + y + " with size " + width + "x" + height + " is out of bounds for render area " + this.renderArea
+-                );
++                throw new IllegalArgumentException("Viewport at " + x + ", " + y + " with size " + width + "x" + height + " is out of bounds for render area " + this.renderArea);
+             }
+         } else {
+             throw new IllegalArgumentException("Viewport size must be >0, was " + width + "x" + height);
+@@ -277,15 +268,10 @@
+     @Override
+     public void enableScissor(int x, int y, int width, int height) {
          if (width > 0 && height > 0) {
 -            if (x >= this.renderArea.x()
 -                && y >= this.renderArea.y()
@@ -203,13 +249,8 @@
              }
          } else {
              throw new IllegalArgumentException("Scissor size must be >0, was " + width + "x" + height);
-@@ -212,147 +213,122 @@
-     }
- 
-     @Override
--    public void setVertexBuffer(final int slot, final @Nullable GpuBufferSlice vertexBuffer) {
-+    public void setVertexBuffer(int slot, @Nullable GpuBufferSlice vertexBuffer) {
-         if (slot < 0 || slot >= 16) {
+@@ -302,15 +288,12 @@
+         if (slot < 0 || slot >= CompiledRenderPipeline.CreateInfo.MAX_VERTEX_BUFFERS) {
              throw new IllegalArgumentException("Vertex buffer slot is out of range: " + slot);
          }
 -
@@ -224,17 +265,7 @@
          this.vertexBuffers[slot] = vertexBuffer;
          this.backend.setVertexBuffer(slot, vertexBuffer);
      }
- 
-     @Override
--    public void setIndexBuffer(final GpuBuffer indexBuffer, final IndexType indexType) {
-+    public void setIndexBuffer(GpuBuffer indexBuffer, IndexType indexType) {
-         this.indexBuffer = indexBuffer;
-         this.backend.setIndexBuffer(indexBuffer, indexType);
-     }
- 
-     @Override
--    public void drawIndexed(final int indexCount, final int instanceCount, final int firstIndex, final int vertexOffset, final int firstInstance) {
-+    public void drawIndexed(int indexCount, int instanceCount, int firstIndex, int vertexOffset, int firstInstance) {
+@@ -326,11 +309,9 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -246,10 +277,7 @@
          this.validateDraw(List.of(), false, true);
          this.backend.drawIndexed(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
      }
- 
-     @Override
--    public void multiDrawIndexed(final IntBuffer drawParameters, final int instanceCount, final int firstInstance, final int drawCount) {
-+    public void multiDrawIndexed(IntBuffer drawParameters, int instanceCount, int firstInstance, int drawCount) {
+@@ -340,23 +321,18 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -273,10 +301,7 @@
          this.validateDraw(List.of(), false, true);
          this.backend.multiDrawIndexed(drawParameters, instanceCount, firstInstance, drawCount);
      }
- 
-     @Override
--    public void multiDrawIndexed(final PointerBuffer firstIndexOffsets, final IntBuffer indexCounts, final IntBuffer vertexOffsets, final int drawCount) {
-+    public void multiDrawIndexed(PointerBuffer firstIndexOffsets, IntBuffer indexCounts, IntBuffer vertexOffsets, int drawCount) {
+@@ -366,23 +342,18 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -300,10 +325,7 @@
          this.validateDraw(List.of(), false, true);
          this.backend.multiDrawIndexed(firstIndexOffsets, indexCounts, vertexOffsets, drawCount);
      }
- 
-     @Override
--    public void drawIndexedIndirect(final GpuBufferSlice commands, final int drawCount) {
-+    public void drawIndexedIndirect(GpuBufferSlice commands, int drawCount) {
+@@ -392,27 +363,21 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -332,25 +354,18 @@
          this.validateDraw(List.of(), false, true);
          this.backend.drawIndexedIndirect(commands, drawCount);
      }
- 
-     @Override
--    public <T> void drawMultipleIndexed(
--        final Collection<RenderPass.Draw<T>> draws,
--        final @Nullable GpuBuffer defaultIndexBuffer,
--        final @Nullable IndexType defaultIndexType,
--        final Collection<String> dynamicUniforms,
--        final T uniformArgument
--    ) {
-+    public <T> void drawMultipleIndexed(Collection<RenderPass.Draw<T>> draws, @Nullable GpuBuffer defaultIndexBuffer, @Nullable IndexType defaultIndexType, Collection<String> dynamicUniforms, T uniformArgument) {
+@@ -422,20 +387,31 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
 -
-         this.validateDraw(dynamicUniforms, true, false);
-         GpuBuffer lastIndexBuffer = null;
-         IndexType lastIndexType = null;
+-        this.validateDraw(dynamicUniforms, true, true);
 -
          for (RenderPass.Draw<T> draw : draws) {
++            if (draw.vertexBuffer() != null)
++                this.setVertexBuffer(draw.slot(), draw.vertexBuffer().slice());
++            if (draw.indexBuffer() != null)
++                this.setIndexBuffer(draw.indexBuffer(), draw.indexType());
              BiConsumer<T, RenderPass.UniformUploader> uniformUploaderConsumer = draw.uniformUploaderConsumer();
              if (uniformUploaderConsumer != null) {
                  uniformUploaderConsumer.accept(uniformArgument, this);
@@ -358,47 +373,13 @@
 -
 +            if (draw.regionRenderData() != null) {
 +                var data = draw.regionRenderData();
-+                if(this.backend instanceof net.optifine.render.ShaderRenderPass shaders)shaders.drawRegion(data);else data.getRenderer().renderRegion(data.getPosition(),this.backend);
++                if (this.backend instanceof net.optifine.render.ShaderRenderPass shaders)
++                    shaders.drawRegion(data);
++                else
++                    data.getRenderer().renderRegion(data.getPosition(), this.backend);
 +                continue;
 +            }
-             IndexType indexType = draw.indexType() == null ? defaultIndexType : draw.indexType();
-             GpuBuffer indexBuffer = draw.indexBuffer() == null ? defaultIndexBuffer : draw.indexBuffer();
-             assert indexBuffer != null;
-@@ -362,132 +338,110 @@
-                 if (indexBuffer == null) {
-                     throw new IllegalStateException("Missing index buffer");
-                 }
--
--                ((BaseGpuBuffer)indexBuffer).checkCanBeUsed();
-+                ((BaseGpuBuffer) indexBuffer).checkCanBeUsed();
-                 if (indexBuffer.isClosed()) {
-                     throw new IllegalStateException("Index buffer has been closed!");
-                 }
--
-                 if (draw.slot() < 0 || draw.slot() >= 16) {
-                     throw new IllegalStateException("Vertex buffer slot must be between 0 and 16");
-                 }
--
-                 if (this.vertexBuffers[draw.slot()] != null) {
--                    ((BaseGpuBuffer)this.vertexBuffers[draw.slot()].buffer()).checkCanBeUsed();
-+                    ((BaseGpuBuffer) this.vertexBuffers[draw.slot()].buffer()).checkCanBeUsed();
-                 }
--
-                 if (this.vertexBuffers[draw.slot()] == null) {
-                     throw new IllegalStateException("Missing vertex buffer at slot " + draw.slot());
-                 }
--
-                 if (this.vertexBuffers[draw.slot()].buffer().isClosed()) {
-                     throw new IllegalStateException("Vertex buffer at slot " + draw.slot() + " has been closed!");
-                 }
-             }
--
-             if (indexBuffer != lastIndexBuffer || indexType != lastIndexType) {
-                 this.setIndexBuffer(indexBuffer, indexType);
-                 lastIndexBuffer = indexBuffer;
-                 lastIndexType = indexType;
-             }
--
++            this.validateDraw(dynamicUniforms, true, true);
              assert this.boundPipeline != null;
              if (this.boundPipeline.pushConstantSize() > 0 && !this.constantsPushed) {
                  throw new IllegalStateException("Missing push constants");
@@ -410,10 +391,7 @@
              this.backend.drawIndexed(draw.indexCount(), 1, draw.firstIndex(), draw.baseVertex(), 0);
          }
      }
- 
-     @Override
--    public void draw(final int vertexCount, final int instanceCount, final int firstVertex, final int firstInstance) {
-+    public void draw(int vertexCount, int instanceCount, int firstVertex, int firstInstance) {
+@@ -445,11 +421,9 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -425,10 +403,7 @@
          this.validateDraw(List.of(), false, false);
          this.backend.draw(vertexCount, instanceCount, firstVertex, firstInstance);
      }
- 
-     @Override
--    public void multiDraw(final IntBuffer drawParameters, final int instanceCount, final int firstInstance, final int drawCount) {
-+    public void multiDraw(IntBuffer drawParameters, int instanceCount, int firstInstance, int drawCount) {
+@@ -459,23 +433,18 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -452,10 +427,7 @@
          this.validateDraw(List.of(), false, false);
          this.backend.multiDraw(drawParameters, instanceCount, firstInstance, drawCount);
      }
- 
-     @Override
--    public void multiDraw(final IntBuffer firstVertices, final IntBuffer vertexCounts, final int drawCount) {
-+    public void multiDraw(IntBuffer firstVertices, IntBuffer vertexCounts, int drawCount) {
+@@ -485,19 +454,15 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -475,10 +447,7 @@
          this.validateDraw(List.of(), false, false);
          this.backend.multiDraw(firstVertices, vertexCounts, drawCount);
      }
- 
-     @Override
--    public void drawIndirect(final GpuBufferSlice commands, final int drawCount) {
-+    public void drawIndirect(GpuBufferSlice commands, int drawCount) {
+@@ -507,27 +472,21 @@
          if (this.isClosed) {
              throw new IllegalStateException("Can't use a closed render pass");
          }
@@ -507,22 +476,12 @@
          this.validateDraw(List.of(), false, false);
          this.backend.drawIndirect(commands, drawCount);
      }
-@@ -499,119 +453,91 @@
-             if (this.pushedDebugGroups > 0) {
-                 throw new IllegalStateException("Render pass had debug groups left open!");
-             }
--
-             this.onFinish.run();
-         }
-     }
- 
--    private void validateDraw(final Collection<String> dynamicUniforms, final boolean dynamicVertexBuffer, final boolean indexed) {
-+    private void validateDraw(Collection<String> dynamicUniforms, boolean dynamicVertexBuffer, boolean indexed) {
+@@ -536,27 +495,22 @@
          if (this.boundPipeline == null) {
              throw new IllegalStateException("Can't draw without a render pipeline");
          }
 -
-         if (FrontendGpuDevice.STRICT_VALIDATION) {
+         if (this.device.strictValidation) {
              if (this.boundPipeline.pushConstantSize() > 0 && !this.constantsPushed) {
                  throw new IllegalStateException("Missing push constants");
              }
@@ -544,19 +503,19 @@
              }
 -
              if (!dynamicVertexBuffer) {
-                 for (int i = 0; i < 16; i++) {
-                     if (this.vertexBuffers[i] == null && this.boundPipeline.vertexFormats().get(i) != null) {
-                         throw new IllegalStateException("Vertex format contains elements but vertex buffer at slot " + i + " is null");
+                 for (int i = 0; i < this.boundPipeline.usedVertexBufferSlots().size(); i++) {
+                     int bufferSlot = this.boundPipeline.usedVertexBufferSlots().getInt(i);
+@@ -564,92 +518,66 @@
+                     if (buffer == null) {
+                         throw new IllegalStateException("Vertex format contains elements but vertex buffer at slot " + bufferSlot + " is null");
                      }
 -
-                     if (this.vertexBuffers[i] != null) {
--                        ((BaseGpuBuffer)this.vertexBuffers[i].buffer()).checkCanBeUsed();
-+                        ((BaseGpuBuffer) this.vertexBuffers[i].buffer()).checkCanBeUsed();
-                     }
+-                    ((BaseGpuBuffer)buffer.buffer()).checkCanBeUsed();
++                    ((BaseGpuBuffer) buffer.buffer()).checkCanBeUsed();
                  }
              }
 -
-             for (BindGroupLayout.UniformDescription uniform : this.boundPipeline.uniforms()) {
+             for (CompiledRenderPipeline.CreateInfo.Uniform uniform : this.boundPipeline.uniforms()) {
                  Object value = this.uniforms.get(uniform.name());
                  if (!dynamicUniforms.contains(uniform.name())) {
                      if (value == null) {
@@ -626,15 +585,31 @@
 -                                );
 +                                throw new IllegalStateException("Sampler for " + uniform.name() + " (" + textureView.texture().getLabel() + ") has been closed!");
                              }
-                     }
-                 }
-             }
+                             break;
+                         case INPUT_ATTACHMENT:
+                             if (!(value instanceof GpuTextureView textureView)) {
+                                 throw new IllegalStateException("InputAttachment must be GpuTextureView");
+                             }
 -
-             if (this.boundPipeline.wantsDepthTexture() && !this.hasDepthAttachment) {
--                throw new IllegalStateException(
--                    String.format(Locale.ROOT, "Render pipeline %s wants a depth texture but none was provided", this.boundPipeline.name())
--                );
-+                throw new IllegalStateException(String.format(Locale.ROOT, "Render pipeline %s wants a depth texture but none was provided", this.boundPipeline.name()));
-             }
+                             if (textureView.isClosed()) {
+-                                throw new IllegalStateException(
+-                                    "Texture view " + uniform.name() + " (" + textureView.texture().getLabel() + ") has been closed!"
+-                                );
++                                throw new IllegalStateException("Texture view " + uniform.name() + " (" + textureView.texture().getLabel() + ") has been closed!");
+                             }
+-
+                             if ((textureView.texture().usage() & 4) == 0) {
+-                                throw new IllegalStateException(
+-                                    "Texture view " + uniform.name() + " (" + textureView.texture().getLabel() + ") must have USAGE_TEXTURE_BINDING!"
+-                                );
++                                throw new IllegalStateException("Texture view " + uniform.name() + " (" + textureView.texture().getLabel() + ") must have USAGE_TEXTURE_BINDING!");
+                             }
+-
+                             int attachmentIndex = this.activeSubpass().inputAttachments().getByte(uniform.inputAttachmentIndex());
+                             if (this.attachmentTextures.get(attachmentIndex) != textureView.texture()) {
+                                 throw new IllegalStateException("Input attachment uniform must match input attachment binding from RenderPass and shader");
+@@ -663,3 +591,4 @@
          }
      }
+ }
++

@@ -1,15 +1,11 @@
 --- a/com/mojang/blaze3d/pipeline/RenderTarget.java
 +++ b/com/mojang/blaze3d/pipeline/RenderTarget.java
-@@ -7,6 +7,8 @@
- import com.mojang.renderpearl.api.textures.FilterMode;
- import com.mojang.renderpearl.api.textures.GpuTexture;
- import com.mojang.renderpearl.api.textures.GpuTextureView;
+@@ -12,20 +12,40 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import com.mojang.renderpearl.backend.opengl.GlTexture;
 +import com.mojang.renderpearl.backend.opengl.GlTextureView;
- import java.util.Optional;
- import java.util.OptionalDouble;
- import net.minecraft.client.renderer.RenderPipelines;
-@@ -16,24 +18,42 @@
  
  @OnlyIn(Dist.CLIENT)
  public abstract class RenderTarget {
@@ -28,7 +24,6 @@
 -    protected @Nullable GpuTexture depthTexture;
 -    protected @Nullable GpuTextureView depthTextureView;
  
--    public RenderTarget(final @Nullable String label, final @Nullable GpuFormat colorFormat, final @Nullable GpuFormat depthFormat) {
 +    @Nullable
 +    protected final GpuFormat colorFormat;
 +
@@ -49,18 +44,10 @@
 +
 +    private boolean stencilEnabled = false;
 +
-+    public RenderTarget(@Nullable String label, @Nullable GpuFormat colorFormat, @Nullable GpuFormat depthFormat) {
+     public RenderTarget(@Nullable String label, @Nullable GpuFormat colorFormat, @Nullable GpuFormat depthFormat) {
          this.label = label == null ? "FBO " + UNNAMED_RENDER_TARGETS++ : label;
          this.colorFormat = colorFormat;
-         this.depthFormat = depthFormat;
-     }
- 
--    public void resize(final int width, final int height) {
-+    public void resize(int width, int height) {
-         RenderSystem.assertOnRenderThread();
-         this.destroyBuffers();
-         this.createBuffers(width, height);
-@@ -45,50 +65,43 @@
+@@ -44,17 +64,14 @@
              this.depthTexture.close();
              this.depthTexture = null;
          }
@@ -78,12 +65,7 @@
          if (this.colorTextureView != null) {
              this.colorTextureView.close();
              this.colorTextureView = null;
-         }
-     }
- 
--    public void copyDepthFrom(final RenderTarget source) {
-+    public void copyDepthFrom(RenderTarget source) {
-         RenderSystem.assertOnRenderThread();
+@@ -66,11 +83,9 @@
          if (this.depthTexture == null) {
              throw new IllegalStateException("Trying to copy depth texture to a RenderTarget without a depth texture");
          }
@@ -95,9 +77,7 @@
          RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(source.depthTexture, this.depthTexture, 0, 0, 0, 0, 0, this.width, this.height);
      }
  
--    public void copyColorFrom(final RenderTarget source) {
-+    public void copyColorFrom(RenderTarget source) {
-         RenderSystem.assertOnRenderThread();
+@@ -79,11 +94,9 @@
          if (this.colorTexture == null) {
              throw new IllegalStateException("Trying to copy color texture to a RenderTarget without a color texture");
          }
@@ -109,12 +89,7 @@
          RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(source.colorTexture, this.colorTexture, 0, 0, 0, 0, 0, this.width, this.height);
      }
  
--    public void createBuffers(final int width, final int height) {
-+    public void createBuffers(int width, int height) {
-         RenderSystem.assertOnRenderThread();
-         GpuDevice device = RenderSystem.getDevice();
-         int maxTextureSize = device.getDeviceInfo().limits().maxTextureSize();
-@@ -96,10 +109,9 @@
+@@ -95,10 +108,9 @@
              this.width = width;
              this.height = height;
              if (this.depthFormat != null) {
@@ -126,22 +101,19 @@
              if (this.colorFormat != null) {
                  this.colorTexture = device.createTexture(() -> this.label + " / Color", 15, this.colorFormat, width, height, 1, 1);
                  this.colorTextureView = device.createTextureView(this.colorTexture);
-@@ -109,12 +121,9 @@
-         }
-     }
+@@ -110,10 +122,7 @@
  
--    public void blitAndBlendToTexture(final GpuTextureView output, final GpuTextureView outputDepth) {
-+    public void blitAndBlendToTexture(GpuTextureView output, GpuTextureView outputDepth) {
+     public void blitAndBlendToTexture(GpuTextureView output) {
          RenderSystem.assertOnRenderThread();
 -
 -        try (RenderPass renderPass = RenderSystem.getDevice()
 -                .createCommandEncoder()
--                .createRenderPass(() -> "Blit render target", output, Optional.empty(), outputDepth, OptionalDouble.empty())) {
-+        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Blit render target", output, Optional.empty(), outputDepth, OptionalDouble.empty())) {
-             renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.ENTITY_OUTLINE_BLIT));
+-                .createRenderPass(() -> "Blit render target", RenderPassLayouts.COLOR_ONLY, output)) {
++        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Blit render target", RenderPassLayouts.COLOR_ONLY, output)) {
+             renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.ENTITY_OUTLINE_BLIT, renderPass.activeSubpass()));
              RenderSystem.bindDefaultUniforms(renderPass);
              renderPass.setUniform("InSampler", this.colorTextureView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-@@ -122,23 +131,47 @@
+@@ -121,23 +130,48 @@
          }
      }
  
@@ -192,6 +164,5 @@
      public boolean hasDepth() {
          return this.depthFormat != null;
      }
--}
-\ No newline at end of file
-+}
+ }
++

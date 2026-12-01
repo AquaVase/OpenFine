@@ -1,7 +1,7 @@
 package net.optifine.shaders.vulkan;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
@@ -27,9 +27,9 @@ public class VulkanScenePipeline {
     private final VulkanVertexInputs vertexInputs;
     private final long pipeline;
 
-    public VulkanScenePipeline(VulkanDevice device, VulkanShaderRuntime.DeviceProgram program, RenderPipeline state, List<Integer> colorFormats, int depthFormat, boolean shadow, boolean shadowCull, Boolean cull, Boolean depthWrite, List<VulkanColorState> colors) {
+    public VulkanScenePipeline(VulkanDevice device, VulkanShaderRuntime.DeviceProgram program, RenderPipeline state, List<Integer> colorFormats, int depthFormat, boolean shadow, boolean shadowCull, Boolean cull, Boolean depthWrite, List<VulkanColorState> colors, long renderPass, int subpass) {
         this.device = device;
-        this.vertexInputs = new VulkanVertexInputs(program.source().getModules().get(ShaderType.VERTEX), state.getVertexFormatBindings().toArray(com.mojang.renderpearl.api.vertex.VertexFormat[]::new));
+        this.vertexInputs = new VulkanVertexInputs(program.source().getModules().get(ShaderType.VERTEX), state.getVertexFormatBindings().toArray(com.mojang.blaze3d.vertex.VertexFormat[]::new));
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(VulkanConst.toVk(state.getPrimitiveTopology()));
             var raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default().polygonMode(VulkanConst.toVk(state.getPolygonMode()))
@@ -55,9 +55,7 @@ public class VulkanScenePipeline {
             var viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
             var multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK12.VK_SAMPLE_COUNT_1_BIT);
             var dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default().pDynamicStates(stack.ints(VK12.VK_DYNAMIC_STATE_VIEWPORT, VK12.VK_DYNAMIC_STATE_SCISSOR));
-            var rendering = VkPipelineRenderingCreateInfo.calloc(stack).sType$Default().depthAttachmentFormat(depthFormat)
-                .pColorAttachmentFormats(stack.ints(colorFormats.stream().mapToInt(Integer::intValue).toArray()));
-            var pipeline = VkGraphicsPipelineCreateInfo.calloc(1, stack).sType$Default().pNext(rendering.address())
+            var pipeline = VkGraphicsPipelineCreateInfo.calloc(1, stack).sType$Default().renderPass(renderPass).subpass(subpass)
                 .pVertexInputState(this.vertexInputs.createInfo(stack)).pInputAssemblyState(assembly).pRasterizationState(raster)
                 .pDepthStencilState(depth).pColorBlendState(blend).pViewportState(viewport).pMultisampleState(multisample).pDynamicState(dynamic);
             this.pipeline = program.deviceProgram().createGraphicsPipeline(pipeline, this.vertexInputs.getConvertedSpirv());

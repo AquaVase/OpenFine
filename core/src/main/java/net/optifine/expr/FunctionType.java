@@ -171,7 +171,7 @@ public enum FunctionType {
             case MAX:
                 return this.getMax(args);
             case CLAMP:
-                return Mth.clamp(evalFloat(args, 0), evalFloat(args, 1), evalFloat(args, 2));
+                return Math.clamp(evalFloat(args, 0), evalFloat(args, 1), evalFloat(args, 2));
             case ABS:
                 return Mth.abs(evalFloat(args, 0));
             case FLOOR:

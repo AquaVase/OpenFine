@@ -1,65 +1,28 @@
 --- a/net/minecraft/resources/FileToIdConverter.java
 +++ b/net/minecraft/resources/FileToIdConverter.java
-@@ -6,34 +6,39 @@
+@@ -6,8 +6,10 @@
  import net.minecraft.core.registries.Registries;
  import net.minecraft.server.packs.resources.Resource;
  import net.minecraft.server.packs.resources.ResourceManager;
 +import net.optifine.util.StrUtils;
  
  public record FileToIdConverter(String prefix, String extension) {
--    public static FileToIdConverter json(final String prefix) {
 +
-+    public static FileToIdConverter json(String prefix) {
+     public static FileToIdConverter json(String prefix) {
          return new FileToIdConverter(prefix, ".json");
      }
- 
--    public static FileToIdConverter registry(final ResourceKey<? extends Registry<?>> registry) {
-+    public static FileToIdConverter registry(ResourceKey<? extends Registry<?>> registry) {
-         return json(Registries.elementsDirPath(registry));
+@@ -21,6 +23,9 @@
      }
  
--    public Identifier idToFile(final Identifier id) {
-+    public Identifier idToFile(Identifier id) {
-         return id.withPath(this.prefix + "/" + id.getPath() + this.extension);
-     }
- 
--    public Identifier fileToId(final Identifier file) {
-+    public Identifier fileToId(Identifier file) {
+     public Identifier fileToId(Identifier file) {
 +        if (!file.getPath().startsWith(this.prefix)) {
 +            return file.withPath(StrUtils.removeSuffix(file.getPath(), this.extension));
 +        }
          String path = file.getPath();
          return file.withPath(path.substring(this.prefix.length() + 1, path.length() - this.extension.length()));
      }
- 
--    public boolean extensionMatches(final Identifier id) {
-+    public boolean extensionMatches(Identifier id) {
-         return id.getPath().endsWith(this.extension);
-     }
- 
--    public boolean prefixMatches(final Identifier id) {
-+    public boolean prefixMatches(Identifier id) {
-         return id.getPath().startsWith(this.prefix);
-     }
- 
--    public boolean matches(final Identifier id) {
-+    public boolean matches(Identifier id) {
-         return this.prefixMatches(id) && this.extensionMatches(id);
-     }
- 
-@@ -41,11 +46,11 @@
-         return this::extensionMatches;
-     }
- 
--    public Map<Identifier, Resource> listMatchingResources(final ResourceManager manager) {
-+    public Map<Identifier, Resource> listMatchingResources(ResourceManager manager) {
-         return manager.listResources(this.prefix, this.extensionSelector());
-     }
- 
--    public Map<Identifier, List<Resource>> listMatchingResourceStacks(final ResourceManager manager) {
-+    public Map<Identifier, List<Resource>> listMatchingResourceStacks(ResourceManager manager) {
+@@ -49,3 +54,4 @@
          return manager.listResourceStacks(this.prefix, this.extensionSelector());
      }
--}
-\ No newline at end of file
-+}
+ }
++

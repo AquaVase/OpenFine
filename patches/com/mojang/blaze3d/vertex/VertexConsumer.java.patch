@@ -1,19 +1,16 @@
 --- a/com/mojang/blaze3d/vertex/VertexConsumer.java
 +++ b/com/mojang/blaze3d/vertex/VertexConsumer.java
-@@ -1,9 +1,23 @@
- package com.mojang.blaze3d.vertex;
- 
+@@ -12,26 +12,41 @@
+ import org.joml.Vector2f;
+ import org.joml.Vector3f;
+ import org.joml.Vector3fc;
 +import java.nio.ByteBuffer;
- import net.minecraft.client.model.geom.builders.UVPair;
 +import net.minecraft.client.renderer.block.ModelBlockRenderer;
 +import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 +import net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer;
 +import net.minecraft.client.renderer.rendertype.RenderType;
 +import net.minecraft.client.renderer.texture.TextureAtlasSprite;
- import net.minecraft.client.resources.model.geometry.BakedQuad;
 +import net.minecraft.util.LightCoordsUtil;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.IRandomEntity;
 +import net.optifine.RandomEntities;
@@ -21,10 +18,6 @@
 +import net.optifine.shaders.SVertexBuilder;
 +import net.optifine.shaders.Shaders;
 +import net.optifine.util.MathUtils;
- import org.joml.Matrix3f;
- import org.joml.Matrix3x2fc;
- import org.joml.Matrix4f;
-@@ -14,37 +28,26 @@
  
  @OnlyIn(Dist.CLIENT)
  public interface VertexConsumer {
@@ -55,80 +48,21 @@
 -    VertexConsumer setLineWidth(float width);
 +    VertexConsumer setLineWidth(float var1);
  
--    default void addVertex(
--        final float x,
--        final float y,
--        final float z,
--        final int color,
--        final float u,
--        final float v,
--        final int overlayCoords,
--        final int lightCoords,
--        final float nx,
--        final float ny,
--        final float nz
--    ) {
-+    default void addVertex(float x, float y, float z, int color, float u, float v, int overlayCoords, int lightCoords, float nx, float ny, float nz) {
+     default void addVertex(float x, float y, float z, int color, float u, float v, int overlayCoords, int lightCoords, float nx, float ny, float nz) {
          this.addVertex(x, y, z);
-         this.setColor(color);
-         this.setUv(u, v);
-@@ -53,59 +56,94 @@
-         this.setNormal(nx, ny, nz);
+@@ -43,7 +58,7 @@
      }
  
--    default VertexConsumer setColor(final float r, final float g, final float b, final float a) {
+     default VertexConsumer setColor(float r, float g, float b, float a) {
 -        return this.setColor((int)(r * 255.0F), (int)(g * 255.0F), (int)(b * 255.0F), (int)(a * 255.0F));
-+    default VertexConsumer setColor(float r, float g, float b, float a) {
 +        return this.setColor((int) (r * 255.0F), (int) (g * 255.0F), (int) (b * 255.0F), (int) (a * 255.0F));
      }
  
--    default VertexConsumer setLight(final int packedLightCoords) {
-+    default VertexConsumer setLight(int packedLightCoords) {
-         return this.setUv2(packedLightCoords & 65535, packedLightCoords >> 16 & 65535);
+     default VertexConsumer setLight(int packedLightCoords) {
+@@ -55,24 +70,43 @@
      }
  
--    default VertexConsumer setOverlay(final int packedOverlayCoords) {
-+    default VertexConsumer setOverlay(int packedOverlayCoords) {
-         return this.setUv1(packedOverlayCoords & 65535, packedOverlayCoords >> 16 & 65535);
-     }
- 
--    default void putBlockBakedQuad(final float x, final float y, final float z, final BakedQuad quad, final QuadInstance instance) {
-+    default void putBlockBakedQuad(float x, float y, float z, BakedQuad quad, QuadInstance instance) {
-+        if (Config.isShaders()) {
-+            Vector3f midBlock = instance.getMidBlock();
-+            this.setMidBlock(midBlock.x, midBlock.y, midBlock.z);
-+            SVertexBuilder.pushEntity(instance.getBlockState(), this);
-+        }
-+        this.putSprite(quad.sprite());
-+        boolean separateAoInAlpha = ModelBlockRenderer.isSeparateAoLightValue();
-+        boolean shadersVelocity = Config.isShaders() && Shaders.useVelocityAttrib && Config.isMinecraftThread();
-+        if (shadersVelocity) {
-+            IRandomEntity entity = RandomEntities.getRandomEntityRendered();
-+            if (entity != null) {
-+                VertexPosition[] quadPos = quad.getVertexPositions(entity.getId());
-+                this.setQuadVertexPositions(quadPos);
-+            }
-+        }
-         Vector3fc normal = quad.direction().getUnitVec3f();
-         int lightEmission = quad.materialInfo().lightEmission();
--
-         for (int vertex = 0; vertex < 4; vertex++) {
-             Vector3fc pos = quad.position(vertex);
--            long packedUv = quad.packedUV(vertex);
-+            long packedUv = this.isMultiTexture() ? quad.getPackedUvSingle(vertex) : quad.packedUV(vertex);
-             int vertexColor = instance.getColor(vertex);
-             int light = instance.getLightCoordsWithEmission(vertex, lightEmission);
-             float u = UVPair.unpackU(packedUv);
-             float v = UVPair.unpackV(packedUv);
-             this.addVertex(pos.x() + x, pos.y() + y, pos.z() + z, vertexColor, u, v, instance.overlayCoords(), light, normal.x(), normal.y(), normal.z());
-         }
-+        if (Config.isShaders()) {
-+            SVertexBuilder.popEntity(this);
-     }
-+    }
- 
--    default void putBakedQuad(final PoseStack.Pose pose, final BakedQuad quad, final QuadInstance instance) {
-+    default void putBakedQuad(PoseStack.Pose pose, BakedQuad quad, QuadInstance instance) {
+     default void putBakedQuad(PoseStack.Pose pose, BakedQuad quad, QuadInstance instance) {
 +        if (Config.isShaders()) {
 +            Vector3f midBlock = instance.getMidBlock();
 +            this.setMidBlock(midBlock.x, midBlock.y, midBlock.z);
@@ -154,7 +88,9 @@
              Vector3fc position = quad.position(vertex);
 -            long packedUv = quad.packedUV(vertex);
 +            long packedUv = this.isMultiTexture() ? quad.getPackedUvSingle(vertex) : quad.packedUV(vertex);
-             int vertexColor = instance.getColor(vertex);
+             short brightness = instance.getBrightness(vertex);
+             int tint = instance.getColor();
+             int vertexColor = ARGB.scaleRGB(tint, brightness);
              int light = instance.getLightCoordsWithEmission(vertex, lightEmission);
 -            Vector3f pos = matrix.transformPosition(position, new Vector3f());
 +            float xt = MathUtils.getTransformX(matrix, position.x(), position.y(), position.z());
@@ -170,11 +106,9 @@
      }
 +    }
  
--    default void putBakedQuadWithGlint(final PoseStack.Pose pose, final BakedQuad quad, final QuadInstance instance, final PoseStack.Pose sheetedDecalPose) {
-+    default void putBakedQuadWithGlint(PoseStack.Pose pose, BakedQuad quad, QuadInstance instance, PoseStack.Pose sheetedDecalPose) {
+     default void putBakedQuadWithGlint(PoseStack.Pose pose, BakedQuad quad, QuadInstance instance, PoseStack.Pose sheetedDecalPose) {
          Vector3fc normalVec = quad.direction().getUnitVec3f();
-         Matrix4f matrix = pose.pose();
-         Vector3f normal = pose.transformNormal(normalVec, new Vector3f());
+@@ -81,7 +115,6 @@
          int lightEmission = quad.materialInfo().lightEmission();
          Matrix4f cameraInversePose = new Matrix4f(sheetedDecalPose.pose()).invert();
          Matrix3f normalInversePose = new Matrix3f(sheetedDecalPose.normal()).invert();
@@ -182,51 +116,59 @@
          for (int vertex = 0; vertex < 4; vertex++) {
              Vector3fc position = quad.position(vertex);
              long packedUv = quad.packedUV(vertex);
-@@ -119,34 +157,142 @@
-         }
+@@ -110,7 +143,7 @@
      }
  
--    default VertexConsumer addVertex(final Vector3fc position) {
-+    default VertexConsumer addVertex(Vector3fc position) {
-         return this.addVertex(position.x(), position.y(), position.z());
-     }
- 
--    default VertexConsumer addVertex(final PoseStack.Pose pose, final Vector3fc position) {
-+    default VertexConsumer addVertex(PoseStack.Pose pose, Vector3fc position) {
-         return this.addVertex(pose, position.x(), position.y(), position.z());
-     }
- 
--    default VertexConsumer addVertex(final PoseStack.Pose pose, final float x, final float y, final float z) {
-+    default VertexConsumer addVertex(PoseStack.Pose pose, float x, float y, float z) {
-         return this.addVertex(pose.pose(), x, y, z);
-     }
- 
--    default VertexConsumer addVertex(final Matrix4fc pose, final float x, final float y, final float z) {
+     default VertexConsumer addVertex(Matrix4fc pose, float x, float y, float z) {
 -        Vector3f pos = pose.transformPosition(x, y, z, new Vector3f());
-+    default VertexConsumer addVertex(Matrix4fc pose, float x, float y, float z) {
 +        Vector3f pos = pose.transformPosition(x, y, z, this.getTempVec3f());
          return this.addVertex(pos.x(), pos.y(), pos.z());
      }
  
--    default VertexConsumer addVertexWith2DPose(final Matrix3x2fc pose, final float x, final float y) {
-+    default VertexConsumer addVertexWith2DPose(Matrix3x2fc pose, float x, float y) {
-         Vector2f pos = pose.transformPosition(x, y, new Vector2f());
-         return this.addVertex(pos.x(), pos.y(), 0.0F);
+@@ -120,11 +153,152 @@
      }
  
--    default VertexConsumer setNormal(final PoseStack.Pose pose, final float x, final float y, final float z) {
+     default VertexConsumer setNormal(PoseStack.Pose pose, float x, float y, float z) {
 -        Vector3f normal = pose.transformNormal(x, y, z, new Vector3f());
-+    default VertexConsumer setNormal(PoseStack.Pose pose, float x, float y, float z) {
 +        Vector3f normal = pose.transformNormal(x, y, z, this.getTempVec3f());
          return this.setNormal(normal.x(), normal.y(), normal.z());
      }
  
--    default VertexConsumer setNormal(final PoseStack.Pose pose, final Vector3fc normal) {
-+    default VertexConsumer setNormal(PoseStack.Pose pose, Vector3fc normal) {
+     default VertexConsumer setNormal(PoseStack.Pose pose, Vector3fc normal) {
          return this.setNormal(pose, normal.x(), normal.y(), normal.z());
      }
--}
-\ No newline at end of file
++
++    default void putBlockBakedQuad(float x, float y, float z, BakedQuad quad, QuadInstance instance) {
++        if (Config.isShaders()) {
++            Vector3f midBlock = instance.getMidBlock();
++            this.setMidBlock(midBlock.x, midBlock.y, midBlock.z);
++            SVertexBuilder.pushEntity(instance.getBlockState(), this);
+ }
++        this.putSprite(quad.sprite());
++        boolean separateAoInAlpha = ModelBlockRenderer.isSeparateAoLightValue();
++        boolean shadersVelocity = Config.isShaders() && Shaders.useVelocityAttrib && Config.isMinecraftThread();
++        if (shadersVelocity) {
++            IRandomEntity entity = RandomEntities.getRandomEntityRendered();
++            if (entity != null) {
++                VertexPosition[] quadPos = quad.getVertexPositions(entity.getId());
++                this.setQuadVertexPositions(quadPos);
++            }
++        }
++        Vector3fc normal = quad.direction().getUnitVec3f();
++        int lightEmission = quad.materialInfo().lightEmission();
++        for (int vertex = 0; vertex < 4; vertex++) {
++            Vector3fc pos = quad.position(vertex);
++            long packedUv = this.isMultiTexture() ? quad.getPackedUvSingle(vertex) : quad.packedUV(vertex);
++            int vertexColor = net.minecraft.util.ARGB.scaleRGB(instance.getColor(), instance.getBrightness(vertex) / 255.0F);
++            int light = instance.getLightCoordsWithEmission(vertex, lightEmission);
++            float u = UVPair.unpackU(packedUv);
++            float v = UVPair.unpackV(packedUv);
++            this.addVertex(pos.x() + x, pos.y() + y, pos.z() + z, vertexColor, u, v, instance.overlayCoords(), light, normal.x(), normal.y(), normal.z());
++        }
++        if (Config.isShaders()) {
++            SVertexBuilder.popEntity(this);
++        }
++    }
 +
 +    default void putSprite(TextureAtlasSprite sprite) {
 +    }
@@ -336,3 +278,4 @@
 +    default void addVertexFast(float x, float y, float z, int color, float texU, float texV, int overlayUV, int lightmapUV, int normals) {
 +    }
 +}
++

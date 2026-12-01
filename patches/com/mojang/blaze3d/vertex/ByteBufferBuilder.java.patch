@@ -1,20 +1,12 @@
 --- a/com/mojang/blaze3d/vertex/ByteBufferBuilder.java
 +++ b/com/mojang/blaze3d/vertex/ByteBufferBuilder.java
-@@ -4,31 +4,55 @@
- import com.mojang.jtracy.TracyClient;
- import com.mojang.logging.LogUtils;
- import java.nio.ByteBuffer;
+@@ -10,23 +10,47 @@
+ import org.lwjgl.system.MemoryUtil;
+ import org.lwjgl.system.MemoryUtil.MemoryAllocator;
+ import org.slf4j.Logger;
 +import java.nio.FloatBuffer;
 +import java.nio.IntBuffer;
- import net.minecraft.util.Mth;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.render.BufferBuilderCache;
- import org.jspecify.annotations.Nullable;
--import org.lwjgl.system.MemoryUtil;
- import org.lwjgl.system.MemoryUtil.MemoryAllocator;
-+import org.lwjgl.system.MemoryUtil;
- import org.slf4j.Logger;
  
  @OnlyIn(Dist.CLIENT)
  public class ByteBufferBuilder implements AutoCloseable {
@@ -45,7 +37,6 @@
 +
      private int generation;
  
--    public ByteBufferBuilder(final int initialCapacity, final long maxCapacity) {
 +    private BufferBuilderCache bufferBuilderCache;
 +
 +    private ByteBuffer byteBuffer;
@@ -54,11 +45,10 @@
 +
 +    private FloatBuffer floatBuffer;
 +
-+    public ByteBufferBuilder(int initialCapacity, long maxCapacity) {
+     public ByteBufferBuilder(int initialCapacity, long maxCapacity) {
          this.capacity = initialCapacity;
          this.maxCapacity = maxCapacity;
-         this.pointer = ALLOCATOR.malloc(initialCapacity);
-@@ -36,17 +60,20 @@
+@@ -35,6 +59,9 @@
          if (this.pointer == 0L) {
              throw new OutOfMemoryError("Failed to allocate " + initialCapacity + " bytes");
          }
@@ -67,40 +57,17 @@
 +        this.floatBuffer = this.byteBuffer.asFloatBuffer();
      }
  
--    public ByteBufferBuilder(final int initialCapacity) {
-+    public ByteBufferBuilder(int initialCapacity) {
-         this(initialCapacity, 4294967295L);
-     }
- 
--    public static ByteBufferBuilder exactlySized(final int capacity) {
-+    public static ByteBufferBuilder exactlySized(int capacity) {
-         return new ByteBufferBuilder(capacity, capacity);
-     }
- 
--    public long reserve(final int size) {
-+    public long reserve(int size) {
-         long offset = this.writeOffset;
-         long nextOffset = Math.addExact(offset, size);
-         this.ensureCapacity(nextOffset);
-@@ -54,28 +81,29 @@
-         return Math.addExact(this.pointer, offset);
-     }
- 
--    private void ensureCapacity(final long requiredCapacity) {
-+    private void ensureCapacity(long requiredCapacity) {
-         if (requiredCapacity > this.capacity) {
+     public ByteBufferBuilder(int initialCapacity) {
+@@ -58,7 +85,6 @@
              if (requiredCapacity > this.maxCapacity) {
                  throw new IllegalArgumentException("Maximum capacity of ByteBufferBuilder (" + this.maxCapacity + ") exceeded, required " + requiredCapacity);
              }
 -
              long preferredGrowth = Math.min(this.capacity, 2097152L);
-             long newCapacity = Mth.clamp(this.capacity + preferredGrowth, requiredCapacity, this.maxCapacity);
+             long newCapacity = Math.clamp(this.capacity + preferredGrowth, requiredCapacity, this.maxCapacity);
              this.resize(newCapacity);
-         }
-     }
- 
--    private void resize(final long newCapacity) {
-+    private void resize(long newCapacity) {
+@@ -68,13 +94,15 @@
+     private void resize(long newCapacity) {
          MEMORY_POOL.free(this.pointer);
          this.pointer = ALLOCATOR.realloc(this.pointer, newCapacity);
 -        MEMORY_POOL.malloc(this.pointer, (int)Math.min(newCapacity, 2147483647L));
@@ -117,7 +84,7 @@
      }
  
      public ByteBufferBuilder.@Nullable Result build() {
-@@ -85,21 +113,18 @@
+@@ -84,21 +112,18 @@
          if (size == 0L) {
              return null;
          }
@@ -140,16 +107,7 @@
          this.discard();
      }
  
-@@ -111,7 +136,7 @@
-         }
-     }
- 
--    private boolean isValid(final int generation) {
-+    private boolean isValid(int generation) {
-         return generation == this.generation;
-     }
- 
-@@ -126,7 +151,6 @@
+@@ -125,7 +150,6 @@
          if (currentSize > 0L) {
              MemoryUtil.memCopy(this.pointer + this.nextResultOffset, this.pointer, currentSize);
          }
@@ -157,7 +115,7 @@
          this.writeOffset = currentSize;
          this.nextResultOffset = 0L;
          this.generation++;
-@@ -139,6 +163,9 @@
+@@ -138,6 +162,9 @@
              ALLOCATOR.free(this.pointer);
              this.pointer = 0L;
              this.generation = -1;
@@ -167,7 +125,7 @@
          }
      }
  
-@@ -148,14 +175,54 @@
+@@ -147,10 +174,50 @@
          }
      }
  
@@ -207,7 +165,6 @@
 +        return "resultOffset: " + this.nextResultOffset + ", writeOffset: " + this.writeOffset + ", capacity: " + this.capacity;
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
      public class Result implements AutoCloseable {
 +
          private final long offset;
@@ -218,12 +175,8 @@
 +
          private boolean closed;
  
--        private Result(final long offset, final int size, final int generation) {
-+        private Result(long offset, int size, int generation) {
-             this.offset = offset;
-             this.size = size;
-             this.generation = generation;
-@@ -182,5 +249,10 @@
+         private Result(long offset, int size, int generation) {
+@@ -180,5 +247,11 @@
                  }
              }
          }
@@ -232,7 +185,6 @@
 +        public String toString() {
 +            return "offset: " + this.offset + ", size: " + this.size + ", generation: " + this.generation + ", closed: " + this.closed;
      }
--}
-\ No newline at end of file
-+    }
+ }
 +}
++

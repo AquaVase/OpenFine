@@ -1,14 +1,14 @@
 package net.optifine.shaders;
 
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.optifine.shaders.backend.ShaderBackends;
 
 public class CustomTexture implements ICustomTexture {
     private int textureUnit = -1;
     private String path = null;
-    private AbstractTexture texture = null;
+    private TextureHandle texture = null;
 
-    public CustomTexture(int textureUnit, String path, AbstractTexture texture) {
+    public CustomTexture(int textureUnit, String path, TextureHandle texture) {
         this.textureUnit = textureUnit;
         this.path = path;
         this.texture = texture;
@@ -23,13 +23,13 @@ public class CustomTexture implements ICustomTexture {
         return this.path;
     }
 
-    public AbstractTexture getTexture() {
+    public TextureHandle getTexture() {
         return this.texture;
     }
 
     @Override
     public void bind() {
-        ShaderBackends.get().textures().bindTextureUnit(this.textureUnit, this.texture.getTexture(), this.texture.getSampler());
+        ShaderBackends.get().textures().bindTextureUnit(this.textureUnit, this.texture.gpuTexture(), this.texture.getSampler());
     }
 
     @Override

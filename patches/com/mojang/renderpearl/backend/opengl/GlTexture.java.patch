@@ -1,27 +1,29 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlTexture.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlTexture.java
-@@ -1,36 +1,48 @@
- package com.mojang.renderpearl.backend.opengl;
+@@ -2,38 +2,50 @@
  
-+import com.mojang.blaze3d.systems.RenderSystem;
  import com.mojang.renderpearl.api.GpuFormat;
-+import com.mojang.renderpearl.api.textures.AddressMode;
-+import com.mojang.renderpearl.api.textures.FilterMode;
  import com.mojang.renderpearl.api.textures.GpuTexture;
++import com.mojang.renderpearl.api.textures.GpuSampler;
  import com.mojang.renderpearl.backend.common.BaseGpuTexture;
  import java.util.ArrayList;
  import java.util.List;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
++import com.mojang.renderpearl.api.textures.AddressMode;
++import com.mojang.renderpearl.api.textures.FilterMode;
 +import java.util.OptionalDouble;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.shaders.MultiTexID;
 +import net.optifine.shaders.ShadersTex;
  
  @OnlyIn(Dist.CLIENT)
- public class GlTexture extends BaseGpuTexture implements FrameBufferAttachment {
+-class GlTexture extends BaseGpuTexture implements FrameBufferAttachment {
++public class GlTexture extends BaseGpuTexture implements FrameBufferAttachment {
 +
      private static final int EMPTY = -1;
++
+     private final GlDevice device;
 +
      protected final int id;
 +
@@ -34,68 +36,57 @@
      private int views;
  
 -    protected GlTexture(
--        final @GpuTexture.Usage int usage,
--        final String label,
--        final GpuFormat format,
--        final int width,
--        final int height,
--        final int depthOrLayers,
--        final int mipLevels,
--        final int id,
--        final FrameBufferCache frameBufferCache
+-        GlDevice device,
+-        @GpuTexture.Usage int usage,
+-        String label,
+-        GpuFormat format,
+-        int width,
+-        int height,
+-        int depthOrLayers,
+-        int mipLevels,
+-        int id,
+-        FrameBufferCache frameBufferCache
 -    ) {
-+    private GlSampler sampler = new GlSampler(AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.NEAREST, FilterMode.LINEAR, 1, OptionalDouble.empty());
++    private SamplerState sampler = new SamplerState(AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.NEAREST, FilterMode.LINEAR, 1, OptionalDouble.empty());
 +
 +    private final boolean stencilEnabled;
 +
-+    protected GlTexture(@GpuTexture.Usage int usage, String label, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels, int id, FrameBufferCache frameBufferCache) {
-+        this(usage, label, format, width, height, depthOrLayers, mipLevels, id, frameBufferCache, false);
++    protected GlTexture(GlDevice device, @GpuTexture.Usage int usage, String label, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels, int id, FrameBufferCache frameBufferCache) {
++        this(device, usage, label, format, width, height, depthOrLayers, mipLevels, id, frameBufferCache, false);
 +    }
 +
-+    protected GlTexture(@GpuTexture.Usage int usage, String label, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels, int id, FrameBufferCache frameBufferCache, boolean stencil) {
++    protected GlTexture(GlDevice device, @GpuTexture.Usage int usage, String label, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels, int id, FrameBufferCache frameBufferCache, boolean stencil) {
          super(usage, label, format, width, height, depthOrLayers, mipLevels);
+         this.device = device;
          this.id = id;
          this.frameBufferCache = frameBufferCache;
 +        this.stencilEnabled = stencil;
      }
  
      @Override
-@@ -47,8 +59,8 @@
+@@ -48,12 +60,11 @@
+ 
+     private void destroyImmediately() {
+         this.device.ensureCurrent();
+-
          while (!this.fboKeys.isEmpty()) {
              this.frameBufferCache.destroyFbo(this.fboKeys.getLast());
          }
 -
-         GlStateManager._deleteTexture(this.id);
+         this.device.stateManager()._deleteTexture(this.id);
 +        ShadersTex.deleteTextures(this, this.id);
      }
  
      @Override
-@@ -67,12 +79,12 @@
-     }
- 
-     @Override
--    public void addAssociatedFbo(final FrameBufferCache.CacheKey fboKey) {
-+    public void addAssociatedFbo(FrameBufferCache.CacheKey fboKey) {
-         this.fboKeys.add(fboKey);
-     }
- 
-     @Override
--    public void removeAssociatedFbo(final FrameBufferCache.CacheKey fboKey) {
-+    public void removeAssociatedFbo(FrameBufferCache.CacheKey fboKey) {
-         this.fboKeys.remove(fboKey);
-     }
- 
-@@ -86,4 +98,99 @@
+@@ -91,4 +102,105 @@
              this.destroyImmediately();
          }
      }
--}
-\ No newline at end of file
 +
 +    @Override
 +    public MultiTexID getMultiTexID() {
 +        return ShadersTex.getMultiTexID(this);
-+    }
+ }
 +
 +    @Override
 +    public int getGlTextureId() {
@@ -104,7 +95,7 @@
 +
 +    @Override
 +    public void bindTexture() {
-+        GlStateManager._bindTexture(this.glId());
++        OptiFineGlStateManager._bindTexture(this.glId());
 +    }
 +
 +    @Override
@@ -140,41 +131,46 @@
 +        return sb.toString();
 +    }
 +
-+    public void applySampler(GlSampler samplerIn) {
-+        if (!this.sampler.matches(samplerIn)) {
-+            DirectStateAccess dsa = RenderSystem.getGlDevice().directStateAccess();
-+            if (this.sampler.getAddressModeU() != samplerIn.getAddressModeU()) {
++    public void applySampler(GpuSampler samplerIn) {
++        SamplerState next = new SamplerState(samplerIn.getAddressModeU(), samplerIn.getAddressModeV(), samplerIn.getMinFilter(), samplerIn.getMagFilter(), samplerIn.getMaxAnisotropy(), samplerIn.getMaxLod());
++        if (!this.sampler.equals(next)) {
++            this.device.ensureCurrent();
++            DirectStateAccess dsa = this.device.directStateAccess();
++            if (this.sampler.addressModeU() != samplerIn.getAddressModeU()) {
 +                dsa.texParameter(this.id, 10242, GlConst.toGl(samplerIn.getAddressModeU()));
 +            }
-+            if (this.sampler.getAddressModeV() != samplerIn.getAddressModeV()) {
++            if (this.sampler.addressModeV() != samplerIn.getAddressModeV()) {
 +                dsa.texParameter(this.id, 10243, GlConst.toGl(samplerIn.getAddressModeV()));
 +            }
-+            if (this.sampler.getMinFilter() != samplerIn.getMinFilter()) {
++            if (this.sampler.minFilter() != samplerIn.getMinFilter()) {
 +                if (samplerIn.getMinFilter() == FilterMode.NEAREST) {
 +                    dsa.texParameter(this.id, 10241, 9986);
 +                } else if (samplerIn.getMinFilter() == FilterMode.LINEAR) {
 +                    dsa.texParameter(this.id, 10241, 9987);
 +                }
 +            }
-+            if (this.sampler.getMagFilter() != samplerIn.getMagFilter()) {
++            if (this.sampler.magFilter() != samplerIn.getMagFilter()) {
 +                if (samplerIn.getMagFilter() == FilterMode.NEAREST) {
 +                    dsa.texParameter(this.id, 10240, 9728);
 +                } else if (samplerIn.getMagFilter() == FilterMode.LINEAR) {
 +                    dsa.texParameter(this.id, 10240, 9729);
 +                }
 +            }
-+            if (this.sampler.getMaxAnisotropy() != samplerIn.getMaxAnisotropy() && !Config.isAnisotropicFiltering()) {
++            if (this.sampler.maxAnisotropy() != samplerIn.getMaxAnisotropy() && !Config.isAnisotropicFiltering()) {
 +                dsa.texParameter(this.id, 34046, samplerIn.getMaxAnisotropy());
 +            }
-+            if (!this.sampler.getMaxLod().equals(samplerIn.getMaxLod())) {
++            if (!this.sampler.maxLod().equals(samplerIn.getMaxLod())) {
 +                if (samplerIn.getMaxLod().isPresent()) {
 +                    dsa.texParameter(this.id, 33083, (float) samplerIn.getMaxLod().getAsDouble());
 +                } else {
 +                    dsa.texParameter(this.id, 33083, 1000.0F);
 +                }
 +            }
-+            this.sampler = samplerIn;
++            this.sampler = next;
 +        }
++    }
++
++    private record SamplerState(AddressMode addressModeU, AddressMode addressModeV, FilterMode minFilter, FilterMode magFilter, int maxAnisotropy, OptionalDouble maxLod) {
 +    }
 +
 +    public boolean hasFramebuffer(int framebufferIn) {
@@ -187,3 +183,4 @@
 +        return this.getLabel() + ", " + this.getWidth(0) + "x" + this.getHeight(0) + ", " + usageToString(this.usage()) + ", fbo: " + fboStr;
 +    }
 +}
++

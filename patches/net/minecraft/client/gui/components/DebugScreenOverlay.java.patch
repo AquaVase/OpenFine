@@ -1,31 +1,16 @@
 --- a/net/minecraft/client/gui/components/DebugScreenOverlay.java
 +++ b/net/minecraft/client/gui/components/DebugScreenOverlay.java
-@@ -8,7 +8,6 @@
- import com.mojang.renderpearl.api.textures.GpuTextureView;
- import java.util.ArrayList;
- import java.util.Collection;
--import java.util.LinkedHashMap;
- import java.util.List;
- import java.util.Map;
- import java.util.Objects;
-@@ -47,43 +46,73 @@
- import net.minecraft.world.level.chunk.status.ChunkStatus;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -50,41 +50,70 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
++import net.optifine.render.GuiRenderCache;
 +import net.optifine.Lagometer;
 +import net.optifine.QuickInfo;
-+import net.optifine.render.GuiRenderCache;
-+import net.optifine.util.Mutable;
- import org.jspecify.annotations.Nullable;
++import net.minecraft.resources.Identifier;
  
  @OnlyIn(Dist.CLIENT)
- public class DebugScreenOverlay {
-+
-     private static final int MARGIN_RIGHT = 2;
-+
-     private static final int MARGIN_LEFT = 2;
-+
-     private static final int MARGIN_TOP = 2;
+ public class DebugScreenOverlay implements Renderable {
 +
      private final Minecraft minecraft;
 +
@@ -49,8 +34,6 @@
 +
      private boolean renderNetworkCharts;
 +
-     private boolean renderLightmapTexture;
-+
      private final LocalSampleLogger frameTimeLogger = new LocalSampleLogger(1);
 +
      private final LocalSampleLogger tickTimeLogger = new LocalSampleLogger(TpsDebugDimensions.values().length);
@@ -70,11 +53,16 @@
      private final BandwidthDebugChart bandwidthChart;
 +
      private final ProfilerPieChart profilerPieChart;
++
+     private final DebugColumn leftColumn = new DebugColumn(DebugColumn.Side.LEFT);
++
+     private final DebugColumn rightColumn = new DebugColumn(DebugColumn.Side.RIGHT);
++
+     private long lastDebugEntriesVersion;
  
--    public DebugScreenOverlay(final Minecraft minecraft) {
 +    private GuiRenderCache renderCache;
 +
-+    public DebugScreenOverlay(Minecraft minecraft) {
+     public DebugScreenOverlay(Minecraft minecraft) {
          this.minecraft = minecraft;
          this.font = minecraft.font;
          this.fpsChart = new FpsDebugChart(this.font, this.frameTimeLogger);
@@ -89,20 +77,24 @@
      }
  
      public void clearChunkCache() {
-@@ -91,10 +120,11 @@
-         this.clientChunk = null;
-     }
+@@ -94,6 +123,7 @@
  
--    public void extractRenderState(final GuiGraphicsExtractor graphics) {
-+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+     @Override
+     public void extractRenderState(GuiGraphicsExtractor graphics) {
++        this.debugLinesRendered = false;
          Options options = this.minecraft.options;
          if (this.minecraft.isGameLoadFinished() && (!this.minecraft.gui.hud.isHidden() || this.minecraft.gui.screen() != null)) {
-             Collection<Identifier> visibleEntries = this.minecraft.debugEntries.getCurrentlyEnabled();
-+            boolean debugLinesRendered = false;
-             if (!visibleEntries.isEmpty()) {
+             Collection<ResourceKey<DebugScreenEntry>> visibleEntries = this.minecraft.debugEntries.getCurrentlyEnabled();
+@@ -104,7 +134,7 @@
+                     this.lastDebugEntriesVersion = this.minecraft.debugEntries.getCurrentlyEnabledVersion();
+                     this.clearColumnCache();
+                 }
+-
++                this.debugLinesRendered = true;
                  graphics.nextStratum();
                  ProfilerFiller profiler = Profiler.get();
-@@ -106,110 +136,73 @@
+                 profiler.push("debug");
+@@ -115,24 +145,36 @@
                  } else {
                      chunkPos = null;
                  }
@@ -112,143 +104,93 @@
                      this.clearChunkCache();
                  }
 -
-                 final List<String> leftLines = new ArrayList<>();
-                 final List<String> rightLines = new ArrayList<>();
--                final Map<Identifier, Collection<String>> groups = new LinkedHashMap<>();
--                final List<String> regularLines = new ArrayList<>();
-+                final List<String> linesLeft = leftLines;
-+                final List<String> linesRight = rightLines;
-+                final Mutable<Identifier> debugLocation = new Mutable<>();
+                 final DebugGroupContents leftPriority = new DebugGroupContents(DebugGroups.PRIORITY);
+                 final DebugGroupContents rightPriority = new DebugGroupContents(DebugGroups.PRIORITY);
+                 final Map<DebugGroup, DebugGroupContents> groups = new LinkedHashMap<>();
++                final Identifier[] activeEntry = new Identifier[1];
                  DebugScreenDisplayer displayer = new DebugScreenDisplayer() {
 +
-+                    private int indexFps = -1;
++                    private int fpsLineIndex = -1;
 +
                      @Override
--                    public void addPriorityLine(final String line) {
--                        if (leftLines.size() > rightLines.size()) {
--                            rightLines.add(line);
+                     public void addPriorityLine(String line) {
+-                        if (leftPriority.lines().size() > rightPriority.lines().size()) {
++                        if (DebugScreenEntries.isFpsLine(activeEntry[0])) {
++                            if (this.fpsLineIndex >= 0)
++                                leftPriority.lines().set(this.fpsLineIndex, leftPriority.lines().get(this.fpsLineIndex) + " " + line);
++                            else {
++                                this.fpsLineIndex = leftPriority.lines().size();
++                                leftPriority.lines().add(line);
++                            }
++                        } else if (DebugScreenEntries.isLineLeft(activeEntry[0]))
++                            leftPriority.lines().add(line);
++                        else if (DebugScreenEntries.isLineRight(activeEntry[0]))
+                             rightPriority.lines().add(line);
 -                        } else {
--                            leftLines.add(line);
-+                    public void addPriorityLine(String line) {
-+                        this.addLine(line);
++                        else if (leftPriority.lines().size() > rightPriority.lines().size())
++                            rightPriority.lines().add(line);
++                        else
+                             leftPriority.lines().add(line);
                          }
 -                    }
  
                      @Override
--                    public void addLine(final String line) {
--                        regularLines.add(line);
-+                    public void addLine(String line) {
-+                        if (DebugScreenEntries.isFpsLine(debugLocation.get())) {
-+                            if (this.indexFps >= 0) {
-+                                String lineFps = linesLeft.get(this.indexFps);
-+                                lineFps = lineFps + " " + line;
-+                                linesLeft.set(this.indexFps, lineFps);
-+                                return;
+                     public void addToGroup(DebugGroup group, Collection<String> lines) {
+@@ -157,50 +199,27 @@
                      }
-+                            this.indexFps = linesLeft.size();
-+                        }
-+                        List<String> lines = DebugScreenEntries.isLineLeft(debugLocation.get()) ? linesLeft : linesRight;
-+                        lines.add(line);
-+                    }
- 
-                     @Override
--                    public void addToGroup(final Identifier group, final Collection<String> lines) {
--                        groups.computeIfAbsent(group, k -> new ArrayList<>()).addAll(lines);
-+                    public void addToGroup(Identifier group, Collection<String> lines) {
-+                        List<String> lines2 = DebugScreenEntries.isLineLeft(debugLocation.get()) ? linesLeft : linesRight;
-+                        if (DebugScreenEntries.isNewLine(debugLocation.get())) {
-+                            lines2.add("");
-                     }
-+                        lines2.addAll(lines);
-+                    }
- 
-                     @Override
--                    public void addToGroup(final Identifier group, final String lines) {
--                        groups.computeIfAbsent(group, k -> new ArrayList<>()).add(lines);
-+                    public void addToGroup(Identifier group, String lines) {
-+                        List<String> lines2 = DebugScreenEntries.isLineLeft(debugLocation.get()) ? linesLeft : linesRight;
-+                        if (DebugScreenEntries.isNewLine(debugLocation.get())) {
-+                            lines2.add("");
-                     }
-+                        lines2.add(lines);
-+                    }
                  };
                  Level level = this.getLevel();
 -
-                 for (Identifier id : visibleEntries) {
-+                    debugLocation.set(id);
-                     DebugScreenEntry entry = DebugScreenEntries.getEntry(id);
+                 for (ResourceKey<DebugScreenEntry> id : visibleEntries) {
+                     DebugScreenEntry entry = BuiltInClientRegistries.DEBUG_SCREEN_ENTRY.getValue(id);
                      if (entry != null) {
++                        activeEntry[0] = id.identifier();
                          entry.display(displayer, level, this.getClientChunk(), this.getServerChunk());
                      }
                  }
 -
--                if (!leftLines.isEmpty()) {
--                    leftLines.add("");
--                }
--
--                if (!rightLines.isEmpty()) {
--                    rightLines.add("");
--                }
--
--                if (!regularLines.isEmpty()) {
--                    int mid = (regularLines.size() + 1) / 2;
--                    leftLines.addAll(regularLines.subList(0, mid));
--                    rightLines.addAll(regularLines.subList(mid, regularLines.size()));
--                    leftLines.add("");
--                    if (mid < regularLines.size()) {
--                        rightLines.add("");
--                    }
--                }
--
--                List<Collection<String>> finalGroups = new ArrayList<>(groups.values());
--                if (!finalGroups.isEmpty()) {
--                    int mid = (finalGroups.size() + 1) / 2;
--
--                    for (int i = 0; i < finalGroups.size(); i++) {
--                        Collection<String> lines = finalGroups.get(i);
--                        if (!lines.isEmpty()) {
--                            if (i < mid) {
--                                leftLines.addAll(lines);
--                                leftLines.add("");
--                            } else {
--                                rightLines.addAll(lines);
--                                rightLines.add("");
--                            }
--                        }
--                    }
--                }
+                 DebugGroupContents miscContents = groups.get(DebugGroups.MISC);
+                 if (miscContents != null) {
+                     groups.remove(DebugGroups.MISC);
+                     groups.put(DebugGroups.MISC, miscContents);
+                 }
 -
                  if (this.minecraft.debugEntries.isOverlayVisible()) {
-                     leftLines.add("");
                      boolean hasServer = this.minecraft.getSingleplayerServer() != null;
                      KeyMapping keyDebugModifier = options.keyDebugModifier;
--                    leftLines.add(
--                        "Debug charts: "
--                            + formatChart(keyDebugModifier, options.keyDebugPofilingChart, "Profiler", this.renderProfilerChart)
--                            + "; "
--                            + formatChart(keyDebugModifier, options.keyDebugFpsCharts, hasServer ? "fps + tps" : "fps", this.renderFpsCharts)
--                            + ";"
+-                    displayer.addToGroup(
+-                        DebugGroups.HELP,
+-                        List.of(
+-                            "Debug charts: "
+-                                + formatChart(keyDebugModifier, options.keyDebugPofilingChart, "Profiler", this.renderProfilerChart)
+-                                + "; "
+-                                + formatChart(keyDebugModifier, options.keyDebugFpsCharts, hasServer ? "fps + tps" : "fps", this.renderFpsCharts)
+-                                + ";",
+-                            formatChart(
+-                                    keyDebugModifier,
+-                                    options.keyDebugNetworkCharts,
+-                                    !this.minecraft.isLocalServer() ? "Bandwidth + Ping" : "Ping",
+-                                    this.renderNetworkCharts
+-                                )
+-                                + "; "
+-                                + formatChart(keyDebugModifier, options.keyDebugLightmapTexture, "Lightmap", this.showLightmapTexture())
+-                        )
 -                    );
--                    leftLines.add(
--                        formatChart(
--                                keyDebugModifier,
--                                options.keyDebugNetworkCharts,
--                                !this.minecraft.isLocalServer() ? "Bandwidth + Ping" : "Ping",
--                                this.renderNetworkCharts
--                            )
--                            + "; "
--                            + formatChart(keyDebugModifier, options.keyDebugLightmapTexture, "Lightmap", this.renderLightmapTexture)
--                    );
-+                    leftLines.add("Debug charts: " + formatChart(keyDebugModifier, options.keyDebugPofilingChart, "Profiler", this.renderProfilerChart) + "; " + formatChart(keyDebugModifier, options.keyDebugFpsCharts, hasServer ? "fps + tps" : "fps", this.renderFpsCharts) + ";");
-+                    leftLines.add(formatChart(keyDebugModifier, options.keyDebugNetworkCharts, !this.minecraft.isLocalServer() ? "Bandwidth + Ping" : "Ping", this.renderNetworkCharts) + "; " + formatChart(keyDebugModifier, options.keyDebugLightmapTexture, "Lightmap", this.renderLightmapTexture));
-                     leftLines.add("To edit: press " + formatKeybind(keyDebugModifier, options.keyDebugDebugOptions));
++                    displayer.addToGroup(DebugGroups.HELP, List.of("Debug charts: " + formatChart(keyDebugModifier, options.keyDebugPofilingChart, "Profiler", this.renderProfilerChart) + "; " + formatChart(keyDebugModifier, options.keyDebugFpsCharts, hasServer ? "fps + tps" : "fps", this.renderFpsCharts) + ";", formatChart(keyDebugModifier, options.keyDebugNetworkCharts, !this.minecraft.isLocalServer() ? "Bandwidth + Ping" : "Ping", this.renderNetworkCharts) + "; " + formatChart(keyDebugModifier, options.keyDebugLightmapTexture, "Lightmap", this.showLightmapTexture())));
+                     if (this.minecraft.canUseRestrictedDebugFeatures() && !this.minecraft.showOnlyReducedInfo()) {
+-                        displayer.addToGroup(
+-                            DebugGroups.HELP, formatKeybind(keyDebugModifier, options.keyDebugEnvironmentAttributeOptions) + " Environment attributes"
+-                        );
++                        displayer.addToGroup(DebugGroups.HELP, formatKeybind(keyDebugModifier, options.keyDebugEnvironmentAttributeOptions) + " Environment attributes");
+                     }
+-
+                     displayer.addToGroup(DebugGroups.HELP, "To edit: press " + formatKeybind(keyDebugModifier, options.keyDebugDebugOptions));
                  }
 -
                  Window window = this.minecraft.getWindow();
                  int standardGuiScale = window.getGuiScale();
                  int newScale = this.minecraft.options.debugGuiScale().get();
-@@ -221,56 +214,52 @@
+@@ -212,31 +231,26 @@
                  } else {
                      newScale = window.calculateScale(newScale, this.minecraft.isEnforceUnicode());
                  }
@@ -266,18 +208,58 @@
                      scaledScreenHeight = graphics.guiHeight();
                  }
 -
-                 this.extractLines(graphics, leftLines, true, scaledScreenWidth);
-                 this.extractLines(graphics, rightLines, false, scaledScreenWidth);
-+                debugLinesRendered = !leftLines.isEmpty() || !rightLines.isEmpty();
+                 this.leftColumn.newFrame();
+                 this.rightColumn.newFrame();
+                 if (!leftPriority.lines().isEmpty()) {
+                     this.leftColumn.add(leftPriority, graphics, this.font, scaledScreenWidth);
+                 }
+-
+                 if (!rightPriority.lines().isEmpty()) {
+                     this.rightColumn.add(rightPriority, graphics, this.font, scaledScreenWidth);
+                 }
+-
+                 groups.values().removeIf(contents -> contents.lines().isEmpty() && contents.facts().isEmpty() && contents.customRenderers().isEmpty());
+-
+                 for (DebugGroup group : this.leftColumn.getPreviousGroups()) {
+                     if (!this.leftColumn.isFull(scaledScreenHeight)) {
+                         DebugGroupContents contents = groups.remove(group);
+@@ -245,7 +259,6 @@
+                         }
+                     }
+                 }
+-
+                 for (DebugGroup group : this.rightColumn.getPreviousGroups()) {
+                     if (!this.rightColumn.isFull(scaledScreenHeight)) {
+                         DebugGroupContents contents = groups.remove(group);
+@@ -254,9 +267,7 @@
+                         }
+                     }
+                 }
+-
+                 Iterator<DebugGroupContents> iterator = groups.values().iterator();
+-
+                 while (iterator.hasNext()) {
+                     DebugGroupContents contents = iterator.next();
+                     Optional<DebugColumn.Side> preferredSide = contents.group().preferredColumn();
+@@ -270,7 +281,6 @@
+                         }
+                     }
+                 }
+-
+                 for (DebugGroupContents contents : groups.values()) {
+                     if (this.leftColumn.getHeightSoFar() < this.rightColumn.getHeightSoFar() && !this.leftColumn.isFull(scaledScreenHeight)) {
+                         this.leftColumn.add(contents, graphics, this.font, scaledScreenWidth);
+@@ -278,38 +288,36 @@
+                         this.rightColumn.add(contents, graphics, this.font, scaledScreenWidth);
+                     }
+                 }
+-
                  graphics.nextStratum();
                  this.profilerPieChart.setBottomOffset(10);
                  if (this.showFpsCharts()) {
                      int maxWidth = scaledScreenWidth / 2;
-+                    if (Boolean.TRUE) {
-+                        Lagometer.renderLagometer(graphics, this.minecraft.getWindow().getGuiScale());
-+                    } else {
-                     this.fpsChart.extractRenderState(graphics, 0, this.fpsChart.getWidth(maxWidth), scaledScreenHeight);
-+                    }
+-                    this.fpsChart.extractRenderState(graphics, 0, this.fpsChart.getWidth(maxWidth), scaledScreenHeight);
++                    Lagometer.renderLagometer(graphics, this.minecraft.getWindow().getGuiScale());
                      if (this.tickTimeLogger.size() > 0) {
                          int width = this.tpsChart.getWidth(maxWidth);
                          this.tpsChart.extractRenderState(graphics, scaledScreenWidth - width, width, scaledScreenHeight);
@@ -297,26 +279,6 @@
                      this.profilerPieChart.setBottomOffset(this.pingChart.getFullHeight());
                  }
 -
-                 if (this.showLightmapTexture()) {
-                     GpuTextureView lightmapTextureView = this.minecraft.gameRenderer.levelLightmap();
-                     int displaySize = 64;
-                     int x = scaledScreenWidth - 64 - 2;
-                     int y = scaledScreenHeight - 64 - 2;
-                     graphics.fill(x - 1, y - 1, x + 64 + 1, y + 64 + 1, -16777216);
--                    graphics.blit(
--                        lightmapTextureView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST), x, y, x + 64, y + 64, 0.0F, 1.0F, 1.0F, 0.0F
--                    );
-+                    graphics.blit(lightmapTextureView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST), x, y, x + 64, y + 64, 0.0F, 1.0F, 1.0F, 0.0F);
-                 }
--
-                 if (this.minecraft.debugEntries.isCurrentlyEnabled(DebugScreenEntries.VISUALIZE_CHUNKS_ON_SERVER)) {
-                     IntegratedServer singleplayerServer = this.minecraft.getSingleplayerServer();
-                     if (singleplayerServer != null && this.minecraft.player != null) {
-@@ -279,31 +268,29 @@
-                         LevelLoadingScreen.extractChunksForRendering(graphics, scaledScreenWidth / 2, scaledScreenHeight / 2, 4, 1, statusView);
-                     }
-                 }
--
                  try (Zone ignored = profiler.zone("profilerPie")) {
                      this.profilerPieChart.extractRenderState(graphics, scaledScreenWidth, scaledScreenHeight);
                  }
@@ -324,44 +286,22 @@
                  graphics.pose().popMatrix();
                  profiler.pop();
              }
-+            if (!debugLinesRendered && this.minecraft.options.ofQuickInfo) {
++            if (!this.debugLinesRendered && options.ofQuickInfo) {
 +                graphics.nextStratum();
 +                QuickInfo.render(graphics);
++            }
+         } else {
+             this.clearColumnCache();
          }
-     }
-+    }
- 
--    private static String formatChart(final KeyMapping keyDebugModifier, final KeyMapping keybind, final String name, final boolean status) {
-+    private static String formatChart(KeyMapping keyDebugModifier, KeyMapping keybind, String name, boolean status) {
-         return formatKeybind(keyDebugModifier, keybind) + " " + name + " " + (status ? "visible" : "hidden");
+@@ -325,55 +333,45 @@
      }
  
--    private static String formatKeybind(final KeyMapping keyDebugModifier, final KeyMapping keybind) {
+     private static String formatKeybind(KeyMapping keyDebugModifier, KeyMapping keybind) {
 -        return "["
 -            + (keyDebugModifier.isUnbound() ? "" : keyDebugModifier.getTranslatedKeyMessage().getString() + "+")
 -            + keybind.getTranslatedKeyMessage().getString()
 -            + "]";
-+    private static String formatKeybind(KeyMapping keyDebugModifier, KeyMapping keybind) {
 +        return "[" + (keyDebugModifier.isUnbound() ? "" : keyDebugModifier.getTranslatedKeyMessage().getString() + "+") + keybind.getTranslatedKeyMessage().getString() + "]";
-     }
- 
--    private void extractLines(final GuiGraphicsExtractor graphics, final List<String> lines, final boolean alignLeft, final int scaledScreenWidth) {
-+    private void extractLines(GuiGraphicsExtractor graphics, List<String> lines, boolean alignLeft, int scaledScreenWidth) {
-         int height = 9;
--
-         for (int i = 0; i < lines.size(); i++) {
-             String line = lines.get(i);
-             if (!Strings.isNullOrEmpty(line)) {
-@@ -313,7 +300,6 @@
-                 graphics.fill(left - 1, top - 1, left + width + 1, top + height - 1, -1873784752);
-             }
-         }
--
-         for (int i = 0; i < lines.size(); i++) {
-             String line = lines.get(i);
-             if (!Strings.isNullOrEmpty(line)) {
-@@ -325,49 +311,42 @@
-         }
      }
  
 -    private @Nullable ServerLevel getServerLevel() {
@@ -420,7 +360,7 @@
              return this.clientChunk;
          } else {
              return null;
-@@ -376,8 +355,7 @@
+@@ -382,8 +380,7 @@
  
      public boolean showDebugScreen() {
          DebugScreenEntryList entries = this.minecraft.debugEntries;
@@ -430,34 +370,14 @@
      }
  
      public boolean showProfilerChart() {
-@@ -430,7 +408,7 @@
-         }
-     }
- 
--    public void logFrameDuration(final long frameDuration) {
-+    public void logFrameDuration(long frameDuration) {
-         this.frameTimeLogger.logSample(frameDuration);
-     }
- 
-@@ -450,7 +428,7 @@
-         return this.profilerPieChart;
-     }
- 
--    public void logRemoteSample(final long[] sample, final RemoteDebugSampleType type) {
-+    public void logRemoteSample(long[] sample, RemoteDebugSampleType type) {
-         LocalSampleLogger logger = this.remoteSupportingLoggers.get(type);
-         if (logger != null) {
-             logger.logFullSample(sample);
-@@ -462,4 +440,16 @@
+@@ -466,4 +463,23 @@
          this.pingLogger.reset();
          this.bandwidthLogger.reset();
      }
--}
-\ No newline at end of file
 +
 +    public LocalSampleLogger getFrameTimeLogger() {
 +        return this.frameTimeLogger;
-+    }
+ }
 +
 +    public boolean isRenderFpsCharts() {
 +        return this.renderFpsCharts;
@@ -466,4 +386,11 @@
 +    public boolean isRenderProfilerChart() {
 +        return this.renderProfilerChart;
 +    }
++
++    private boolean debugLinesRendered;
++
++    public boolean isDebugLinesRendered() {
++        return this.debugLinesRendered;
++    }
 +}
++

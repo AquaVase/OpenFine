@@ -1,67 +1,33 @@
 --- a/net/minecraft/client/resources/model/ModelManager.java
 +++ b/net/minecraft/client/resources/model/ModelManager.java
-@@ -1,5 +1,6 @@
- package net.minecraft.client.resources.model;
- 
-+import com.google.common.base.Preconditions;
- import com.google.common.collect.Sets;
- import com.mojang.datafixers.util.Pair;
- import com.mojang.logging.LogUtils;
-@@ -7,12 +8,13 @@
- import it.unimi.dsi.fastutil.objects.Object2IntMaps;
- import java.io.Reader;
- import java.util.ArrayList;
-+import java.util.Collections;
- import java.util.IdentityHashMap;
- import java.util.List;
-+import java.util.Map.Entry;
- import java.util.Map;
- import java.util.Objects;
- import java.util.Set;
--import java.util.Map.Entry;
- import java.util.concurrent.CompletableFuture;
- import java.util.concurrent.Executor;
- import java.util.function.Supplier;
-@@ -27,19 +29,26 @@
- import net.minecraft.client.renderer.block.FluidStateModelSet;
+@@ -28,7 +28,6 @@
  import net.minecraft.client.renderer.block.LoadedBlockModels;
  import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
-+import net.minecraft.client.renderer.block.model.BlockModel.Unbaked;
  import net.minecraft.client.renderer.block.model.BlockModel;
 -import net.minecraft.client.renderer.item.ClientItem;
-+import net.minecraft.client.renderer.item.ClientItem.Properties;
  import net.minecraft.client.renderer.item.ItemModel;
  import net.minecraft.client.renderer.texture.SpriteLoader;
+ import net.minecraft.client.resources.model.cuboid.CuboidModel;
+@@ -54,23 +53,61 @@
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
++import com.google.common.base.Preconditions;
++import java.util.Collections;
++import net.minecraft.client.renderer.block.model.BlockModel.Unbaked;
++import net.minecraft.client.renderer.item.ClientItem.Properties;
 +import net.minecraft.client.renderer.texture.TextureAtlas;
 +import net.minecraft.client.resources.model.BlockStateModelLoader.LoadedModels;
- import net.minecraft.client.resources.model.cuboid.CuboidModel;
- import net.minecraft.client.resources.model.cuboid.ItemModelGenerator;
- import net.minecraft.client.resources.model.cuboid.MissingCuboidModel;
 +import net.minecraft.client.resources.model.sprite.AtlasManager.PendingStitchResults;
- import net.minecraft.client.resources.model.sprite.AtlasManager;
- import net.minecraft.client.resources.model.sprite.MaterialBaker;
- import net.minecraft.core.registries.BuiltInRegistries;
- import net.minecraft.data.AtlasIds;
- import net.minecraft.resources.FileToIdConverter;
- import net.minecraft.resources.Identifier;
 +import net.minecraft.client.resources.model.sprite.Material;
 +import net.minecraft.server.packs.resources.PreparableReloadListener.PreparationBarrier;
 +import net.minecraft.server.packs.resources.PreparableReloadListener.SharedState;
- import net.minecraft.server.packs.resources.PreparableReloadListener;
- import net.minecraft.server.packs.resources.Resource;
- import net.minecraft.server.packs.resources.ResourceManager;
-@@ -52,37 +61,65 @@
- import net.minecraft.world.level.material.FluidState;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomItems;
 +import net.optifine.reflect.Reflector;
 +import net.optifine.util.PathUtils;
 +import net.optifine.util.StrUtils;
 +import net.optifine.util.TextureUtils;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
  
  @OnlyIn(Dist.CLIENT)
  public class ModelManager implements PreparableReloadListener {
@@ -99,40 +65,35 @@
 +
      private Object2IntMap<BlockState> modelGroups = Object2IntMaps.emptyMap();
  
--    public ModelManager(final BlockColors blockColors, final AtlasManager atlasManager, final PlayerSkinRenderCache playerSkinRenderCache) {
 +    private Map<Identifier, ItemModel> bakedItemStackModelsView = Map.of();
 +
 +    private ModelBakery modelBakery;
 +
 +    private static ThreadLocal<Identifier> parsedModelLocation = new ThreadLocal<>();
 +
-+    public ModelManager(BlockColors blockColors, AtlasManager atlasManager, PlayerSkinRenderCache playerSkinRenderCache) {
+     public ModelManager(BlockColors blockColors, AtlasManager atlasManager, PlayerSkinRenderCache playerSkinRenderCache) {
          this.blockColors = blockColors;
          this.atlasManager = atlasManager;
-         this.playerSkinRenderCache = playerSkinRenderCache;
-     }
- 
--    public ItemModel getItemModel(final Identifier id) {
-+    public ItemModel getItemModel(Identifier id) {
+@@ -81,8 +118,8 @@
          return this.bakedItemStackModels.getOrDefault(id, this.missingModels.item());
      }
  
--    public ClientItem.Properties getItemProperties(final Identifier id) {
+-    public ClientItem.Properties getItemProperties(Identifier id) {
 -        return this.itemProperties.getOrDefault(id, ClientItem.Properties.DEFAULT);
 +    public Properties getItemProperties(Identifier id) {
 +        return this.itemProperties.getOrDefault(id, Properties.DEFAULT);
      }
  
      public BlockStateModelSet getBlockStateModelSet() {
-@@ -98,146 +135,86 @@
+@@ -98,142 +135,86 @@
      }
  
      @Override
 -    public final CompletableFuture<Void> reload(
--        final PreparableReloadListener.SharedState currentReload,
--        final Executor taskExecutor,
--        final PreparableReloadListener.PreparationBarrier preparationBarrier,
--        final Executor reloadExecutor
+-        PreparableReloadListener.SharedState currentReload,
+-        Executor taskExecutor,
+-        PreparableReloadListener.PreparationBarrier preparationBarrier,
+-        Executor reloadExecutor
 -    ) {
 +    public final CompletableFuture<Void> reload(SharedState currentReload, Executor taskExecutor, PreparationBarrier preparationBarrier, Executor reloadExecutor) {
          ResourceManager manager = currentReload.resourceManager();
@@ -206,11 +167,10 @@
 +        }, taskExecutor).thenCompose(preparationBarrier::wait).thenAcceptAsync(this::apply, reloadExecutor);
      }
  
--    private static CompletableFuture<Map<Identifier, UnbakedModel>> loadBlockModels(final ResourceManager manager, final Executor executor) {
+     private static CompletableFuture<Map<Identifier, UnbakedModel>> loadBlockModels(ResourceManager manager, Executor executor) {
 -        return CompletableFuture.<Map<Identifier, Resource>>supplyAsync(() -> MODEL_LISTER.listMatchingResources(manager), executor)
 -            .thenCompose(
 -                resources -> {
-+    private static CompletableFuture<Map<Identifier, UnbakedModel>> loadBlockModels(ResourceManager manager, Executor executor) {
 +        return CompletableFuture.<Map<Identifier, Resource>>supplyAsync(() -> MODEL_LISTER.listMatchingResources(manager), executor).thenCompose(resources -> {
                      List<CompletableFuture<Pair<Identifier, CuboidModel>>> result = new ArrayList<>(resources.size());
 -
@@ -241,9 +201,7 @@
 -    }
  
 -    private static ModelManager.ResolvedModels discoverModelDependencies(
--        final Map<Identifier, UnbakedModel> allModels,
--        final BlockStateModelLoader.LoadedModels blockStateModels,
--        final ClientItemInfoLoader.LoadedClientInfos itemInfos
+-        Map<Identifier, UnbakedModel> allModels, BlockStateModelLoader.LoadedModels blockStateModels, ClientItemInfoLoader.LoadedClientInfos itemInfos
 -    ) {
 +    private static ModelManager.ResolvedModels discoverModelDependencies(Map<Identifier, UnbakedModel> allModels, LoadedModels blockStateModels, ClientItemInfoLoader.LoadedClientInfos itemInfos) {
          try (Zone ignored = Profiler.get().zone("dependencies")) {
@@ -261,13 +219,13 @@
 +    }
  
 -    private static CompletableFuture<ModelManager.ReloadState> loadModels(
--        final SpriteLoader.Preparations blockAtlas,
--        final SpriteLoader.Preparations itemAtlas,
--        final ModelBakery bakery,
--        final LoadedBlockModels blockModels,
--        final Object2IntMap<BlockState> modelGroups,
--        final EntityModelSet entityModelSet,
--        final Executor taskExecutor
+-        SpriteLoader.Preparations blockAtlas,
+-        SpriteLoader.Preparations itemAtlas,
+-        ModelBakery bakery,
+-        LoadedBlockModels blockModels,
+-        Object2IntMap<BlockState> modelGroups,
+-        EntityModelSet entityModelSet,
+-        Executor taskExecutor
 -    ) {
 +    private static CompletableFuture<ModelManager.ReloadState> loadModels(SpriteLoader.Preparations blockAtlas, SpriteLoader.Preparations itemAtlas, ModelBakery bakery, LoadedBlockModels blockModels, Object2IntMap<BlockState> modelGroups, EntityModelSet entityModelSet, Executor taskExecutor) {
          MaterialBaker materialBaker = new MaterialBaker(blockAtlas, itemAtlas);
@@ -296,17 +254,14 @@
 -        );
 -    }
  
--    private static Map<BlockState, BlockStateModel> createBlockStateToModelDispatch(
--        final Map<BlockState, BlockStateModel> bakedModels, final BlockStateModel missingModel
--    ) {
-+    private static Map<BlockState, BlockStateModel> createBlockStateToModelDispatch(Map<BlockState, BlockStateModel> bakedModels, BlockStateModel missingModel) {
+     private static Map<BlockState, BlockStateModel> createBlockStateToModelDispatch(Map<BlockState, BlockStateModel> bakedModels, BlockStateModel missingModel) {
          try (Zone ignored = Profiler.get().zone("block state dispatch")) {
              Map<BlockState, BlockStateModel> modelByStateCache = new IdentityHashMap<>(bakedModels);
 -
              for (Block block : BuiltInRegistries.BLOCK) {
                  block.getStateDefinition().getPossibleStates().forEach(state -> {
                      if (bakedModels.putIfAbsent(state, missingModel) == null) {
-@@ -245,34 +222,35 @@
+@@ -241,12 +222,11 @@
                      }
                  });
              }
@@ -315,17 +270,12 @@
          }
      }
  
--    private static Object2IntMap<BlockState> buildModelGroups(final BlockColors blockColors, final BlockStateModelLoader.LoadedModels blockStateModels) {
+-    private static Object2IntMap<BlockState> buildModelGroups(BlockColors blockColors, BlockStateModelLoader.LoadedModels blockStateModels) {
 +    private static Object2IntMap<BlockState> buildModelGroups(BlockColors blockColors, LoadedModels blockStateModels) {
          try (Zone ignored = Profiler.get().zone("block groups")) {
              return ModelGroupCollector.build(blockColors, blockStateModels);
          }
-     }
- 
--    private void apply(final ModelManager.ReloadState preparations) {
-+    private void apply(ModelManager.ReloadState preparations) {
-         ModelBakery.BakingResult bakedModels = preparations.bakedModels;
-         this.bakedItemStackModels = bakedModels.itemStackModels();
+@@ -258,6 +238,9 @@
          this.itemProperties = bakedModels.itemProperties();
          this.modelGroups = preparations.modelGroups;
          this.missingModels = bakedModels.missingModels();
@@ -335,11 +285,7 @@
          this.blockStateModelSet = new BlockStateModelSet(preparations.blockStateModels, this.missingModels.block());
          this.blockModelSet = new BlockModelSet(this.blockStateModelSet, preparations.blockModels, this.blockColors);
          this.fluidStateModelSet = new FluidStateModelSet(preparations.fluidModels, this.missingModels.fluid());
-         this.entityModelSet = preparations.entityModelSet;
-     }
- 
--    public boolean requiresRender(final BlockState oldState, final BlockState newState) {
-+    public boolean requiresRender(BlockState oldState, BlockState newState) {
+@@ -268,7 +251,6 @@
          if (oldState == newState) {
              return false;
          }
@@ -347,7 +293,7 @@
          int oldModelGroup = this.modelGroups.getInt(oldState);
          if (oldModelGroup != -1) {
              int newModelGroup = this.modelGroups.getInt(newState);
-@@ -282,26 +260,77 @@
+@@ -278,24 +260,76 @@
                  return oldFluidState != newFluidState;
              }
          }
@@ -414,7 +360,6 @@
          return () -> this.entityModelSet;
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    private record ReloadState(
 -        ModelBakery.BakingResult bakedModels,
 -        Object2IntMap<BlockState> modelGroups,
@@ -430,9 +375,7 @@
      }
 +    }
  
-     @OnlyIn(Dist.CLIENT)
      private record ResolvedModels(ResolvedModel missing, Map<Identifier, ResolvedModel> models) {
      }
--}
-\ No newline at end of file
-+}
+ }
++

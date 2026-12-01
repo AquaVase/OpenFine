@@ -1,30 +1,21 @@
 --- a/net/minecraft/client/resources/model/ModelBakery.java
 +++ b/net/minecraft/client/resources/model/ModelBakery.java
-@@ -18,11 +18,14 @@
- import net.minecraft.client.renderer.Sheets;
- import net.minecraft.client.renderer.block.FluidModel;
- import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
-+import net.minecraft.client.renderer.block.dispatch.BlockStateModel.UnbakedRoot;
- import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
- import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
- import net.minecraft.client.renderer.block.dispatch.SingleVariant;
- import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
-+import net.minecraft.client.renderer.item.ClientItem.Properties;
- import net.minecraft.client.renderer.item.ClientItem;
-+import net.minecraft.client.renderer.item.ItemModel.BakingContext;
- import net.minecraft.client.renderer.item.ItemModel;
- import net.minecraft.client.renderer.item.MissingItemModel;
- import net.minecraft.client.renderer.item.ModelRenderProperties;
-@@ -31,7 +34,7 @@
+@@ -31,7 +31,6 @@
  import net.minecraft.client.resources.model.cuboid.ItemTransforms;
  import net.minecraft.client.resources.model.geometry.BakedQuad;
  import net.minecraft.client.resources.model.geometry.QuadCollection;
 -import net.minecraft.client.resources.model.sprite.Material;
-+import net.minecraft.client.resources.model.sprite.Material.Baked;
  import net.minecraft.client.resources.model.sprite.MaterialBaker;
  import net.minecraft.client.resources.model.sprite.SpriteGetter;
  import net.minecraft.client.resources.model.sprite.SpriteId;
-@@ -48,42 +51,44 @@
+@@ -45,45 +44,51 @@
+ import org.joml.Matrix4fc;
+ import org.joml.Vector3fc;
+ import org.slf4j.Logger;
++import net.minecraft.client.renderer.block.dispatch.BlockStateModel.UnbakedRoot;
++import net.minecraft.client.renderer.item.ClientItem.Properties;
++import net.minecraft.client.renderer.item.ItemModel.BakingContext;
++import net.minecraft.client.resources.model.sprite.Material.Baked;
  
  @OnlyIn(Dist.CLIENT)
  public class ModelBakery {
@@ -80,24 +71,19 @@
      private final ResolvedModel missingModel;
  
 -    public ModelBakery(
--        final EntityModelSet entityModelSet,
--        final SpriteGetter sprites,
--        final PlayerSkinRenderCache playerSkinRenderCache,
--        final Map<BlockState, BlockStateModel.UnbakedRoot> unbakedBlockStateModels,
--        final Map<Identifier, ClientItem> clientInfos,
--        final Map<Identifier, ResolvedModel> resolvedModels,
--        final ResolvedModel missingModel
+-        EntityModelSet entityModelSet,
+-        SpriteGetter sprites,
+-        PlayerSkinRenderCache playerSkinRenderCache,
+-        Map<BlockState, BlockStateModel.UnbakedRoot> unbakedBlockStateModels,
+-        Map<Identifier, ClientItem> clientInfos,
+-        Map<Identifier, ResolvedModel> resolvedModels,
+-        ResolvedModel missingModel
 -    ) {
 +    public ModelBakery(EntityModelSet entityModelSet, SpriteGetter sprites, PlayerSkinRenderCache playerSkinRenderCache, Map<BlockState, UnbakedRoot> unbakedBlockStateModels, Map<Identifier, ClientItem> clientInfos, Map<Identifier, ResolvedModel> resolvedModels, ResolvedModel missingModel) {
          this.entityModelSet = entityModelSet;
          this.sprites = sprites;
          this.playerSkinRenderCache = playerSkinRenderCache;
-@@ -93,90 +98,69 @@
-         this.missingModel = missingModel;
-     }
- 
--    public CompletableFuture<ModelBakery.BakingResult> bakeModels(final MaterialBaker materials, final Executor taskExecutor) {
-+    public CompletableFuture<ModelBakery.BakingResult> bakeModels(MaterialBaker materials, Executor taskExecutor) {
+@@ -97,65 +102,43 @@
          ModelBakery.InternerImpl interner = new ModelBakery.InternerImpl();
          ModelBakery.MissingModels missingModels = ModelBakery.MissingModels.bake(this.missingModel, materials, interner);
          ModelBakery.ModelBakerImpl baker = new ModelBakery.ModelBakerImpl(materials, interner, missingModels);
@@ -156,22 +142,19 @@
 +        return bakedBlockStateModelFuture.thenCombine(bakedItemStackModelFuture, (bakedBlockStateModels, bakedItemStateModels) -> new ModelBakery.BakingResult(missingModels, (Map<BlockState, BlockStateModel>) bakedBlockStateModels, (Map<Identifier, ItemModel>) bakedItemStateModels, itemStackModelProperties));
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    public record BakingResult(
 -        ModelBakery.MissingModels missingModels,
 -        Map<BlockState, BlockStateModel> blockStateModels,
 -        Map<Identifier, ItemModel> itemStackModels,
 -        Map<Identifier, ClientItem.Properties> itemProperties
 -    ) {
--        public BlockStateModel getBlockStateModel(final BlockState blockState) {
 +    public record BakingResult(ModelBakery.MissingModels missingModels, Map<BlockState, BlockStateModel> blockStateModels, Map<Identifier, ItemModel> itemStackModels, Map<Identifier, Properties> itemProperties) {
 +
-+        public BlockStateModel getBlockStateModel(BlockState blockState) {
+         public BlockStateModel getBlockStateModel(BlockState blockState) {
              return this.blockStateModels.getOrDefault(blockState, this.missingModels.block);
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
 -    private static class InternerImpl implements ModelBaker.Interner {
 +    public static class InternerImpl implements ModelBaker.Interner {
 +
@@ -180,41 +163,18 @@
          private final Interner<BakedQuad.MaterialInfo> materialInfos = Interners.newStrongInterner();
  
          @Override
--        public Vector3fc vector(final Vector3fc v) {
-+        public Vector3fc vector(Vector3fc v) {
-             return this.vectors.intern(v);
-         }
- 
-         @Override
--        public BakedQuad.MaterialInfo materialInfo(final BakedQuad.MaterialInfo material) {
-+        public BakedQuad.MaterialInfo materialInfo(BakedQuad.MaterialInfo material) {
-             return this.materialInfos.intern(material);
-         }
+@@ -170,8 +153,10 @@
      }
  
-     @OnlyIn(Dist.CLIENT)
      public record MissingModels(BlockStateModelPart blockPart, BlockStateModel block, MissingItemModel item, FluidModel fluid) {
--        public static ModelBakery.MissingModels bake(final ResolvedModel unbaked, final MaterialBaker materials, final ModelBaker.Interner interner) {
 +
-+        public static ModelBakery.MissingModels bake(ResolvedModel unbaked, MaterialBaker materials, ModelBaker.Interner interner) {
+         public static ModelBakery.MissingModels bake(ResolvedModel unbaked, MaterialBaker materials, ModelBaker.Interner interner) {
              ModelBaker missingModelBakery = new ModelBaker() {
 +
                  @Override
--                public ResolvedModel getModel(final Identifier location) {
-+                public ResolvedModel getModel(Identifier location) {
+                 public ResolvedModel getModel(Identifier location) {
                      throw new IllegalStateException("Missing model can't have dependencies, but asked for " + location);
-                 }
- 
-@@ -186,7 +170,7 @@
-                 }
- 
-                 @Override
--                public <T> T compute(final ModelBaker.SharedOperationKey<T> key) {
-+                public <T> T compute(ModelBaker.SharedOperationKey<T> key) {
-                     return key.compute(this);
-                 }
- 
-@@ -209,8 +193,7 @@
+@@ -206,8 +191,7 @@
              if (forbiddenSprites != null) {
                  throw new IllegalStateException("Missing block contains sprites from outside of block atlas: " + forbiddenSprites);
              }
@@ -224,9 +184,9 @@
              SimpleModelWrapper missingModelPart = new SimpleModelWrapper(geometry, hasAmbientOcclusion, particleMaterial);
              BlockStateModel bakedBlockModel = new SingleVariant(missingModelPart);
              MissingItemModel bakedItemModel = new MissingItemModel(geometry.getAll(), new ModelRenderProperties(usesBlockLight, particleMaterial, transforms));
-@@ -221,13 +204,18 @@
+@@ -217,10 +201,15 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      private class ModelBakerImpl implements ModelBaker {
 +
          private final MaterialBaker materials;
@@ -239,28 +199,14 @@
 +
          private final Function<ModelBaker.SharedOperationKey<Object>, Object> cacheComputeFunction = k -> k.compute(this);
  
--        private ModelBakerImpl(final MaterialBaker materials, final ModelBaker.Interner interner, final ModelBakery.MissingModels missingModels) {
-+        private ModelBakerImpl(MaterialBaker materials, ModelBaker.Interner interner, ModelBakery.MissingModels missingModels) {
-             this.materials = materials;
-             this.interner = interner;
-             this.missingModels = missingModels;
-@@ -249,7 +237,7 @@
-         }
+         private ModelBakerImpl(MaterialBaker materials, ModelBaker.Interner interner, ModelBakery.MissingModels missingModels) {
+@@ -257,7 +246,8 @@
  
          @Override
--        public ResolvedModel getModel(final Identifier location) {
-+        public ResolvedModel getModel(Identifier location) {
-             ResolvedModel result = ModelBakery.this.resolvedModels.get(location);
-             if (result == null) {
-                 ModelBakery.LOGGER.warn("Requested a model that was not discovered previously: {}", location);
-@@ -260,8 +248,8 @@
-         }
- 
-         @Override
--        public <T> T compute(final ModelBaker.SharedOperationKey<T> key) {
--            return (T)this.operationCache.computeIfAbsent((ModelBaker.SharedOperationKey)key, this.cacheComputeFunction);
-+        public <T> T compute(ModelBaker.SharedOperationKey<T> key) {
-+            return (T) this.operationCache.computeIfAbsent((ModelBaker.SharedOperationKey<Object>) (ModelBaker.SharedOperationKey<?>) key, this.cacheComputeFunction);
+         public <T> T compute(ModelBaker.SharedOperationKey<T> key) {
+-            return (T)this.operationCache.computeIfAbsent((ModelBaker.SharedOperationKey<Object>)key, this.cacheComputeFunction);
++            return (T) this.operationCache.computeIfAbsent((ModelBaker.SharedOperationKey<Object>) key, this.cacheComputeFunction);
          }
      }
  }
++

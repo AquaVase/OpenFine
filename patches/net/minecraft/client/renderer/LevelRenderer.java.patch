@@ -1,19 +1,16 @@
 --- a/net/minecraft/client/renderer/LevelRenderer.java
 +++ b/net/minecraft/client/renderer/LevelRenderer.java
-@@ -105,62 +105,130 @@
+@@ -99,61 +99,125 @@
  import org.joml.Vector4f;
  import org.joml.Vector4fc;
  import org.jspecify.annotations.Nullable;
 +import com.mojang.blaze3d.ProjectionType;
 +import com.mojang.blaze3d.framegraph.FrameGraphBuilder.Inspector;
-+import com.mojang.blaze3d.resource.ResourceHandle;
 +import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 +import java.util.LinkedHashSet;
 +import java.util.Set;
 +import net.minecraft.client.multiplayer.ClientChunkCache;
-+import net.minecraft.client.renderer.blockentity.AbstractSignRenderer;
 +import net.minecraft.client.renderer.culling.Frustum;
-+import net.minecraft.client.renderer.entity.ItemFrameRenderer;
 +import net.minecraft.gizmos.Gizmos.TemporaryCollection;
 +import net.minecraft.gizmos.SimpleGizmoCollector.GizmoInstance;
 +import net.minecraft.network.chat.MessageSignature;
@@ -40,11 +37,9 @@
  @OnlyIn(Dist.CLIENT)
  public class LevelRenderer implements AutoCloseable {
 +
-     public static final int OIT_WAVELET_RANK = 2;
+     public static final int OIT_NUMBER_OF_DEPTH_BINS = 8;
 +
-     public static final int OIT_COEFFICIENT_COUNT = Math.powExact(2, 3);
-+
-     public static final int OIT_TRANSMITTANCE_TARGET_COUNT = OIT_COEFFICIENT_COUNT / 4;
+     public static final int OIT_TRANSMITTANCE_TARGET_COUNT = 2;
 +
      private static final Identifier ENTITY_OUTLINE_POST_CHAIN_ID = Identifier.withDefaultNamespace("entity_outline");
 +
@@ -52,9 +47,9 @@
 +
      private static final float CHUNK_VISIBILITY_THRESHOLD = 0.3F;
 +
-     private static final Vector4fc DEPTH_BOUNDS_CLEAR_COLOR = new Vector4f(-Float.MAX_VALUE, 0.0F, 0.0F, 0.0F);
+     public static final Vector4fc DEPTH_BOUNDS_CLEAR_COLOR = new Vector4f(-Float.MAX_VALUE, 0.0F, 0.0F, 0.0F);
 +
-     private static final Vector4fc ZERO_CLEAR_COLOR = new Vector4f(0.0F);
+     public static final Vector4fc ZERO_CLEAR_COLOR = new Vector4f(0.0F);
 +
      private final GameRenderer gameRenderer;
 +
@@ -135,93 +130,96 @@
      private LevelRenderer.FinalizedGizmos finalizedGizmos = new LevelRenderer.FinalizedGizmos(new DrawableGizmoPrimitives(), new DrawableGizmoPrimitives());
  
 -    public LevelRenderer(
--        final EntityRenderDispatcher entityRenderDispatcher,
--        final BlockEntityRenderDispatcher blockEntityRenderDispatcher,
--        final ModelManager modelManager,
--        final TextureManager textureManager,
--        final AtlasManager atlasManager,
--        final ShaderManager shaderManager,
--        final GameRenderer gameRenderer,
--        final int width,
--        final int height
+-        EntityRenderDispatcher entityRenderDispatcher,
+-        BlockEntityRenderDispatcher blockEntityRenderDispatcher,
+-        ModelManager modelManager,
+-        TextureManager textureManager,
+-        AtlasManager atlasManager,
+-        ShaderManager shaderManager,
+-        GameRenderer gameRenderer,
+-        int width,
+-        int height
 -    ) {
 +    public LevelRenderer(EntityRenderDispatcher entityRenderDispatcher, BlockEntityRenderDispatcher blockEntityRenderDispatcher, ModelManager modelManager, TextureManager textureManager, AtlasManager atlasManager, ShaderManager shaderManager, GameRenderer gameRenderer, int width, int height) {
          this.gameRenderer = gameRenderer;
          this.entityRenderDispatcher = entityRenderDispatcher;
          this.blockEntityRenderDispatcher = blockEntityRenderDispatcher;
-@@ -173,26 +241,21 @@
+@@ -166,18 +230,17 @@
          this.levelRenderState = gameRenderer.gameRenderState().levelRenderState;
          this.optionsRenderState = gameRenderer.gameRenderState().optionsRenderState;
          this.entityOutlineTarget = new TextureTarget("Entity Outline", width, height, GpuFormat.RGBA8_UNORM, null);
 +        net.optifine.reflect.Reflector.ForgeEventFactoryClient_onInitLevelRenderer.call();
-         DeviceInfo deviceInfo = RenderSystem.getDevice().getDeviceInfo();
-         DeviceFeatures deviceFeatures = deviceInfo.features();
-         DeviceLimits deviceLimits = deviceInfo.limits();
-         HintsAndWorkarounds hintsAndWorkarounds = deviceInfo.hintsAndWorkarounds();
--        this.multiDrawIndirectAvailable = deviceLimits.maxDrawIndirectDrawCount() > 0
--            && deviceFeatures.nonZeroFirstInstance()
--            && !hintsAndWorkarounds.multiDrawIndirectHasKnownIssues();
-+        this.multiDrawIndirectAvailable = deviceLimits.maxDrawIndirectDrawCount() > 0 && deviceFeatures.nonZeroFirstInstance() && !hintsAndWorkarounds.multiDrawIndirectHasKnownIssues();
+         this.multiDrawIndirectAvailable = RenderSystem.isMultidrawIndirectAvailable();
          this.usingMultiDrawIndirectForTerrain = this.multiDrawIndirectAvailable;
      }
  
 -    public void render(
--        final GraphicsResourceAllocator resourceAllocator,
--        final boolean renderOutline,
--        final CameraRenderState cameraState,
--        final GpuBufferSlice terrainFog,
--        final Vector4f fogColor,
--        final boolean shouldRenderSky,
--        final boolean consistentDepthRequired
+-        GraphicsResourceAllocator resourceAllocator,
+-        boolean renderOutline,
+-        CameraRenderState cameraState,
+-        GpuBufferSlice fogBuffer,
+-        boolean consistentDepthRequired
 -    ) {
-+    public void render(GraphicsResourceAllocator resourceAllocator, boolean renderOutline, CameraRenderState cameraState, GpuBufferSlice terrainFog, Vector4f fogColor, boolean shouldRenderSky, boolean consistentDepthRequired) {
++    public void render(GraphicsResourceAllocator resourceAllocator, boolean renderOutline, CameraRenderState cameraState, GpuBufferSlice fogBuffer, boolean consistentDepthRequired) {
          RenderSystem.isRenderingLevel = true;
 +        this.frameId++;
 +        this.checkLoadVisibleChunks(cameraState, cameraState.cullFrustum, this.minecraft.player.isSpectator());
 +        if (Config.isShaders())
 +            Shaders.setViewport(0, 0, this.gameRenderer.mainRenderTarget().width, this.gameRenderer.mainRenderTarget().height);
          final ProfilerFiller profiler = Profiler.get();
-         this.submitNodeStorage.setUseImprovedTransparency(this.gameRenderer.useImprovedTransparency());
-         profiler.push("repositionCamera");
-@@ -210,67 +273,48 @@
+         boolean improvedTransparency = this.gameRenderer.useImprovedTransparency();
+         this.submitNodeStorage.setUseImprovedTransparency(improvedTransparency);
+@@ -196,78 +259,56 @@
          this.targets.main = frame.importExternal("main", this.gameRenderer.mainRenderTarget());
          int screenWidth = this.gameRenderer.mainRenderTarget().width;
          int screenHeight = this.gameRenderer.mainRenderTarget().height;
--        RenderTargetDescriptor extraDepthTargetDescriptor = new RenderTargetDescriptor(
--            screenWidth, screenHeight, null, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.D32_FLOAT)
+-        this.targets.waterMask = frame.createInternal(
+-            "water_mask",
+-            new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(new Vector4f(-1.0F), GpuFormat.R32_FLOAT), null)
 -        );
 -        RenderTargetDescriptor extraDepthTargetDescriptorCleared = new RenderTargetDescriptor(
 -            screenWidth, screenHeight, null, RenderTargetDescriptor.TextureProperties.DEFAULT_DEPTH
 -        );
-+        RenderTargetDescriptor extraDepthTargetDescriptor = new RenderTargetDescriptor(screenWidth, screenHeight, null, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.D32_FLOAT));
++        this.targets.waterMask = frame.createInternal("water_mask", new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(new Vector4f(-1.0F), GpuFormat.R32_FLOAT), null));
 +        RenderTargetDescriptor extraDepthTargetDescriptorCleared = new RenderTargetDescriptor(screenWidth, screenHeight, null, RenderTargetDescriptor.TextureProperties.DEFAULT_DEPTH);
-         if (this.gameRenderer.useImprovedTransparency()) {
--            RenderTargetDescriptor depthBoundsTargetDescriptor = new RenderTargetDescriptor(
--                screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(DEPTH_BOUNDS_CLEAR_COLOR, GpuFormat.RGBA32_FLOAT), null
+         if (this.optionsRenderState.improvedFog) {
+-            this.targets.sky = frame.createInternal(
+-                "sky", new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA8_UNORM), null)
 -            );
-+            RenderTargetDescriptor depthBoundsTargetDescriptor = new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(DEPTH_BOUNDS_CLEAR_COLOR, GpuFormat.RGBA32_FLOAT), null);
-             this.targets.depthBounds = frame.createInternal("depth_bounds", depthBoundsTargetDescriptor);
--            RenderTargetDescriptor depthBoundsCulledTargetDescriptor = new RenderTargetDescriptor(
++            this.targets.sky = frame.createInternal("sky", new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA8_UNORM), null));
+         }
+-
+         if (improvedTransparency) {
+-            RenderTargetDescriptor depthBoundsTargetDescriptor = new RenderTargetDescriptor(
 -                screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA32_FLOAT), null
 -            );
-+            RenderTargetDescriptor depthBoundsCulledTargetDescriptor = new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA32_FLOAT), null);
-             this.targets.depthBoundsCulled = frame.createInternal("depth_bounds_culled", depthBoundsCulledTargetDescriptor);
++            RenderTargetDescriptor depthBoundsTargetDescriptor = new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA32_FLOAT), null);
+             this.targets.depthBounds = frame.createInternal("depth_bounds", depthBoundsTargetDescriptor);
+             this.targets.depthBoundsCulled = frame.createInternal("depth_bounds_culled", depthBoundsTargetDescriptor);
 -            RenderTargetDescriptor transmittanceTargetDescriptor = new RenderTargetDescriptor(
--                screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(ZERO_CLEAR_COLOR, GpuFormat.RGBA16_FLOAT), null
+-                screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA16_FLOAT), null
 -            );
 -
-+            RenderTargetDescriptor transmittanceTargetDescriptor = new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(ZERO_CLEAR_COLOR, GpuFormat.RGBA16_FLOAT), null);
-             for (int i = 0; i < OIT_TRANSMITTANCE_TARGET_COUNT; i++) {
++            RenderTargetDescriptor transmittanceTargetDescriptor = new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA16_FLOAT), null);
+             for (int i = 0; i < 2; i++) {
                  this.targets.transmittance.set(i, frame.createInternal("transmittance", transmittanceTargetDescriptor));
              }
 -
 -            RenderTargetDescriptor accumulateTargetDescriptor = new RenderTargetDescriptor(
--                screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(ZERO_CLEAR_COLOR, GpuFormat.RGBA16_FLOAT), null
+-                screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA16_FLOAT), null
 -            );
-+            RenderTargetDescriptor accumulateTargetDescriptor = new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(ZERO_CLEAR_COLOR, GpuFormat.RGBA16_FLOAT), null);
++            RenderTargetDescriptor accumulateTargetDescriptor = new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA16_FLOAT), null);
              this.targets.accumulate = frame.createInternal("accumulate", accumulateTargetDescriptor);
-             this.targets.oitCloudDepth = frame.createInternal("cloud_depth", extraDepthTargetDescriptor);
-             this.targets.oitTerrainWithWaterPatchDepth = frame.createInternal("terrain_depth", extraDepthTargetDescriptor);
+-            this.targets.clouds = frame.createInternal(
+-                "clouds",
+-                new RenderTargetDescriptor(
+-                    screenWidth,
+-                    screenHeight,
+-                    new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA8_UNORM),
+-                    new RenderTargetDescriptor.TextureProperties(null, GpuFormat.D32_FLOAT)
+-                )
+-            );
++            this.targets.clouds = frame.createInternal("clouds", new RenderTargetDescriptor(screenWidth, screenHeight, new RenderTargetDescriptor.TextureProperties(null, GpuFormat.RGBA8_UNORM), new RenderTargetDescriptor.TextureProperties(null, GpuFormat.D32_FLOAT)));
          }
 -
          if (this.frameHasAlwaysOnTopGizmos() && consistentDepthRequired) {
@@ -229,28 +227,30 @@
          }
 -
          this.targets.entityOutline = frame.importExternal("entity_outline", this.entityOutlineTarget);
-         FramePass clearPass = frame.addPass("clear");
-         this.targets.main = clearPass.readsAndWrites(this.targets.main);
--        clearPass.executes(
--            () -> {
-+        clearPass.executes(() -> {
-                 RenderTarget mainRenderTarget = this.gameRenderer.mainRenderTarget();
--                RenderSystem.getDevice()
--                    .createCommandEncoder()
--                    .clearColorAndDepthTextures(
--                        mainRenderTarget.getColorTexture(), new Vector4f(fogColor.x, fogColor.y, fogColor.z, 0.0F), mainRenderTarget.getDepthTexture(), 0.0
--                    );
-+            RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(mainRenderTarget.getColorTexture(), new Vector4f(fogColor.x, fogColor.y, fogColor.z, 0.0F), mainRenderTarget.getDepthTexture(), 0.0);
-+            if (Config.isShaders()) {
+         if (this.levelRenderState.shouldResetSkyRenderer || this.skyRenderer == null) {
+             if (this.skyRenderer != null) {
+                 this.skyRenderer.close();
+             }
+-
+             this.skyRenderer = new SkyRenderer(this.textureManager, this.atlasManager);
+         }
+-
+-        if (this.optionsRenderState.improvedFog) {
++        if (Config.isShaders() && !Shaders.isShadowPass) {
++            FramePass shaderClear = frame.addPass("OptiFine clear and prepare");
++            this.targets.main = shaderClear.readsAndWrites(this.targets.main);
++            shaderClear.executes(() -> {
 +                Shaders.clearRenderBuffer();
 +                Shaders.setCamera(cameraState.viewRotationMatrix, RenderSystem.getProjectionMatrix(), Config.getMainCamera(), this.levelRenderState.worldPartialTicks);
 +                Shaders.renderPrepare();
-             }
--        );
--        if (shouldRenderSky) {
-+        });
-+        if (shouldRenderSky && (Config.isSkyEnabled() || Config.isSunMoonEnabled() || Config.isStarsEnabled()) && !Shaders.isShadowPass) {
-             this.addSkyPass(frame, cameraState, terrainFog);
++            });
++        }
++        if ((this.optionsRenderState.improvedFog || Config.isShaders()) && (Config.isSkyEnabled() || Config.isSunMoonEnabled() || Config.isStarsEnabled()) && !Shaders.isShadowPass) {
+             this.addSkyPass(frame, fogBuffer);
+         }
+-
+         if (improvedTransparency) {
+             this.addCloudsPass(frame, fogBuffer);
          }
 -
          Matrix4fc terrainMatrix = new Matrix4f(this.levelRenderState.cameraRenderState.viewRotationMatrix);
@@ -258,15 +258,15 @@
 +        this.usingMultiDrawIndirectForTerrain = this.multiDrawIndirectAvailable && this.levelRenderState.shouldUseMultiDrawIndirectForTerrain && !Config.isShaders() && !Config.isMultiTexture() && !Config.isRenderRegions() && !net.optifine.SmartAnimations.isActive();
          ChunkSectionsToRender chunkSectionsToRender;
          if (this.usingMultiDrawIndirectForTerrain) {
-             chunkSectionsToRender = this.prepareChunkRendersIndirect(terrainMatrix, !this.gameRenderer.useImprovedTransparency());
+             chunkSectionsToRender = this.prepareChunkRendersIndirect(terrainMatrix, !improvedTransparency);
          } else {
-             chunkSectionsToRender = this.prepareChunkRenders(terrainMatrix, !this.gameRenderer.useImprovedTransparency());
+             chunkSectionsToRender = this.prepareChunkRenders(terrainMatrix, !improvedTransparency);
          }
 -
-         this.addMainPass(frame, featureFrame, terrainFog, chunkSectionsToRender, consistentDepthRequired);
+         this.addMainPass(frame, featureFrame, fogBuffer, chunkSectionsToRender, consistentDepthRequired);
          if (this.currentFrameRendersEntityOutline) {
              PostChain entityOutlineChain = this.shaderManager.getPostChain(ENTITY_OUTLINE_POST_CHAIN_ID, LevelTargetBundle.OUTLINE_TARGETS);
-@@ -278,16 +322,19 @@
+@@ -275,9 +316,12 @@
                  entityOutlineChain.addToFrame(frame, screenWidth, screenHeight, this.targets);
              }
          }
@@ -278,18 +278,9 @@
          frame.execute(resourceAllocator, new FrameGraphBuilder.Inspector() {
 +
              @Override
--            public void beforeExecutePass(final String name) {
-+            public void beforeExecutePass(String name) {
+             public void beforeExecutePass(String name) {
                  profiler.push(name);
-             }
- 
-             @Override
--            public void afterExecutePass(final String name) {
-+            public void afterExecutePass(String name) {
-                 profiler.pop();
-             }
-         });
-@@ -301,16 +348,15 @@
+@@ -298,16 +342,15 @@
          if (this.sectionRenderDispatcher != null) {
              this.sectionRenderDispatcher.lock();
              profiler.push("uploadTerrainBuffers");
@@ -308,7 +299,7 @@
          profiler.push("updateSectionOcclusion");
          this.sectionOcclusionGraph.update(cameraState, this.optionsRenderState.fov, this.levelRenderState.chunkLoadingRenderState);
          profiler.pop();
-@@ -321,11 +367,11 @@
+@@ -318,7 +361,7 @@
                  playerCompiledSectionCallback.run();
              }
          }
@@ -317,17 +308,12 @@
          RenderSystem.isRenderingLevel = false;
      }
  
--    private void submitFeatures(final LevelRenderState levelRenderState, final SubmitNodeCollector submitNodeCollector, final boolean renderOutline) {
-+    private void submitFeatures(LevelRenderState levelRenderState, SubmitNodeCollector submitNodeCollector, boolean renderOutline) {
-         PoseStack poseStack = new PoseStack();
-         this.submitEntities(poseStack, levelRenderState, submitNodeCollector);
-         levelRenderState.entityRenderStates.clear();
-@@ -334,11 +380,10 @@
+@@ -331,11 +374,11 @@
          this.submitBlockDestroyAnimation(poseStack, submitNodeCollector, levelRenderState);
          levelRenderState.blockBreakingRenderStates.clear();
          this.submitTransientBlocks(poseStack, submitNodeCollector, levelRenderState);
--        levelRenderState.particlesRenderState.submit(submitNodeCollector, levelRenderState.cameraRenderState);
-+        if (!Config.isShaders()) levelRenderState.particlesRenderState.submit(submitNodeCollector, levelRenderState.cameraRenderState);
++        if (!Config.isShaders())
+         levelRenderState.particlesRenderState.submit(submitNodeCollector, levelRenderState.cameraRenderState);
          if (renderOutline) {
              this.submitBlockOutline(poseStack, this.submitNodeStorage, levelRenderState);
          }
@@ -335,7 +321,7 @@
          this.finalizeGizmoCollection();
          this.finalizedGizmos.standardPrimitives().submit(submitNodeCollector, levelRenderState.cameraRenderState, false);
          this.finalizedGizmos.alwaysOnTopPrimitives().submit(submitNodeCollector, levelRenderState.cameraRenderState, true);
-@@ -347,161 +392,125 @@
+@@ -344,7 +387,6 @@
                  collection.outline.clear();
              }
          }
@@ -343,10 +329,7 @@
          this.checkPoseStack(poseStack);
      }
  
--    private void repositionCamera(final CameraRenderState camera) {
-+    private void repositionCamera(CameraRenderState camera) {
-         Vec3 cameraPos = camera.pos;
-         SectionPos cameraSectionPos = SectionPos.of(cameraPos);
+@@ -354,43 +396,41 @@
          if (this.viewArea.repositionCamera(cameraSectionPos)) {
              this.worldBorderRenderer.invalidate();
          }
@@ -354,68 +337,139 @@
          this.sectionRenderDispatcher.setCameraPosition(cameraPos);
      }
  
--    private void addSkyPass(final FrameGraphBuilder frame, final CameraRenderState cameraState, final GpuBufferSlice skyFog) {
-+    private void addSkyPass(FrameGraphBuilder frame, CameraRenderState cameraState, GpuBufferSlice skyFog) {
-         FogType fogType = cameraState.fogType;
-         if (fogType != FogType.POWDER_SNOW && fogType != FogType.LAVA && !cameraState.entityRenderState.doesMobEffectBlockSky) {
-             if (this.levelRenderState.shouldResetSkyRenderer || this.skyRenderer == null) {
-                 if (this.skyRenderer != null) {
-                     this.skyRenderer.close();
-                 }
+     private void addSkyPass(FrameGraphBuilder frame, GpuBufferSlice fogBuffer) {
+         FramePass pass = frame.addPass("sky");
+-        this.targets.sky = pass.readsAndWrites(this.targets.sky);
+-        pass.executes(
+-            () -> {
++        if (Config.isShaders()) this.targets.main = pass.readsAndWrites(this.targets.main);
++        else this.targets.sky = pass.readsAndWrites(this.targets.sky);
++        pass.executes(() -> {
+                 Vector4f fogColor = this.levelRenderState.cameraRenderState.fogData.color;
+-                if (!this.shouldRenderSky()) {
+-                    RenderSystem.getDevice().createCommandEncoder().clearColorTexture(this.targets.sky.get().getColorTexture(), fogColor);
+-                } else {
+-                    RenderSystem.setShaderFog(fogBuffer);
++            RenderTarget skyTarget = Config.isShaders() ? this.targets.main.get() : this.targets.sky.get();
++            if (!Config.isShaders()) RenderSystem.getDevice().createCommandEncoder().clearColorTexture(skyTarget.getColorTexture(), fogColor);
++            if (this.shouldRenderSky()) {
++                this.skyRenderer.setRenderParameters(this.minecraft.level, this.levelRenderState.worldPartialTicks);
+                     this.skyRenderer.prepare(this.levelRenderState.skyRenderState);
 -
-                 this.skyRenderer = new SkyRenderer(this.textureManager, this.atlasManager, this.gameRenderer.mainRenderTarget());
+-                    try (RenderPass renderPass = RenderSystem.getDevice()
+-                            .createCommandEncoder()
+-                            .createRenderPass(() -> "Sky", RenderPassLayouts.COLOR_ONLY, this.targets.sky.get().getColorTextureView(), Optional.of(fogColor))) {
+-                        RenderSystem.bindDefaultUniforms(renderPass);
+-                        this.skyRenderer.render(this.levelRenderState.skyRenderState, renderPass, fogColor);
++                this.skyRenderer.setRenderTarget(skyTarget);
 +                Config.getLevelExtractor().setShouldResetSkyRenderer(false);
-             }
--
-             SkyRenderState state = this.levelRenderState.skyRenderState;
-             if (state.skybox != DimensionType.Skybox.NONE) {
-                 FramePass pass = frame.addPass("sky");
-                 this.targets.main = pass.readsAndWrites(this.targets.main);
--                pass.executes(() -> this.skyRenderer.render(skyFog, state));
-+                pass.executes(() -> {
-+                    this.skyRenderer.setRenderParameters(this.minecraft.level, this.levelRenderState.worldPartialTicks);
++                if (Config.isShaders())
++                    Shaders.beginSky();
++                try {
++                    this.skyRenderer.renderCustomSky(fogBuffer, this.levelRenderState.skyRenderState, fogColor);
++                } finally {
 +                    if (Config.isShaders())
-+                        Shaders.beginSky();
-+                    try {
-+                        this.skyRenderer.render(skyFog, state);
-+                    } finally {
-+                        if (Config.isShaders())
-+                            Shaders.endSky();
++                        Shaders.endSky();
+                     }
+                 }
++        });
              }
-+                });
+-        );
+-    }
+ 
+     private boolean shouldRenderSky() {
+         CameraRenderState cameraRenderState = this.levelRenderState.cameraRenderState;
+         if (cameraRenderState.fogData.shouldCreateBossFog) {
+             return false;
          }
+-
+         FogType fogType = cameraRenderState.fogType;
+-        return fogType != FogType.POWDER_SNOW && fogType != FogType.LAVA && !cameraRenderState.entityRenderState.doesMobEffectBlockSky
+-            ? this.levelRenderState.skyRenderState.skybox != DimensionType.Skybox.NONE
+-            : false;
++        return fogType != FogType.POWDER_SNOW && fogType != FogType.LAVA && !cameraRenderState.entityRenderState.doesMobEffectBlockSky ? this.levelRenderState.skyRenderState.skybox != DimensionType.Skybox.NONE : false;
      }
-+    }
+ 
+     private boolean shouldRenderClouds() {
+@@ -400,101 +440,57 @@
+     private void addCloudsPass(FrameGraphBuilder frame, GpuBufferSlice fogBuffer) {
+         FramePass pass = frame.addPass("clouds");
+         this.targets.clouds = pass.readsAndWrites(this.targets.clouds);
+-        pass.executes(
+-            () -> {
++        pass.executes(() -> {
+                 if (!this.shouldRenderClouds()) {
+-                    RenderSystem.getDevice()
+-                        .createCommandEncoder()
+-                        .clearColorAndDepthTextures(
+-                            this.targets.clouds.get().getColorTexture(), ZERO_CLEAR_COLOR, this.targets.clouds.get().getDepthTexture(), 0.0
+-                        );
++                RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(this.targets.clouds.get().getColorTexture(), ZERO_CLEAR_COLOR, this.targets.clouds.get().getDepthTexture(), 0.0);
+                 } else {
+                     RenderSystem.setShaderFog(fogBuffer);
+                     CloudStatus cloudStatus = this.optionsRenderState.cloudStatus;
+-                    this.cloudRenderer
+-                        .prepare(
+-                            this.levelRenderState.cloudColor,
+-                            cloudStatus,
+-                            this.levelRenderState.cloudHeight,
+-                            this.optionsRenderState.cloudRange,
+-                            this.levelRenderState.cameraRenderState.pos,
+-                            this.levelRenderState.gameTime,
+-                            this.levelRenderState.worldPartialTicks
+-                        );
++                this.cloudRenderer.prepare(this.levelRenderState.cloudColor, cloudStatus, this.levelRenderState.cloudHeight, this.optionsRenderState.cloudRange, this.levelRenderState.cameraRenderState.pos, this.levelRenderState.gameTime, this.levelRenderState.worldPartialTicks);
+                     RenderSystem.resizeAllAutoStorageIndexBuffers();
+                     RenderTarget cloudsTarget = this.targets.clouds.get();
+-
+-                    try (RenderPass renderPass = RenderSystem.getDevice()
+-                            .createCommandEncoder()
+-                            .createRenderPass(
+-                                () -> "Clouds",
+-                                RenderPassLayouts.COLOR_DEPTH,
+-                                cloudsTarget.getColorTextureView(),
+-                                Optional.of(ZERO_CLEAR_COLOR),
+-                                cloudsTarget.getDepthTextureView(),
+-                                OptionalDouble.of(0.0)
+-                            )) {
++                try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Clouds", RenderPassLayouts.COLOR_DEPTH, cloudsTarget.getColorTextureView(), Optional.of(ZERO_CLEAR_COLOR), cloudsTarget.getDepthTextureView(), OptionalDouble.of(0.0))) {
+                         RenderSystem.bindDefaultUniforms(renderPass);
+                         this.cloudRenderer.render(cloudStatus, renderPass);
+                     }
+                 }
++        });
+             }
+-        );
+-    }
  
 -    private void addMainPass(
--        final FrameGraphBuilder frame,
--        final FeatureRenderDispatcher.PreparedFrame featureFrame,
--        final GpuBufferSlice terrainFog,
--        final ChunkSectionsToRender chunkSectionsToRender,
--        final boolean consistentDepthRequired
+-        FrameGraphBuilder frame,
+-        FeatureRenderDispatcher.PreparedFrame featureFrame,
+-        GpuBufferSlice fogBuffer,
+-        ChunkSectionsToRender chunkSectionsToRender,
+-        boolean consistentDepthRequired
 -    ) {
-+    private void addMainPass(FrameGraphBuilder frame, FeatureRenderDispatcher.PreparedFrame featureFrame, GpuBufferSlice terrainFog, ChunkSectionsToRender chunkSectionsToRender, boolean consistentDepthRequired) {
++    private void addMainPass(FrameGraphBuilder frame, FeatureRenderDispatcher.PreparedFrame featureFrame, GpuBufferSlice fogBuffer, ChunkSectionsToRender chunkSectionsToRender, boolean consistentDepthRequired) {
          FramePass pass = frame.addPass("main");
          this.targets.main = pass.readsAndWrites(this.targets.main);
+         if (this.optionsRenderState.improvedFog) {
+             pass.reads(this.targets.sky);
+         }
+-
          boolean useImprovedTransparency = this.gameRenderer.useImprovedTransparency();
          if (useImprovedTransparency) {
+             pass.reads(this.targets.clouds);
              this.targets.depthBounds = pass.readsAndWrites(this.targets.depthBounds);
              this.targets.depthBoundsCulled = pass.readsAndWrites(this.targets.depthBoundsCulled);
 -
-             for (int i = 0; i < OIT_TRANSMITTANCE_TARGET_COUNT; i++) {
+             for (int i = 0; i < 2; i++) {
                  this.targets.transmittance.set(i, pass.readsAndWrites(this.targets.transmittance.get(i)));
              }
 -
              this.targets.accumulate = pass.readsAndWrites(this.targets.accumulate);
-             if (this.optionsRenderState.cloudStatus != CloudStatus.OFF && ARGB.alpha(this.levelRenderState.cloudColor) > 0) {
-                 this.targets.oitCloudDepth = pass.readsAndWrites(this.targets.oitCloudDepth);
-             }
--
-             if (featureFrame.hasAnyWaterMask()) {
-                 this.targets.oitTerrainWithWaterPatchDepth = pass.readsAndWrites(this.targets.oitTerrainWithWaterPatchDepth);
-             }
          }
 -
+         this.targets.waterMask = pass.readsAndWrites(this.targets.waterMask);
          boolean hasAlwaysOnTopGizmos = this.frameHasAlwaysOnTopGizmos();
          if (hasAlwaysOnTopGizmos && consistentDepthRequired) {
              this.targets.alwaysOnTopDepth = pass.readsAndWrites(this.targets.alwaysOnTopDepth);
@@ -428,7 +482,7 @@
 -        pass.executes(
 -            () -> {
 +        pass.executes(() -> {
-                 RenderSystem.setShaderFog(terrainFog);
+                 RenderSystem.setShaderFog(fogBuffer);
                  if (this.levelRenderState.shouldResetChunkLayerSampler || this.chunkLayerSampler == null) {
                      if (this.chunkLayerSampler != null) {
                          this.chunkLayerSampler.close();
@@ -448,30 +502,54 @@
 -
                  this.prepareTranslucents();
                  this.gameRenderer.lighting().setupFor(Lighting.Entry.LEVEL);
+                 boolean shouldRenderSky = this.shouldRenderSky();
+@@ -502,7 +498,6 @@
+                 if (shouldRenderSkyInMainPass) {
+                     this.skyRenderer.prepare(this.levelRenderState.skyRenderState);
+                 }
+-
+                 GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
                  RenderTarget mainTarget = this.targets.main.get();
+                 Vector4f fogColor = this.levelRenderState.cameraRenderState.fogData.color;
+@@ -510,50 +505,36 @@
+                 if (hasWaterMask) {
+                     this.executeWaterMask(featureFrame);
+                 }
+-
+                 ChunkSectionsToRender.ImprovedFogTextures improvedFogTextures = this.getImprovedFogTextures();
 -
 -                try (RenderPass renderPass = RenderSystem.getDevice()
 -                        .createCommandEncoder()
 -                        .createRenderPass(
 -                            () -> useImprovedTransparency ? "Solid" : "Main",
+-                            RenderPassLayouts.COLOR_DEPTH,
 -                            mainTarget.getColorTextureView(),
--                            Optional.empty(),
+-                            Optional.of(fogColor),
 -                            mainTarget.getDepthTextureView(),
--                            OptionalDouble.empty()
+-                            OptionalDouble.of(0.0)
 -                        )) {
 +            if (Config.isShaders()) {
 +                this.executeShaderMain(chunkSectionsToRender, featureFrame, mainTarget);
 +            } else
-+                try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> useImprovedTransparency ? "Solid" : "Main", mainTarget.getColorTextureView(), Optional.empty(), mainTarget.getDepthTextureView(), OptionalDouble.empty())) {
++                try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> useImprovedTransparency ? "Solid" : "Main", RenderPassLayouts.COLOR_DEPTH, mainTarget.getColorTextureView(), Optional.of(fogColor), mainTarget.getDepthTextureView(), OptionalDouble.of(0.0))) {
                      RenderSystem.bindDefaultUniforms(renderPass);
-                     this.executeSolid(chunkSectionsToRender, featureFrame, renderPass);
+                     renderPass.setUniform("WaterMaskSampler", this.targets.waterMask.get().getColorTextureView(), nearestSampler);
+                     if (shouldRenderSkyInMainPass) {
+                         this.skyRenderer.render(this.levelRenderState.skyRenderState, renderPass, fogColor);
+                     }
+-
+                     this.executeSolid(chunkSectionsToRender, improvedFogTextures, featureFrame, renderPass, hasWaterMask);
+                     if (this.optionsRenderState.improvedFog && shouldRenderSky) {
+                         this.blitSky(renderPass, nearestSampler);
+                     }
+-
                      if (!useImprovedTransparency) {
-                         this.executeClassicTransparency(chunkSectionsToRender, featureFrame, renderPass);
+                         this.executeClassicTransparency(chunkSectionsToRender, improvedFogTextures, featureFrame, renderPass, hasWaterMask);
                      }
                  }
 -
                  if (useImprovedTransparency) {
-                     this.executeOit(chunkSectionsToRender, featureFrame);
+                     this.executeOit(chunkSectionsToRender, featureFrame, hasWaterMask);
                  }
 -
                  this.executeOutline(featureFrame);
@@ -487,63 +565,79 @@
 -        );
 -    }
  
--    private void executeSeeThrough(final FeatureRenderDispatcher.PreparedFrame featureFrame, final RenderTarget mainTarget) {
--        RenderPassDescriptor descriptor = RenderPassDescriptor.builder(() -> "See through features")
--            .withColorAttachment(mainTarget.getColorTextureView())
--            .build();
--
-+    private void executeSeeThrough(FeatureRenderDispatcher.PreparedFrame featureFrame, RenderTarget mainTarget) {
-+        RenderPassDescriptor descriptor = RenderPassDescriptor.builder(() -> "See through features").withColorAttachment(mainTarget.getColorTextureView()).build();
-         try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
+     private void blitSky(RenderPass renderPass, GpuSampler nearestSampler) {
+         renderPass.pushDebugGroup(() -> "Blit sky");
+@@ -575,39 +556,21 @@
+     }
+ 
+     private void executeSeeThrough(FeatureRenderDispatcher.PreparedFrame featureFrame, RenderTarget mainTarget) {
+-        try (RenderPass renderPass = RenderSystem.getDevice()
+-                .createCommandEncoder()
+-                .createRenderPass(() -> "See through features", RenderPassLayouts.COLOR_ONLY, mainTarget.getColorTextureView())) {
++        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "See through features", RenderPassLayouts.COLOR_ONLY, mainTarget.getColorTextureView())) {
              RenderSystem.bindDefaultUniforms(renderPass);
              featureFrame.executeSeeThrough(renderPass);
          }
      }
  
--    private void executeAlwaysOnTop(
--        final FeatureRenderDispatcher.PreparedFrame featureFrame, final RenderTarget mainTarget, final boolean consistentDepthRequired
--    ) {
+     private void executeAlwaysOnTop(FeatureRenderDispatcher.PreparedFrame featureFrame, RenderTarget mainTarget, boolean consistentDepthRequired) {
 -        GpuTextureView depthTextureView = consistentDepthRequired
 -            ? this.targets.alwaysOnTopDepth.get().getDepthTextureView()
 -            : mainTarget.getDepthTextureView();
 -
 -        try (RenderPass renderPass = RenderSystem.getDevice()
 -                .createCommandEncoder()
--                .createRenderPass(() -> "Always on top features", mainTarget.getColorTextureView(), Optional.empty(), depthTextureView, OptionalDouble.of(0.0))) {
-+    private void executeAlwaysOnTop(FeatureRenderDispatcher.PreparedFrame featureFrame, RenderTarget mainTarget, boolean consistentDepthRequired) {
+-                .createRenderPass(
+-                    () -> "Always on top features",
+-                    RenderPassLayouts.COLOR_DEPTH,
+-                    mainTarget.getColorTextureView(),
+-                    Optional.empty(),
+-                    depthTextureView,
+-                    OptionalDouble.of(0.0)
+-                )) {
 +        GpuTextureView depthTextureView = consistentDepthRequired ? this.targets.alwaysOnTopDepth.get().getDepthTextureView() : mainTarget.getDepthTextureView();
-+        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Always on top features", mainTarget.getColorTextureView(), Optional.empty(), depthTextureView, OptionalDouble.of(0.0))) {
++        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Always on top features", RenderPassLayouts.COLOR_DEPTH, mainTarget.getColorTextureView(), Optional.empty(), depthTextureView, OptionalDouble.of(0.0))) {
              RenderSystem.bindDefaultUniforms(renderPass);
              featureFrame.executeAlwaysOnTop(renderPass);
          }
 -
          if (consistentDepthRequired) {
--            RenderPassDescriptor integrateDepthDescriptor = RenderPassDescriptor.builder(() -> "Integrate always on top depth")
--                .withDepthAttachment(mainTarget.getDepthTextureView())
--                .build();
-+            RenderPassDescriptor integrateDepthDescriptor = RenderPassDescriptor.builder(() -> "Integrate always on top depth").withDepthAttachment(mainTarget.getDepthTextureView()).build();
              GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 -
-             try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(integrateDepthDescriptor)) {
+-            try (RenderPass renderPass = RenderSystem.getDevice()
+-                    .createCommandEncoder()
+-                    .createRenderPass(() -> "Integrate always on top depth", RenderPassLayouts.DEPTH_ONLY, mainTarget.getDepthTextureView())) {
++            try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Integrate always on top depth", RenderPassLayouts.DEPTH_ONLY, mainTarget.getDepthTextureView())) {
                  renderPass.setUniform("InSampler", depthTextureView, nearestSampler);
-                 renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.INTEGRATE_DEPTH));
-@@ -514,48 +523,78 @@
+                 renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.INTEGRATE_DEPTH, renderPass.activeSubpass()));
+                 renderPass.draw(3, 1, 0, 0);
+@@ -619,114 +582,108 @@
          return !this.finalizedGizmos.alwaysOnTopPrimitives().isEmpty();
      }
  
 -    private void executeSolid(
--        final ChunkSectionsToRender chunkSectionsToRender, final FeatureRenderDispatcher.PreparedFrame featureFrame, final RenderPass renderPass
+-        ChunkSectionsToRender chunkSectionsToRender,
+-        ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures,
+-        FeatureRenderDispatcher.PreparedFrame featureFrame,
+-        RenderPass renderPass,
+-        boolean hasWaterMask
 -    ) {
-+    private void executeSolid(ChunkSectionsToRender chunkSectionsToRender, FeatureRenderDispatcher.PreparedFrame featureFrame, RenderPass renderPass) {
++    private void executeSolid(ChunkSectionsToRender chunkSectionsToRender, ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures, FeatureRenderDispatcher.PreparedFrame featureFrame, RenderPass renderPass, boolean hasWaterMask) {
          ProfilerFiller profiler = Profiler.get();
          profiler.push("solidTerrain");
-         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
 -        chunkSectionsToRender.renderGroup(
--            ChunkSectionLayerGroup.OPAQUE, renderPass, this.chunkLayerSampler, blockAtlas, this.levelRenderState.renderWireframeTerrain
+-            ChunkSectionLayerGroup.OPAQUE,
+-            renderPass,
+-            this.chunkLayerSampler,
+-            blockAtlas,
+-            improvedFogTextures,
+-            this.levelRenderState.renderWireframeTerrain,
+-            hasWaterMask
 -        );
 +        if (Config.isShaders())
 +            net.optifine.shaders.ShadersRender.beginTerrainSolid();
-+        chunkSectionsToRender.renderGroup(ChunkSectionLayerGroup.OPAQUE, renderPass, this.chunkLayerSampler, blockAtlas, this.levelRenderState.renderWireframeTerrain);
++        chunkSectionsToRender.renderGroup(ChunkSectionLayerGroup.OPAQUE, renderPass, this.chunkLayerSampler, blockAtlas, improvedFogTextures, this.levelRenderState.renderWireframeTerrain, hasWaterMask);
 +        if (Config.isShaders())
 +            net.optifine.shaders.ShadersRender.endTerrain();
          profiler.popPush("renderSolidFeatures");
@@ -551,12 +645,37 @@
          profiler.pop();
      }
  
+     private ChunkSectionsToRender.@Nullable ImprovedFogTextures getImprovedFogTextures() {
++        if (Config.isShaders()) return null;
+         boolean improvedTransparency = this.gameRenderer.useImprovedTransparency();
+-        return this.optionsRenderState.improvedFog
+-            ? new ChunkSectionsToRender.ImprovedFogTextures(
+-                this.targets.sky.get().getColorTextureView(),
+-                improvedTransparency ? this.targets.clouds.get().getColorTextureView() : null,
+-                improvedTransparency ? this.targets.clouds.get().getDepthTextureView() : null
+-            )
+-            : null;
++        return this.optionsRenderState.improvedFog ? new ChunkSectionsToRender.ImprovedFogTextures(this.targets.sky.get().getColorTextureView(), improvedTransparency ? this.targets.clouds.get().getColorTextureView() : null, improvedTransparency ? this.targets.clouds.get().getDepthTextureView() : null) : null;
+     }
+ 
+-    private void prepareTranslucents() {
+-        if (!this.gameRenderer.useImprovedTransparency() && this.shouldRenderClouds()) {
+-            this.cloudRenderer
+-                .prepare(
+-                    this.levelRenderState.cloudColor,
+-                    this.optionsRenderState.cloudStatus,
+-                    this.levelRenderState.cloudHeight,
+-                    this.optionsRenderState.cloudRange,
+-                    this.levelRenderState.cameraRenderState.pos,
+-                    this.levelRenderState.gameTime,
+-                    this.levelRenderState.worldPartialTicks
+-                );
 +    private void executeShaderMain(ChunkSectionsToRender chunks, FeatureRenderDispatcher.PreparedFrame features, RenderTarget target) {
 +        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "OptiFine solid", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
 +            RenderSystem.bindDefaultUniforms(pass);
-+            this.executeSolid(chunks, features, pass);
++            this.executeSolid(chunks, this.getImprovedFogTextures(), features, pass, features.hasAnyWaterMask());
 +            features.executeTranslucent(pass);
-+        }
+         }
 +        Shaders.preRenderHand();
 +        RenderSystem.backupProjectionMatrix();
 +        try {
@@ -568,19 +687,21 @@
 +            Shaders.endRenderHand();
 +            RenderSystem.restoreProjectionMatrix();
 +        }
-+        if (Shaders.isParticlesBeforeDeferred()) this.renderShaderParticles();
++        if (Shaders.isParticlesBeforeDeferred())
++            this.renderShaderParticles();
 +        Shaders.preWater();
 +        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "OptiFine translucent", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
 +            RenderSystem.bindDefaultUniforms(pass);
-+            this.executeClassicTransparency(chunks, features, pass);
++            this.executeClassicTransparency(chunks, this.getImprovedFogTextures(), features, pass, features.hasAnyWaterMask());
 +        }
-+        if (!Shaders.isParticlesBeforeDeferred()) this.renderShaderParticles();
++        if (!Shaders.isParticlesBeforeDeferred())
++            this.renderShaderParticles();
 +        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "OptiFine environment", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
 +            RenderSystem.bindDefaultUniforms(pass);
 +            this.executeEnvironment(pass);
 +        }
 +    }
-+
+ 
 +    private void renderShaderParticles() {
 +        SubmitNodeStorage storage = this.gameRenderer.getHandAndScreenSubmitNodeStorage();
 +        Shaders.beginParticles();
@@ -592,24 +713,10 @@
 +        }
 +    }
 +
-     private void prepareTranslucents() {
-         CloudStatus cloudStatus = this.optionsRenderState.cloudStatus;
--        boolean shouldRenderClouds = cloudStatus != CloudStatus.OFF && ARGB.alpha(this.levelRenderState.cloudColor) > 0;
-+        boolean shouldRenderClouds = !Config.isCloudsOff() && cloudStatus != CloudStatus.OFF && ARGB.alpha(this.levelRenderState.cloudColor) > 0;
-         if (shouldRenderClouds) {
--            this.cloudRenderer
--                .prepare(
--                    this.levelRenderState.cloudColor,
--                    cloudStatus,
--                    this.levelRenderState.cloudHeight,
--                    this.optionsRenderState.cloudRange,
--                    this.levelRenderState.cameraRenderState.pos,
--                    this.levelRenderState.gameTime,
--                    this.levelRenderState.worldPartialTicks
--                );
-+            this.cloudRenderer.prepare(this.levelRenderState.cloudColor, cloudStatus, this.levelRenderState.cloudHeight + (float) this.minecraft.options.ofCloudsHeight * 128.0F, this.optionsRenderState.cloudRange, this.levelRenderState.cameraRenderState.pos, this.levelRenderState.gameTime, this.levelRenderState.worldPartialTicks);
-         }
--
++    private void prepareTranslucents() {
++        if (!this.gameRenderer.useImprovedTransparency() && (!Config.isCloudsOff() && this.shouldRenderClouds())) {
++            this.cloudRenderer.prepare(this.levelRenderState.cloudColor, this.optionsRenderState.cloudStatus, this.levelRenderState.cloudHeight + (float) this.minecraft.options.ofCloudsHeight * 128.0F, this.optionsRenderState.cloudRange, this.levelRenderState.cameraRenderState.pos, this.levelRenderState.gameTime, this.levelRenderState.worldPartialTicks);
++        }
          int renderDistance = this.optionsRenderState.renderDistance * 16;
          CameraRenderState cameraState = this.levelRenderState.cameraRenderState;
 -        this.worldBorderRenderer
@@ -619,189 +726,177 @@
          RenderSystem.resizeAllAutoStorageIndexBuffers();
      }
  
--    private void executeOit(final ChunkSectionsToRender chunkSectionsToRender, final FeatureRenderDispatcher.PreparedFrame featureFrame) {
-+    private void executeOit(ChunkSectionsToRender chunkSectionsToRender, FeatureRenderDispatcher.PreparedFrame featureFrame) {
-         boolean frameHasWaterMask = featureFrame.hasAnyWaterMask();
-         CloudStatus cloudStatus = this.optionsRenderState.cloudStatus;
--        boolean shouldRenderClouds = cloudStatus != CloudStatus.OFF && ARGB.alpha(this.levelRenderState.cloudColor) > 0;
-+        boolean shouldRenderClouds = !Config.isCloudsOff() && cloudStatus != CloudStatus.OFF && ARGB.alpha(this.levelRenderState.cloudColor) > 0;
+     private void executeOit(ChunkSectionsToRender chunkSectionsToRender, FeatureRenderDispatcher.PreparedFrame featureFrame, boolean hasWaterMask) {
+-        boolean shouldRenderClouds = this.shouldRenderClouds();
++        boolean shouldRenderClouds = (!Config.isCloudsOff() && this.shouldRenderClouds());
          int renderDistance = this.optionsRenderState.renderDistance * 16;
          CameraRenderState cameraState = this.levelRenderState.cameraRenderState;
-         GpuTextureView mainDepthTextureView = this.gameRenderer.mainRenderTarget().getDepthTextureView();
-@@ -563,29 +602,21 @@
-         if (frameHasWaterMask) {
-             this.executeOitWaterMask(featureFrame, mainTarget);
-         }
--
-         GpuTextureView depthBoundsTargetView = this.targets.depthBounds.get().getColorTextureView();
-         GpuTextureView depthBoundsCulledTargetView = this.targets.depthBoundsCulled.get().getColorTextureView();
-         GpuTextureView accumulateTargetView = this.targets.accumulate.get().getColorTextureView();
-         GpuTextureView[] transmittanceTargetViews = new GpuTextureView[OIT_TRANSMITTANCE_TARGET_COUNT];
--
-         for (int i = 0; i < OIT_TRANSMITTANCE_TARGET_COUNT; i++) {
-             transmittanceTargetViews[i] = this.targets.transmittance.get(i).get().getColorTextureView();
-         }
--
--        OitRenderPassProvider.Parameters params = new OitRenderPassProvider.Parameters(
--            depthBoundsTargetView, transmittanceTargetViews, accumulateTargetView, mainDepthTextureView
+         RenderPassDescriptor.Builder oitRenderPassBuilder = RenderPassDescriptor.builder(RenderPassLayouts.OIT);
+         oitRenderPassBuilder.withAttachment(this.gameRenderer.mainRenderTarget().getColorTextureView());
+         oitRenderPassBuilder.withAttachment(this.gameRenderer.mainRenderTarget().getDepthTextureView());
+-        GpuTextureView depthBoundsTargetView = oitRenderPassBuilder.withAttachmentDontStore(
+-            this.targets.depthBounds.get().getColorTextureView(), DEPTH_BOUNDS_CLEAR_COLOR
 -        );
-+        OitRenderPassProvider.Parameters params = new OitRenderPassProvider.Parameters(depthBoundsTargetView, transmittanceTargetViews, accumulateTargetView, mainDepthTextureView);
-         OitRenderPassProvider.Parameters cloudParams;
-         if (shouldRenderClouds) {
-             GpuTextureView cloudDepthTextureView = this.targets.oitCloudDepth.get().getDepthTextureView();
--            cloudParams = new OitRenderPassProvider.Parameters(
--                depthBoundsCulledTargetView, transmittanceTargetViews, accumulateTargetView, cloudDepthTextureView
+-        GpuTextureView depthBoundsCulledTargetView = oitRenderPassBuilder.withAttachmentDontLoadDontStore(
+-            this.targets.depthBoundsCulled.get().getColorTextureView()
+-        );
++        GpuTextureView depthBoundsTargetView = oitRenderPassBuilder.withAttachmentDontStore(this.targets.depthBounds.get().getColorTextureView(), DEPTH_BOUNDS_CLEAR_COLOR);
++        GpuTextureView depthBoundsCulledTargetView = oitRenderPassBuilder.withAttachmentDontLoadDontStore(this.targets.depthBoundsCulled.get().getColorTextureView());
+         GpuTextureView[] transmittanceTargetViews = new GpuTextureView[2];
+-
+         for (int i = 0; i < 2; i++) {
+-            transmittanceTargetViews[i] = oitRenderPassBuilder.withAttachmentDontStore(
+-                this.targets.transmittance.get(i).get().getColorTextureView(), ZERO_CLEAR_COLOR
 -            );
-+            cloudParams = new OitRenderPassProvider.Parameters(depthBoundsCulledTargetView, transmittanceTargetViews, accumulateTargetView, cloudDepthTextureView);
-         } else {
-             cloudParams = null;
++            transmittanceTargetViews[i] = oitRenderPassBuilder.withAttachmentDontStore(this.targets.transmittance.get(i).get().getColorTextureView(), ZERO_CLEAR_COLOR);
          }
 -
-         OitRenderPassProvider.Parameters terrainParams;
-         if (frameHasWaterMask) {
-             GpuTextureView terrainDepthTextureView = this.targets.oitTerrainWithWaterPatchDepth.get().getDepthTextureView();
-@@ -593,48 +624,34 @@
-         } else {
-             terrainParams = params;
-         }
+-        GpuTextureView accumulateTargetView = oitRenderPassBuilder.withAttachmentDontStore(
+-            this.targets.accumulate.get().getColorTextureView(), ZERO_CLEAR_COLOR
+-        );
++        GpuTextureView accumulateTargetView = oitRenderPassBuilder.withAttachmentDontStore(this.targets.accumulate.get().getColorTextureView(), ZERO_CLEAR_COLOR);
+         GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
+         GpuTextureView lightmap = this.gameRenderer.lightmap();
+         ChunkSectionsToRender.ImprovedFogTextures improvedFogTextures = this.getImprovedFogTextures();
 -
-         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+         try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(oitRenderPassBuilder.build())) {
+             RenderSystem.bindDefaultUniforms(renderPass);
+             renderPass.setUniform("DepthBoundsSampler", depthBoundsTargetView);
+             renderPass.setUniform("WaterMaskSampler", this.targets.waterMask.get().getColorTextureView(), nearestSampler);
 -
-         for (OitStage stage : OitStage.values()) {
-             chunkSectionsToRender.renderOit(this.chunkLayerSampler, stage, terrainParams, blockAtlas, this.gameRenderer.lightmap());
+             for (int i = 0; i < 2; i++) {
+                 renderPass.setUniform("Bins" + i, transmittanceTargetViews[i]);
+             }
 -
-             try (RenderPass renderPass = OitRenderPassProvider.createRenderPass(stage, () -> "Features, World Border, Weather", params)) {
+             for (OitStage stage : OitStage.values()) {
+                 renderPass.pushDebugGroup(() -> "Terrain");
+-                chunkSectionsToRender.renderLayers(
+-                    ChunkSectionLayerGroup.TRANSLUCENT.layers(),
+-                    this.chunkLayerSampler,
+-                    renderPass,
+-                    blockAtlas,
+-                    lightmap,
+-                    improvedFogTextures,
+-                    this.levelRenderState.renderWireframeTerrain,
+-                    stage,
+-                    hasWaterMask
+-                );
++                chunkSectionsToRender.renderLayers(ChunkSectionLayerGroup.TRANSLUCENT.layers(), this.chunkLayerSampler, renderPass, blockAtlas, lightmap, improvedFogTextures, this.levelRenderState.renderWireframeTerrain, stage, hasWaterMask);
+                 renderPass.popDebugGroup();
                  featureFrame.executeOit(stage, renderPass);
-                 this.worldBorderRenderer.renderOit(this.levelRenderState.worldBorderRenderState, cameraState.pos, renderDistance, stage, renderPass);
-                 this.weatherEffectRenderer.renderOit(stage, this.levelRenderState.weatherRenderState, renderPass);
+                 this.worldBorderRenderer.render(this.levelRenderState.worldBorderRenderState, renderPass, cameraState.pos, renderDistance, stage);
+@@ -734,7 +691,6 @@
+                 if (shouldRenderClouds) {
+                     this.blitClouds(stage, renderPass);
+                 }
+-
+                 if (stage == OitStage.DEPTH_BOUNDS) {
+                     renderPass.nextSubpass();
+                     renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.BLIT_DEPTH_BOUNDS, renderPass.activeSubpass()));
+@@ -743,16 +699,12 @@
+                     renderPass.draw(3, 1, 0, 0);
+                     renderPass.setUniform("DepthBoundsSampler", depthBoundsCulledTargetView);
+                 }
+-
+                 renderPass.nextSubpass();
              }
 -
-             if (stage == OitStage.DEPTH_BOUNDS) {
-                 this.executeDepthBoundsCull();
-                 params.setDepthBoundsTargetView(depthBoundsCulledTargetView);
-                 terrainParams.setDepthBoundsTargetView(depthBoundsCulledTargetView);
+             renderPass.setUniform("AccumulateSampler", accumulateTargetView);
+-
+             for (int i = 0; i < 2; i++) {
+                 renderPass.setUniform("Bins" + i, this.targets.transmittance.get(i).get().getColorTextureView());
              }
 -
-             if (shouldRenderClouds) {
-                 this.cloudRenderer.renderOit(cloudStatus, stage, mainDepthTextureView, cloudParams);
-             }
--
-             if (stage == OitStage.DEPTH_BOUNDS && frameHasWaterMask) {
-                 this.executeOitWaterMask(featureFrame, mainTarget);
-             }
-         }
--
-         GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-         RenderTarget renderTarget = this.gameRenderer.mainRenderTarget();
--
--        try (RenderPass renderPass = RenderSystem.getDevice()
--                .createCommandEncoder()
--                .createRenderPass(
--                    () -> "OIT Composite", renderTarget.getColorTextureView(), Optional.empty(), renderTarget.getDepthTextureView(), OptionalDouble.empty()
--                )) {
-+        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "OIT Composite", renderTarget.getColorTextureView(), Optional.empty(), renderTarget.getDepthTextureView(), OptionalDouble.empty())) {
-             RenderSystem.bindDefaultUniforms(renderPass);
-             renderPass.setUniform("Sampler0", accumulateTargetView, nearestSampler);
--
-             for (int i = 0; i < OIT_TRANSMITTANCE_TARGET_COUNT; i++) {
-                 renderPass.setUniform("Coeff" + i, this.targets.transmittance.get(i).get().getColorTextureView(), nearestSampler);
-             }
--
-             renderPass.setUniform("DepthBoundsSampler", depthBoundsTargetView, nearestSampler);
-             renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.OIT_COMPOSITE));
+             renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.OIT_COMPOSITE, renderPass.activeSubpass()));
              renderPass.draw(3, 1, 0, 0);
-@@ -645,16 +662,7 @@
-         GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-         RenderTarget depthBoundsTarget = this.targets.depthBounds.get();
-         RenderTarget depthBoundsCulledTarget = this.targets.depthBoundsCulled.get();
+         }
+@@ -760,68 +712,68 @@
+ 
+     private void executeWaterMask(FeatureRenderDispatcher.PreparedFrame featureFrame) {
+         RenderTarget waterMaskDepth = this.targets.waterMask.get();
 -
 -        try (RenderPass renderPass = RenderSystem.getDevice()
 -                .createCommandEncoder()
--                .createRenderPass(
--                    () -> "OIT cull Depth Bounds",
--                    depthBoundsCulledTarget.getColorTextureView(),
--                    Optional.empty(),
--                    this.gameRenderer.mainRenderTarget().getDepthTextureView(),
--                    OptionalDouble.empty()
--                )) {
-+        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "OIT cull Depth Bounds", depthBoundsCulledTarget.getColorTextureView(), Optional.empty(), this.gameRenderer.mainRenderTarget().getDepthTextureView(), OptionalDouble.empty())) {
+-                .createRenderPass(() -> "Water mask", RenderPassLayouts.WATER_MASK, waterMaskDepth.getColorTextureView())) {
++        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Water mask", RenderPassLayouts.WATER_MASK, waterMaskDepth.getColorTextureView())) {
              RenderSystem.bindDefaultUniforms(renderPass);
-             renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.BLIT_DEPTH_BOUNDS));
-             renderPass.setUniform("InSampler", depthBoundsTarget.getColorTextureView(), nearestSampler);
-@@ -665,11 +673,10 @@
-         }
-     }
- 
--    private void executeOitWaterMask(final FeatureRenderDispatcher.PreparedFrame featureFrame, final RenderTarget mainTarget) {
-+    private void executeOitWaterMask(FeatureRenderDispatcher.PreparedFrame featureFrame, RenderTarget mainTarget) {
-         GpuSampler nearestSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-         RenderTarget terrainTarget = this.targets.oitTerrainWithWaterPatchDepth.get();
-         RenderPassDescriptor descriptor = RenderPassDescriptor.builder(() -> "Water mask").withDepthAttachment(terrainTarget.getDepthTextureView()).build();
--
-         try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(descriptor)) {
-             RenderSystem.bindDefaultUniforms(renderPass);
-             renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.BLIT_DEPTH));
-@@ -679,50 +686,56 @@
+             featureFrame.executeWaterMask(renderPass);
          }
      }
  
 -    private void executeClassicTransparency(
--        final ChunkSectionsToRender chunkSectionsToRender, final FeatureRenderDispatcher.PreparedFrame featureFrame, final RenderPass renderPass
+-        ChunkSectionsToRender chunkSectionsToRender,
+-        ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures,
+-        FeatureRenderDispatcher.PreparedFrame featureFrame,
+-        RenderPass renderPass,
+-        boolean hasWaterMask
 -    ) {
-+    private void executeClassicTransparency(ChunkSectionsToRender chunkSectionsToRender, FeatureRenderDispatcher.PreparedFrame featureFrame, RenderPass renderPass) {
++    private void executeClassicTransparency(ChunkSectionsToRender chunkSectionsToRender, ChunkSectionsToRender.@Nullable ImprovedFogTextures improvedFogTextures, FeatureRenderDispatcher.PreparedFrame featureFrame, RenderPass renderPass, boolean hasWaterMask) {
          ProfilerFiller profiler = Profiler.get();
-         CloudStatus cloudStatus = this.optionsRenderState.cloudStatus;
--        boolean shouldRenderClouds = cloudStatus != CloudStatus.OFF && ARGB.alpha(this.levelRenderState.cloudColor) > 0;
-+        boolean shouldRenderClouds = !Config.isCloudsOff() && cloudStatus != CloudStatus.OFF && ARGB.alpha(this.levelRenderState.cloudColor) > 0;
+-        boolean shouldRenderClouds = this.shouldRenderClouds();
++        boolean shouldRenderClouds = (!Config.isCloudsOff() && this.shouldRenderClouds());
          int renderDistance = this.optionsRenderState.renderDistance * 16;
          profiler.push("renderTranslucentFeatures");
 +        if (!Config.isShaders())
          featureFrame.executeTranslucent(renderPass);
          profiler.pop();
-         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
          profiler.push("translucentTerrain");
 -        chunkSectionsToRender.renderGroup(
--            ChunkSectionLayerGroup.TRANSLUCENT, renderPass, this.chunkLayerSampler, blockAtlas, this.levelRenderState.renderWireframeTerrain
+-            ChunkSectionLayerGroup.TRANSLUCENT,
+-            renderPass,
+-            this.chunkLayerSampler,
+-            blockAtlas,
+-            improvedFogTextures,
+-            this.levelRenderState.renderWireframeTerrain,
+-            hasWaterMask
 -        );
 +        if (Config.isShaders())
-+            Shaders.renderTranslucentTerrain(() -> chunkSectionsToRender.renderGroup(ChunkSectionLayerGroup.TRANSLUCENT, renderPass, this.chunkLayerSampler, blockAtlas, this.levelRenderState.renderWireframeTerrain));
++            Shaders.renderTranslucentTerrain(() -> chunkSectionsToRender.renderGroup(ChunkSectionLayerGroup.TRANSLUCENT, renderPass, this.chunkLayerSampler, blockAtlas, improvedFogTextures, this.levelRenderState.renderWireframeTerrain, hasWaterMask));
 +        else
-+            chunkSectionsToRender.renderGroup(ChunkSectionLayerGroup.TRANSLUCENT, renderPass, this.chunkLayerSampler, blockAtlas, this.levelRenderState.renderWireframeTerrain);
++            chunkSectionsToRender.renderGroup(ChunkSectionLayerGroup.TRANSLUCENT, renderPass, this.chunkLayerSampler, blockAtlas, improvedFogTextures, this.levelRenderState.renderWireframeTerrain, hasWaterMask);
          profiler.pop();
          featureFrame.executeTranslucentAfterTerrain(renderPass);
-+        if (!Config.isShaders()) this.executeEnvironment(renderPass);
+-        if (shouldRenderClouds) {
++        if (!Config.isShaders() && shouldRenderClouds) {
+             this.cloudRenderer.render(this.optionsRenderState.cloudStatus, renderPass);
+         }
++        Vec3 cameraPos = this.levelRenderState.cameraRenderState.pos;
++        if (!Config.isShaders())
++            this.weatherEffectRenderer.render(this.levelRenderState.weatherRenderState, renderPass, null);
++        if (!Config.isShaders())
++            this.worldBorderRenderer.render(this.levelRenderState.worldBorderRenderState, renderPass, cameraPos, renderDistance, null);
 +    }
-+
+ 
 +    private void executeEnvironment(RenderPass renderPass) {
 +        CloudStatus cloudStatus = this.optionsRenderState.cloudStatus;
 +        boolean shouldRenderClouds = !Config.isCloudsOff() && cloudStatus != CloudStatus.OFF && ARGB.alpha(this.levelRenderState.cloudColor) > 0;
 +        int renderDistance = this.optionsRenderState.renderDistance * 16;
-         if (shouldRenderClouds) {
++        if (shouldRenderClouds) {
 +            if (Config.isShaders())
 +                Shaders.beginClouds();
-             this.cloudRenderer.render(cloudStatus, renderPass);
++            this.cloudRenderer.render(cloudStatus, renderPass);
 +            if (Config.isShaders())
 +                Shaders.endClouds();
-         }
--
++        }
          Vec3 cameraPos = this.levelRenderState.cameraRenderState.pos;
 +        if (Config.isShaders())
 +            Shaders.beginWeather();
-         this.weatherEffectRenderer.render(this.levelRenderState.weatherRenderState, renderPass);
+         this.weatherEffectRenderer.render(this.levelRenderState.weatherRenderState, renderPass, null);
 +        if (Config.isShaders())
 +            Shaders.endWeather();
-         this.worldBorderRenderer.render(this.levelRenderState.worldBorderRenderState, renderPass, cameraPos, renderDistance);
+         this.worldBorderRenderer.render(this.levelRenderState.worldBorderRenderState, renderPass, cameraPos, renderDistance, null);
      }
  
--    private void executeOutline(final FeatureRenderDispatcher.PreparedFrame featureFrame) {
-+    private void executeOutline(FeatureRenderDispatcher.PreparedFrame featureFrame) {
+     private void executeOutline(FeatureRenderDispatcher.PreparedFrame featureFrame) {
          if (this.currentFrameRendersEntityOutline) {
 -            try (RenderPass renderPass = RenderSystem.getDevice()
 -                    .createCommandEncoder()
 -                    .createRenderPass(
--                        () -> "Outline", this.entityOutlineTarget.getColorTextureView(), Optional.of(ZERO_CLEAR_COLOR), null, OptionalDouble.empty()
+-                        () -> "Outline", RenderPassLayouts.COLOR_ONLY, this.entityOutlineTarget.getColorTextureView(), Optional.of(ZERO_CLEAR_COLOR)
 -                    )) {
-+            try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Outline", this.entityOutlineTarget.getColorTextureView(), Optional.of(ZERO_CLEAR_COLOR), null, OptionalDouble.empty())) {
++            try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Outline", RenderPassLayouts.COLOR_ONLY, this.entityOutlineTarget.getColorTextureView(), Optional.of(ZERO_CLEAR_COLOR))) {
                  RenderSystem.bindDefaultUniforms(renderPass);
                  featureFrame.executeOutline(renderPass);
              }
@@ -809,43 +904,34 @@
      }
  
 -    private int extractSectionDrawGroups(
--        final boolean respectTranslucentOrder,
--        final List<DynamicGpuData.ChunkSectionInfo> sectionInfos,
--        final Map<ChunkSectionLayer, List<LevelRenderer.ChunkDrawGroup>> drawGroups
+-        boolean respectTranslucentOrder,
+-        List<DynamicGpuData.ChunkSectionInfo> sectionInfos,
+-        Map<ChunkSectionLayer, List<LevelRenderer.ChunkDrawGroup>> drawGroups
 -    ) {
 +    private int extractSectionDrawGroups(boolean respectTranslucentOrder, List<DynamicGpuData.ChunkSectionInfo> sectionInfos, Map<ChunkSectionLayer, List<LevelRenderer.ChunkDrawGroup>> drawGroups) {
          int largestIndexCount = 0;
          Int2ObjectOpenHashMap<LevelRenderer.ChunkDrawGroup> drawGroupCache = new Int2ObjectOpenHashMap<>();
          if (this.sectionRenderDispatcher != null) {
-@@ -730,26 +743,19 @@
-             long fadeDuration = Util.toMillis(this.optionsRenderState.chunkSectionFadeInTime);
+@@ -830,17 +782,15 @@
              long now = Util.getMillis();
              int lastTransparentGroupHash = 0;
+             int formatSizeBytes = BindGroupLayouts.TERRAIN_VERTEX_TEXEL_FORMAT.blockSize();
 -
              try {
                  for (SectionRenderDispatcher.RenderSection section : this.visibleSections) {
                      SectionMesh sectionMesh = section.getSectionMesh();
                      BlockPos renderOffset = section.getRenderOrigin();
-                     int sectionInfoDataIndex = -1;
 -
                      for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
                          SectionMesh.SectionDraw draw = sectionMesh.getSectionDraw(layer);
                          SectionRenderDispatcher.RenderSectionBufferSlice slice = this.sectionRenderDispatcher.getRenderSectionSlice(sectionMesh, layer);
                          if (slice != null && draw != null && (!draw.hasCustomIndexBuffer() || slice.indexBuffer() != null)) {
-                             if (sectionInfoDataIndex == -1) {
-                                 sectionInfoDataIndex = sectionInfos.size();
--                                sectionInfos.add(
--                                    new DynamicGpuData.ChunkSectionInfo(
--                                        renderOffset.getX(), renderOffset.getY(), renderOffset.getZ(), section.getVisibility(now, fadeDuration)
--                                    )
--                                );
-+                                sectionInfos.add(new DynamicGpuData.ChunkSectionInfo(renderOffset.getX(), renderOffset.getY(), renderOffset.getZ(), section.getVisibility(now, fadeDuration)));
-                             }
--
-                             int combinedHash = 173;
-                             VertexFormat vertexFormat = layer.pipeline(false).getVertexFormatBinding(0);
+-                            int combinedHash = 173;
++                            int combinedHash = 173 + layer.ordinal();
                              GpuBuffer vertexBuffer = slice.vertexBuffer();
-@@ -761,7 +767,6 @@
+                             combinedHash = 31 * combinedHash + vertexBuffer.hashCode();
+                             int firstIndex = 0;
+@@ -850,7 +800,6 @@
                                  if (draw.indexCount() > largestIndexCount) {
                                      largestIndexCount = draw.indexCount();
                                  }
@@ -853,7 +939,7 @@
                                  indexBuffer = null;
                                  indexType = null;
                              } else {
-@@ -769,29 +774,23 @@
+@@ -858,44 +807,29 @@
                                  indexType = draw.indexType();
                                  combinedHash = 31 * combinedHash + indexBuffer.hashCode();
                                  combinedHash = 31 * combinedHash + indexType.hashCode();
@@ -861,8 +947,26 @@
 +                                firstIndex = (int) (slice.indexBufferOffset() / indexType.bytes);
                              }
 -
--                            int baseVertex = (int)(slice.vertexBufferOffset() / vertexFormat.getVertexSize());
-+                            int baseVertex = (int) (slice.vertexBufferOffset() / vertexFormat.getVertexSize());
+-                            long faceCount = Long.divideUnsigned(draw.indexCount(), 6L);
+-                            long bakedFaceStartOffset = slice.vertexBufferOffset() + faceCount * layer.vertexBufferFaceSize();
+-                            int vertexStartIndex = (int)Long.divideUnsigned(slice.vertexBufferOffset(), formatSizeBytes);
+-                            int bakedFaceStartIndex = (int)Long.divideUnsigned(bakedFaceStartOffset, formatSizeBytes);
++                            int stride = com.mojang.blaze3d.vertex.DefaultVertexFormat.BLOCK.getVertexSize();
++                            if (slice.vertexBufferOffset() % stride != 0)
++                                throw new IllegalStateException("Unaligned expanded terrain allocation");
++                            int baseVertex = Math.toIntExact(slice.vertexBufferOffset() / stride);
+                             int sectionInfoDataIndex = sectionInfos.size();
+-                            sectionInfos.add(
+-                                new DynamicGpuData.ChunkSectionInfo(
+-                                    renderOffset.getX(),
+-                                    renderOffset.getY(),
+-                                    renderOffset.getZ(),
+-                                    section.getVisibility(now, fadeDuration),
+-                                    vertexStartIndex,
+-                                    bakedFaceStartIndex
+-                                )
+-                            );
++                            sectionInfos.add(new DynamicGpuData.ChunkSectionInfo(renderOffset.getX(), renderOffset.getY(), renderOffset.getZ(), section.getVisibility(now, fadeDuration), 0, 0));
                              LevelRenderer.ChunkDrawGroup drawGroup = null;
                              if (layer.translucent() && respectTranslucentOrder) {
                                  if (combinedHash == lastTransparentGroupHash) {
@@ -883,10 +987,12 @@
                                  drawGroups.get(layer).add(drawGroup);
                              }
 -
-                             drawGroup.draws.add(new DynamicGpuData.IndexedDraw(draw.indexCount(), 1, firstIndex, baseVertex, sectionInfoDataIndex));
+-                            drawGroup.draws.add(new DynamicGpuData.IndexedDraw(draw.indexCount(), 1, firstIndex, 0, sectionInfoDataIndex));
++                            drawGroup.draws.add(new DynamicGpuData.IndexedDraw(draw.indexCount(), 1, firstIndex, baseVertex, sectionInfoDataIndex));
                          }
                      }
-@@ -800,68 +799,51 @@
+                 }
+@@ -903,59 +837,43 @@
                  this.sectionRenderDispatcher.unlock();
              }
          }
@@ -894,21 +1000,20 @@
          return largestIndexCount;
      }
  
--    public ChunkSectionsToRender prepareChunkRenders(final Matrix4fc modelViewMatrix, final boolean respectTranslucentOrder) {
-+    public ChunkSectionsToRender prepareChunkRenders(Matrix4fc modelViewMatrix, boolean respectTranslucentOrder) {
-+        if (Config.isShaders() || Config.isMultiTexture() || Config.isRenderRegions() || net.optifine.SmartAnimations.isActive())
+     public ChunkSectionsToRender prepareChunkRenders(Matrix4fc modelViewMatrix, boolean respectTranslucentOrder) {
++        if (this.sectionRenderDispatcher != null)
 +            return this.prepareOptiFineChunkRenders(modelViewMatrix, respectTranslucentOrder);
          Map<ChunkSectionLayer, List<LevelRenderer.ChunkDrawGroup>> drawGroups = Util.makeEnumMap(ChunkSectionLayer.class, var0 -> new ReferenceArrayList<>());
          List<DynamicGpuData.ChunkSectionInfo> sectionInfos = new ArrayList<>();
-         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
          int textureAtlasWidth = blockAtlas.getWidth(0);
          int textureAtlasHeight = blockAtlas.getHeight(0);
          int largestIndexCount = this.extractSectionDrawGroups(respectTranslucentOrder, sectionInfos, drawGroups);
--        Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> flattenDraws = Util.makeEnumMap(
+-        Map<ChunkSectionLayer, List<ChunkSectionsToRender.DrawSeparateDrawGroup>> destDrawGroups = Util.makeEnumMap(
 -            ChunkSectionLayer.class, layerx -> new ReferenceArrayList<>()
 -        );
 -
-+        Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> flattenDraws = Util.makeEnumMap(ChunkSectionLayer.class, layerx -> new ReferenceArrayList<>());
++        Map<ChunkSectionLayer, List<ChunkSectionsToRender.DrawSeparateDrawGroup>> destDrawGroups = Util.makeEnumMap(ChunkSectionLayer.class, layerx -> new ReferenceArrayList<>());
          for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
              List<LevelRenderer.ChunkDrawGroup> sortedDrawGroups = drawGroups.get(layer);
              if (layer.translucent() && respectTranslucentOrder) {
@@ -916,29 +1021,29 @@
              }
 -
              for (LevelRenderer.ChunkDrawGroup drawGroup : sortedDrawGroups) {
-                 List<RenderPass.Draw<GpuBufferSlice[]>> dest = flattenDraws.get(layer);
                  List<DynamicGpuData.IndexedDraw> sortedDraws = drawGroup.draws;
                  if (layer.translucent() && respectTranslucentOrder) {
                      sortedDraws = sortedDraws.reversed();
                  }
 -
+                 List<RenderPass.Draw<GpuBufferSlice[]>> destDraws = new ArrayList<>(sortedDraws.size());
+-
                  for (DynamicGpuData.IndexedDraw draw : sortedDraws) {
                      int sectionInfoDataIndex = draw.baseInstance();
-                     GpuBuffer indexBuffer = drawGroup.indexBuffer == null ? null : drawGroup.indexBuffer().buffer();
--                    dest.add(
+-                    destDraws.add(
 -                        new RenderPass.Draw<>(
--                            0,
--                            drawGroup.vertexBuffer.buffer(),
--                            indexBuffer,
--                            drawGroup.indexType,
 -                            draw.firstIndex(),
 -                            draw.indexCount(),
 -                            draw.baseVertex(),
 -                            (sectionUbos, uploader) -> uploader.setUniform("ChunkSection", sectionUbos[sectionInfoDataIndex])
 -                        )
 -                    );
-+                    dest.add(new RenderPass.Draw<>(0, drawGroup.vertexBuffer.buffer(), indexBuffer, drawGroup.indexType, draw.firstIndex(), draw.indexCount(), draw.baseVertex(), (sectionUbos, uploader) -> uploader.setUniform("ChunkSection", sectionUbos[sectionInfoDataIndex])));
++                    destDraws.add(new RenderPass.Draw<>(draw.firstIndex(), draw.indexCount(), draw.baseVertex(), (sectionUbos, uploader) -> uploader.setUniform("ChunkSection", sectionUbos[sectionInfoDataIndex])));
                  }
+-
+-                destDrawGroups.get(layer)
+-                    .add(new ChunkSectionsToRender.DrawSeparateDrawGroup(drawGroup.vertexBuffer, drawGroup.indexBuffer, drawGroup.indexType, destDraws));
++                destDrawGroups.get(layer).add(new ChunkSectionsToRender.DrawSeparateDrawGroup(drawGroup.vertexBuffer, drawGroup.indexBuffer, drawGroup.indexType, destDraws));
              }
          }
 -
@@ -949,20 +1054,10 @@
              autoIndices.requestIndexCount(largestIndexCount);
          }
 -
-         return new ChunkSectionsToRender.DrawSeparate(terrainTransformUbo, flattenDraws, largestIndexCount, chunkSectionInfos);
+         return new ChunkSectionsToRender.DrawSeparate(terrainTransformUbo, destDrawGroups, largestIndexCount, chunkSectionInfos);
      }
  
--    public void addTransientBlock(final long blockNode, final TransientBlockRenderState state) {
-+    public void addTransientBlock(long blockNode, TransientBlockRenderState state) {
-         this.transientBlocks.put(blockNode, state);
-     }
- 
--    public void removeTransientBlocksInSection(final long sectionNode, final long compileTaskStartTimeNs) {
-+    public void removeTransientBlocksInSection(long sectionNode, long compileTaskStartTimeNs) {
-         this.transientBlockRemovalQueue.add(new TransientBlockRenderState.Removal(sectionNode, compileTaskStartTimeNs));
-     }
- 
-@@ -871,20 +853,13 @@
+@@ -973,20 +891,13 @@
              if (removal == null) {
                  return;
              }
@@ -984,12 +1079,9 @@
                  if (SectionPos.blockToSection(entry.getLongKey()) == removal.sectionNode()) {
                      iterator.remove();
                  }
-@@ -892,78 +867,61 @@
-         }
-     }
+@@ -996,68 +907,51 @@
  
--    public ChunkSectionsToRender prepareChunkRendersIndirect(final Matrix4fc modelViewMatrix, final boolean respectTranslucentOrder) {
-+    public ChunkSectionsToRender prepareChunkRendersIndirect(Matrix4fc modelViewMatrix, boolean respectTranslucentOrder) {
+     public ChunkSectionsToRender prepareChunkRendersIndirect(Matrix4fc modelViewMatrix, boolean respectTranslucentOrder) {
          EnumMap<ChunkSectionLayer, List<LevelRenderer.ChunkDrawGroup>> drawGroups = new EnumMap<>(ChunkSectionLayer.class);
 -
          for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
@@ -997,7 +1089,7 @@
          }
 -
          List<DynamicGpuData.ChunkSectionInfo> sectionInfos = new ArrayList<>();
-         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+         GpuTextureView blockAtlas = this.textureManager.getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
          int textureAtlasWidth = blockAtlas.getWidth(0);
          int textureAtlasHeight = blockAtlas.getHeight(0);
          int largestIndexCount = this.extractSectionDrawGroups(respectTranslucentOrder, sectionInfos, drawGroups);
@@ -1057,8 +1149,7 @@
          return new ChunkSectionsToRender.DrawIndirect(terrainTransformUbo, indirectDraws, largestIndexCount, chunkSectionInfos);
      }
  
--    private void compileSections(final CameraRenderState camera) {
-+    private void compileSections(CameraRenderState camera) {
+@@ -1065,7 +959,7 @@
          ProfilerFiller profiler = Profiler.get();
          profiler.push("populateSectionsToCompile");
          BlockPos cameraPosition = camera.blockPos;
@@ -1067,7 +1158,7 @@
          for (SectionUpdateRenderState state : this.levelRenderState.sectionUpdateRenderStates) {
              BlockPos center = SectionPos.of(state.sectionNode()).center();
              double distSqr = center.distSqr(cameraPosition);
-@@ -974,9 +932,8 @@
+@@ -1076,9 +970,8 @@
              } else if (this.optionsRenderState.prioritizeChunkUpdates == PrioritizeChunkUpdates.PLAYER_AFFECTED) {
                  rebuildSync = state.playerChanged();
              }
@@ -1078,25 +1169,28 @@
                  profiler.push("compileSectionSynchronously");
                  section.compileSync(state.region());
                  profiler.pop();
-@@ -984,35 +941,33 @@
+@@ -1086,35 +979,36 @@
                  section.compileAsync(state.region());
              }
          }
 -
++        // A region snapshot is owned by its compile task after scheduling. The
++        // visible-chunk loading loop can compile again before the next extract.
++        this.levelRenderState.sectionUpdateRenderStates.clear();
 +        net.optifine.Lagometer.timerChunkUpdate.end();
          profiler.popPush("scheduleTranslucentResort");
          this.scheduleTranslucentSectionResort(camera.pos);
          profiler.pop();
      }
  
--    private void checkPoseStack(final PoseStack poseStack) {
+-    private void checkPoseStack(PoseStack poseStack) {
 +    public void checkPoseStack(PoseStack poseStack) {
          if (!poseStack.isEmpty()) {
              throw new IllegalStateException("Pose stack not empty");
          }
      }
  
--    private void submitEntities(final PoseStack poseStack, final LevelRenderState levelRenderState, final SubmitNodeCollector output) {
+-    private void submitEntities(PoseStack poseStack, LevelRenderState levelRenderState, SubmitNodeCollector output) {
 +    public void submitEntities(PoseStack poseStack, LevelRenderState levelRenderState, SubmitNodeCollector output) {
          Vec3 cameraPos = levelRenderState.cameraRenderState.pos;
          double camX = cameraPos.x();
@@ -1108,7 +1202,7 @@
          }
      }
  
--    private void submitBlockEntities(final PoseStack poseStack, final LevelRenderState levelRenderState, final SubmitNodeCollector submitNodeCollector) {
+-    private void submitBlockEntities(PoseStack poseStack, LevelRenderState levelRenderState, SubmitNodeCollector submitNodeCollector) {
 +    public void submitBlockEntities(PoseStack poseStack, LevelRenderState levelRenderState, SubmitNodeCollector submitNodeCollector) {
          Vec3 cameraPos = levelRenderState.cameraRenderState.pos;
          double camX = cameraPos.x();
@@ -1118,16 +1212,7 @@
          for (BlockEntityRenderState renderState : levelRenderState.blockEntityRenderStates) {
              BlockPos blockPos = renderState.blockPos;
              poseStack.pushPose();
-@@ -1022,7 +977,7 @@
-         }
-     }
- 
--    private void submitBlockDestroyAnimation(final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final LevelRenderState levelRenderState) {
-+    private void submitBlockDestroyAnimation(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, LevelRenderState levelRenderState) {
-         if (!levelRenderState.blockBreakingRenderStates.isEmpty()) {
-             Vec3 cameraPos = levelRenderState.cameraRenderState.pos;
-             double camX = cameraPos.x();
-@@ -1030,7 +985,6 @@
+@@ -1132,7 +1026,6 @@
              double camZ = cameraPos.z();
              List<BlockStateModelPart> parts = new ArrayList<>();
              RandomSource random = RandomSource.createThreadLocalInstance();
@@ -1135,16 +1220,7 @@
              for (BlockBreakingRenderState state : levelRenderState.blockBreakingRenderStates) {
                  if (state.blockState().getRenderShape() == RenderShape.MODEL) {
                      BlockPos pos = state.blockPos();
-@@ -1048,7 +1002,7 @@
-         }
-     }
- 
--    private void submitTransientBlocks(final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final LevelRenderState levelRenderState) {
-+    private void submitTransientBlocks(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, LevelRenderState levelRenderState) {
-         this.performTransientBlockRemovals();
-         ObjectIterator<Entry<TransientBlockRenderState>> iterator = this.transientBlocks.long2ObjectEntrySet().fastIterator();
-         long currentTimeMs = Util.getMillis();
-@@ -1056,7 +1010,6 @@
+@@ -1158,7 +1051,6 @@
          double camX = cameraPos.x();
          double camY = cameraPos.y();
          double camZ = cameraPos.z();
@@ -1152,12 +1228,8 @@
          while (iterator.hasNext()) {
              Entry<TransientBlockRenderState> entry = iterator.next();
              TransientBlockRenderState state = entry.getValue();
-@@ -1072,9 +1025,13 @@
-         }
-     }
- 
--    private void submitBlockOutline(final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final LevelRenderState levelRenderState) {
-+    private void submitBlockOutline(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, LevelRenderState levelRenderState) {
+@@ -1177,6 +1069,10 @@
+     private void submitBlockOutline(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, LevelRenderState levelRenderState) {
          BlockOutlineRenderState state = levelRenderState.blockOutlineRenderState;
          if (state != null) {
 +            if (state.customRenderer() != null) {
@@ -1167,15 +1239,15 @@
              Vec3 cameraPos = levelRenderState.cameraRenderState.pos;
              BlockPos pos = state.pos();
              poseStack.pushPose();
-@@ -1082,7 +1039,6 @@
+@@ -1184,7 +1080,6 @@
              if (state.highContrast()) {
-                 this.submitHitOutline(poseStack, submitNodeCollector, RenderTypes.secondaryBlockOutline(), state, -16777216, 7.0F, state.isTranslucent());
+                 this.submitHitOutline(poseStack, submitNodeCollector, RenderTypes.lines(), state, -16777216, 7.0F, state.isTranslucent());
              }
 -
              int outlineColor = state.highContrast() ? -11010079 : ARGB.black(102);
              RenderType blockOutlineRenderType;
              if (state.highContrast()) {
-@@ -1092,54 +1048,30 @@
+@@ -1194,47 +1089,24 @@
              } else {
                  blockOutlineRenderType = RenderTypes.linesTranslucent();
              }
@@ -1195,16 +1267,17 @@
      }
  
 -    private void submitHitOutline(
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final RenderType renderType,
--        final BlockOutlineRenderState state,
--        final int color,
--        final float width,
--        final boolean afterTerrain
+-        PoseStack poseStack,
+-        SubmitNodeCollector submitNodeCollector,
+-        RenderType renderType,
+-        BlockOutlineRenderState state,
+-        int color,
+-        float width,
+-        boolean afterTerrain
 -    ) {
 +    private void submitHitOutline(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, RenderType renderType, BlockOutlineRenderState state, int color, float width, boolean afterTerrain) {
-+        if (state.blockState() != null && Config.isCustomEntityModels() && net.optifine.entity.model.CustomEntityModels.isCustomModel(state.blockState())) return;
++        if (state.blockState() != null && Config.isCustomEntityModels() && net.optifine.entity.model.CustomEntityModels.isCustomModel(state.blockState()))
++            return;
          if (SharedConstants.DEBUG_SHAPES) {
              submitNodeCollector.submitShapeOutline(poseStack, state.shape(), renderType, -1, width, afterTerrain);
              if (state.collisionShape() != null) {
@@ -1229,15 +1302,7 @@
              }
          } else {
              submitNodeCollector.submitShapeOutline(poseStack, state.shape(), renderType, color, width, afterTerrain);
-         }
-     }
- 
--    public void resize(final int width, final int height) {
-+    public void resize(int width, int height) {
-         this.sectionOcclusionGraph.invalidate();
-         this.entityOutlineTarget.resize(width, height);
-     }
-@@ -1155,11 +1087,9 @@
+@@ -1257,11 +1129,9 @@
          if (this.skyRenderer != null) {
              this.skyRenderer.close();
          }
@@ -1249,17 +1314,10 @@
          this.worldBorderRenderer.close();
          this.cloudRenderer.close();
          this.weatherEffectRenderer.close();
-@@ -1167,85 +1097,62 @@
- 
-     public void blitEntityOutline() {
-         if (this.currentFrameRendersEntityOutline) {
--            this.entityOutlineTarget
--                .blitAndBlendToTexture(this.gameRenderer.mainRenderTarget().getColorTextureView(), this.gameRenderer.mainRenderTarget().getDepthTextureView());
-+            this.entityOutlineTarget.blitAndBlendToTexture(this.gameRenderer.mainRenderTarget().getColorTextureView(), this.gameRenderer.mainRenderTarget().getDepthTextureView());
-         }
+@@ -1274,37 +1144,28 @@
      }
  
--    public void invalidateCompiledGeometry(final ClientLevel level, final Options options, final Camera camera, final BlockColors blockColors) {
+     public void invalidateCompiledGeometry(ClientLevel level, Options options, Camera camera, BlockColors blockColors) {
 -        SectionCompiler sectionCompiler = new SectionCompiler(
 -            options.ambientOcclusion().get(),
 -            options.cutoutLeaves().get(),
@@ -1267,7 +1325,6 @@
 -            this.modelManager.getFluidStateModelSet(),
 -            blockColors
 -        );
-+    public void invalidateCompiledGeometry(ClientLevel level, Options options, Camera camera, BlockColors blockColors) {
 +        if (this.viewArea != null) {
 +            this.viewArea.releaseAllBuffers();
 +        }
@@ -1311,12 +1368,7 @@
          this.sectionOcclusionGraph().waitAndReset(this.viewArea);
          this.clearVisibleSections();
          SectionPos cameraSectionPos = SectionPos.of(camera.position());
-         this.viewArea.repositionCamera(cameraSectionPos);
-     }
- 
--    private void scheduleTranslucentSectionResort(final Vec3 cameraPos) {
-+    private void scheduleTranslucentSectionResort(Vec3 cameraPos) {
-         if (!this.visibleSections.isEmpty()) {
+@@ -1316,33 +1177,24 @@
              BlockPos cameraBlockPos = BlockPos.containing(cameraPos);
              boolean blockPosChanged = !cameraBlockPos.equals(this.lastTranslucentSortBlockPos);
              TranslucencyPointOfView pointOfView = new TranslucencyPointOfView();
@@ -1338,11 +1390,7 @@
      }
  
 -    private void scheduleResort(
--        final SectionRenderDispatcher.RenderSection section,
--        final TranslucencyPointOfView pointOfView,
--        final Vec3 cameraPos,
--        final boolean blockPosChanged,
--        final boolean isNearby
+-        SectionRenderDispatcher.RenderSection section, TranslucencyPointOfView pointOfView, Vec3 cameraPos, boolean blockPosChanged, boolean isNearby
 -    ) {
 +    private void scheduleResort(SectionRenderDispatcher.RenderSection section, TranslucencyPointOfView pointOfView, Vec3 cameraPos, boolean blockPosChanged, boolean isNearby) {
          pointOfView.set(cameraPos, section.getSectionNode());
@@ -1356,7 +1404,7 @@
              section.resortTransparency();
          }
      }
-@@ -1253,6 +1160,7 @@
+@@ -1350,6 +1202,7 @@
      public void clearVisibleSections() {
          this.visibleSections.clear();
          this.nearbyVisibleSections.clear();
@@ -1364,7 +1412,7 @@
      }
  
      public void resetLevelRenderData() {
-@@ -1260,11 +1168,9 @@
+@@ -1357,11 +1210,9 @@
              this.viewArea.releaseAllBuffers();
              this.viewArea = null;
          }
@@ -1376,12 +1424,7 @@
          this.sectionRenderDispatcher = null;
          this.sectionOcclusionGraph.waitAndReset(null);
          this.clearVisibleSections();
-@@ -1274,18 +1180,16 @@
-         return this.sectionRenderDispatcher == null || this.sectionRenderDispatcher.isQueueEmpty();
-     }
- 
--    public boolean isSectionCompiledAndVisible(final BlockPos blockPos, final long chunkFadeDuration) {
-+    public boolean isSectionCompiledAndVisible(BlockPos blockPos, long chunkFadeDuration) {
+@@ -1375,14 +1226,12 @@
          if (this.viewArea == null) {
              return false;
          }
@@ -1399,7 +1442,7 @@
          return this.sectionRenderDispatcher;
      }
  
-@@ -1301,7 +1205,8 @@
+@@ -1398,7 +1247,8 @@
          return this.cloudRenderer;
      }
  
@@ -1409,7 +1452,7 @@
          return this.skyRenderer;
      }
  
-@@ -1313,7 +1218,8 @@
+@@ -1410,7 +1260,8 @@
          return this.worldBorderRenderer;
      }
  
@@ -1419,7 +1462,7 @@
          return this.viewArea;
      }
  
-@@ -1345,25 +1251,421 @@
+@@ -1442,11 +1293,9 @@
          DrawableGizmoPrimitives standardPrimitives = new DrawableGizmoPrimitives();
          DrawableGizmoPrimitives alwaysOnTopPrimitives = new DrawableGizmoPrimitives();
          long currentMillis = Util.getMillis();
@@ -1431,23 +1474,18 @@
          this.finalizedGizmos = new LevelRenderer.FinalizedGizmos(standardPrimitives, alwaysOnTopPrimitives);
      }
  
--    public void addMainThreadGizmos(final List<SimpleGizmoCollector.GizmoInstance> mainThreadGizmos) {
-+    public void addMainThreadGizmos(List<SimpleGizmoCollector.GizmoInstance> mainThreadGizmos) {
+@@ -1454,11 +1303,415 @@
          this.renderThreadGizmos.addTemporaryGizmos(mainThreadGizmos);
      }
  
-     @OnlyIn(Dist.CLIENT)
 -    private record ChunkDrawGroup(
 -        GpuBufferSlice vertexBuffer, @Nullable GpuBufferSlice indexBuffer, @Nullable IndexType indexType, List<DynamicGpuData.IndexedDraw> draws
 -    ) {
 +    private record ChunkDrawGroup(GpuBufferSlice vertexBuffer, @Nullable GpuBufferSlice indexBuffer, @Nullable IndexType indexType, List<DynamicGpuData.IndexedDraw> draws) {
      }
  
-     @OnlyIn(Dist.CLIENT)
      private record FinalizedGizmos(DrawableGizmoPrimitives standardPrimitives, DrawableGizmoPrimitives alwaysOnTopPrimitives) {
      }
--}
-\ No newline at end of file
 +
 +    private Set<SectionRenderDispatcher.RenderSection> chunksToResortTransparency = new LinkedHashSet<>();
 +
@@ -1493,7 +1531,7 @@
 +
 +    public int getCountRenderers() {
 +        return this.viewArea.size();
-+    }
+ }
 +
 +    public int getCountEntitiesRendered() {
 +        return this.levelRenderState.entityRenderStates.size();
@@ -1749,7 +1787,8 @@
 +    public GpuSampler getChunkLayerSampler() {
 +        FilterMode filterMode = Config.isShaders() ? FilterMode.NEAREST : FilterMode.LINEAR;
 +        if (this.chunkLayerSampler == null || this.chunkLayerSampler.getMinFilter() != filterMode || this.chunkLayerSampler.getMagFilter() != filterMode) {
-+            if (this.chunkLayerSampler != null) this.chunkLayerSampler.close();
++            if (this.chunkLayerSampler != null)
++                this.chunkLayerSampler.close();
 +            int maxAnisotropy = this.optionsRenderState.textureFiltering == TextureFilteringMethod.ANISOTROPIC ? this.optionsRenderState.maxAnisotropyValue : 1;
 +            this.chunkLayerSampler = RenderSystem.getDevice().createSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, filterMode, filterMode, maxAnisotropy, OptionalDouble.empty());
 +        }
@@ -1821,14 +1860,18 @@
 +                            continue;
 +                        if (uniformIndex < 0) {
 +                            uniformIndex = infos.size();
-+                            infos.add(new DynamicGpuData.ChunkSectionInfo(origin.getX(), origin.getY(), origin.getZ(), section.getVisibility(now, fade)));
++                            infos.add(new DynamicGpuData.ChunkSectionInfo(origin.getX(), origin.getY(), origin.getZ(), section.getVisibility(now, fade), 0, 0));
 +                        }
 +                        int firstIndex = draw.hasCustomIndexBuffer() ? (int) (slice.indexBufferOffset() / draw.indexType().bytes) : 0;
 +                        var indexBuffer = draw.hasCustomIndexBuffer() ? slice.indexBuffer() : null;
 +                        var indexType = draw.hasCustomIndexBuffer() ? draw.indexType() : null;
 +                        if (indexBuffer == null)
 +                            largest = Math.max(largest, draw.indexCount());
-+                        int baseVertex = (int) (slice.vertexBufferOffset() / layer.pipeline(false).getVertexFormatBinding(0).getVertexSize());
++                        int vertexStride = com.mojang.blaze3d.vertex.DefaultVertexFormat.BLOCK.getVertexSize();
++                        if (slice.vertexBufferOffset() % vertexStride != 0) {
++                            throw new IllegalStateException("Terrain allocation is not aligned to the active vertex stride " + vertexStride);
++                        }
++                        int baseVertex = Math.toIntExact(slice.vertexBufferOffset() / vertexStride);
 +                        int finalIndex = uniformIndex;
 +                        draws.get(layer).add(new RenderPass.Draw<>(0, slice.vertexBuffer(), indexBuffer, indexType, firstIndex, draw.indexCount(), baseVertex, (buffers, uploader) -> uploader.setUniform("ChunkSection", buffers[finalIndex]), null, draw.data().multiTextureData));
 +                    }
@@ -1846,6 +1889,7 @@
 +        var uniforms = RenderSystem.getDynamicUniforms().writeChunkSections(infos.toArray(DynamicGpuData.ChunkSectionInfo[]::new));
 +        if (largest > 0)
 +            RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).requestIndexCount(largest);
-+        return new ChunkSectionsToRender.DrawSeparate(terrain, draws, largest, uniforms);
++        return new ChunkSectionsToRender.DrawExpanded(terrain, draws, largest, uniforms);
 +    }
 +}
++

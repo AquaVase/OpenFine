@@ -1,41 +1,19 @@
 --- a/net/minecraft/client/Camera.java
 +++ b/net/minecraft/client/Camera.java
-@@ -9,6 +9,7 @@
- import net.minecraft.client.renderer.Projection;
- import net.minecraft.client.renderer.culling.Frustum;
- import net.minecraft.client.renderer.state.level.CameraRenderState;
+@@ -35,57 +35,111 @@
+ import org.joml.Vector3f;
+ import org.joml.Vector3fc;
+ import org.jspecify.annotations.Nullable;
++import com.mojang.blaze3d.systems.RenderSystem;
 +import net.minecraft.core.BlockPos.MutableBlockPos;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Direction;
- import net.minecraft.tags.FluidTags;
-@@ -20,17 +21,25 @@
- import net.minecraft.world.entity.ai.attributes.Attributes;
- import net.minecraft.world.entity.vehicle.minecart.Minecart;
- import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
 +import net.minecraft.world.level.ClipContext.Block;
 +import net.minecraft.world.level.ClipContext.Fluid;
- import net.minecraft.world.level.ClipContext;
- import net.minecraft.world.level.Level;
- import net.minecraft.world.level.block.Blocks;
- import net.minecraft.world.level.block.state.BlockState;
- import net.minecraft.world.level.material.FluidState;
- import net.minecraft.world.level.material.FogType;
 +import net.minecraft.world.phys.HitResult.Type;
- import net.minecraft.world.phys.HitResult;
- import net.minecraft.world.phys.Vec3;
- import net.minecraft.world.waypoints.TrackedWaypoint;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.minecraftforge.client.event.ViewportEvent;
 +import net.optifine.Config;
 +import net.optifine.reflect.Reflector;
 +import net.optifine.shaders.Shaders;
 +import net.optifine.shaders.ShadersRender;
- import org.joml.Matrix4f;
- import org.joml.Matrix4fc;
- import org.joml.Quaternionf;
-@@ -39,58 +48,101 @@
- import org.jspecify.annotations.Nullable;
  
  @OnlyIn(Dist.CLIENT)
 -public class Camera implements TrackedWaypoint.Camera {
@@ -118,6 +96,8 @@
 +
      private float hudFov;
 +
+     private FogType fogType;
++
      private float depthFar;
 +
      private boolean isPanoramicMode;
@@ -138,34 +118,15 @@
          this.tickFov();
      }
  
--    public void update(final DeltaTracker deltaTracker) {
-+    public void update(DeltaTracker deltaTracker) {
-         float renderDistance = this.minecraft.options.getEffectiveRenderDistance() * 16;
-         this.depthFar = Math.max(renderDistance * 4.0F, this.minecraft.options.cloudRange().get() * 16);
-         LocalPlayer player = this.minecraft.player;
-@@ -98,7 +150,6 @@
+@@ -97,7 +151,6 @@
              if (this.entity == null) {
                  this.setEntity(player);
              }
 -
              float partialTicks = this.getCameraEntityPartialTicks(deltaTracker);
-             this.alignWithEntity(partialTicks);
              this.fov = this.calculateFov(partialTicks);
-@@ -111,11 +162,11 @@
-         }
-     }
- 
--    public float getCameraEntityPartialTicks(final DeltaTracker deltaTracker) {
-+    public float getCameraEntityPartialTicks(DeltaTracker deltaTracker) {
-         return this.level.tickRateManager().isEntityFrozen(this.entity) ? 1.0F : deltaTracker.getGameTimeDeltaPartialTick(true);
-     }
- 
--    public void extractRenderState(final CameraRenderState cameraState, final DeltaTracker deltaTracker) {
-+    public void extractRenderState(CameraRenderState cameraState, DeltaTracker deltaTracker) {
-         cameraState.cameraEntityPartialTicks = this.getCameraEntityPartialTicks(deltaTracker);
-         cameraState.initialized = this.isInitialized();
-         cameraState.isPanoramicMode = this.isPanoramicMode;
-@@ -125,7 +176,6 @@
+             float windowWidth = this.minecraft.getWindow().getWidth();
+@@ -125,7 +178,6 @@
          if (this.minecraft.player.isSpectator() && this.level.getBlockState(this.blockPosition).isSolidRender()) {
              cameraState.smartCull = false;
          }
@@ -173,7 +134,7 @@
          cameraState.pos = this.position();
          cameraState.xRot = this.xRot;
          cameraState.yRot = this.yRot;
-@@ -149,18 +199,14 @@
+@@ -149,18 +201,14 @@
              cameraState.entityRenderState.isSleeping = false;
              cameraState.entityRenderState.doesMobEffectBlockSky = false;
          }
@@ -193,65 +154,39 @@
          cameraState.hudFov = this.hudFov;
      }
  
-@@ -174,43 +220,53 @@
+@@ -174,7 +222,6 @@
          } else {
              targetFovModifier = 1.0F;
          }
 -
          this.oldFovModifier = this.fovModifier;
          this.fovModifier = this.fovModifier + (targetFovModifier - this.fovModifier) * 0.5F;
-         this.fovModifier = Mth.clamp(this.fovModifier, 0.1F, 1.5F);
-     }
- 
--    private Matrix4f createProjectionMatrixForCulling() {
-+    public Matrix4f createProjectionMatrixForCulling() {
-         float fovForCulling = Math.max(this.fov, this.minecraft.options.fov().get().intValue());
-         Matrix4f projection = new Matrix4f();
--        return projection.perspective(
--            fovForCulling * (float) (Math.PI / 180.0),
--            (float)this.minecraft.getWindow().getWidth() / this.minecraft.getWindow().getHeight(),
--            0.05F,
--            this.depthFar,
--            RenderSystem.getDevice().getDeviceInfo().isZZeroToOne()
--        );
-+        float clipDistance = this.depthFar + 1024.0F;
-+        return projection.perspective(fovForCulling * (float) (Math.PI / 180.0), (float) this.minecraft.getWindow().getWidth() / this.minecraft.getWindow().getHeight(), 0.05F, clipDistance, RenderSystem.getDevice().getDeviceInfo().isZZeroToOne());
-     }
- 
-     public Frustum getCullFrustum() {
-         return this.cullFrustum;
-     }
- 
--    private void prepareCullFrustum(final Matrix4fc modelViewMatrix, final Matrix4f projectionMatrixForCulling, final Vec3 cameraPos) {
-+    private void prepareCullFrustum(Matrix4fc modelViewMatrix, Matrix4f projectionMatrixForCulling, Vec3 cameraPos) {
-         if (this.capturedFrustum != null && !this.captureFrustum) {
-             this.cullFrustum = this.capturedFrustum;
+         this.fovModifier = Math.clamp(this.fovModifier, 0.1F, 1.5F);
+@@ -190,7 +237,6 @@
          } else {
-             this.cullFrustum = new Frustum(modelViewMatrix, projectionMatrixForCulling);
-             this.cullFrustum.prepare(cameraPos.x(), cameraPos.y(), cameraPos.z());
+             this.cullFrustum = this.createCullFrustum();
          }
 -
          if (this.captureFrustum) {
              this.capturedFrustum = this.cullFrustum;
              this.captureFrustum = false;
-+            this.cullFrustum = this.capturedFrustum;
-+            this.cullFrustum.disabled = Config.isShaders() && !Shaders.isFrustumCulling();
-+            this.cullFrustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
-+            Config.getLevelExtractor().applyFrustum(this.cullFrustum, false, -1);
-+            Config.getLevelExtractor().applyFrustumEntities(this.cullFrustum, -1);
-         }
-+        if (this.debugFixTerrainFrustumShadow) {
-+            boolean flag = this.capturedFrustum != null;
-+            this.capturedFrustum = flag ? new Frustum(modelViewMatrix, projectionMatrixForCulling) : this.cullFrustum;
-+            this.capturedFrustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
-+            this.debugFixTerrainFrustumShadow = false;
-+            this.cullFrustum = this.capturedFrustum;
-+            this.cullFrustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
-+            ShadersRender.frustumTerrainShadowChanged = true;
-+            ShadersRender.frustumEntitiesShadowChanged = true;
-+            ShadersRender.applyFrustumShadow(Config.getWorldRenderer(), this.cullFrustum);
+@@ -200,20 +246,14 @@
+     private Frustum createCullFrustum() {
+         Matrix4fc modelViewMatrix = this.getViewRotationMatrix(this.cachedViewRotMatrix);
+         float fovForCulling = Math.max(this.fov, this.minecraft.options.fov().get().intValue());
+-        Matrix4f projectionMatrixForCulling = new Matrix4f()
+-            .perspective(
+-                fovForCulling * (float) (Math.PI / 180.0),
+-                (float)this.minecraft.getWindow().getWidth() / this.minecraft.getWindow().getHeight(),
+-                0.05F,
+-                this.depthFar,
+-                false
+-            );
++        Matrix4f projectionMatrixForCulling = new Matrix4f().perspective(fovForCulling * (float) (Math.PI / 180.0), (float) this.minecraft.getWindow().getWidth() / this.minecraft.getWindow().getHeight(), 0.05F, this.depthFar, false);
+         Frustum cullFrustum = new Frustum(modelViewMatrix, projectionMatrixForCulling);
+         cullFrustum.prepare(this.position.x(), this.position.y(), this.position.z());
+         return cullFrustum;
      }
-+    }
  
 -    public @Nullable Frustum getCapturedFrustum() {
 +    @Nullable
@@ -259,12 +194,7 @@
          return this.capturedFrustum;
      }
  
-@@ -222,77 +278,93 @@
-         this.capturedFrustum = null;
-     }
- 
--    private float calculateFov(final float partialTicks) {
-+    private float calculateFov(float partialTicks) {
+@@ -229,14 +269,46 @@
          if (this.isPanoramicMode) {
              return 90.0F;
          }
@@ -300,9 +230,8 @@
 +        return ret;
 +    }
  
--    private float calculateHudFov(final float partialTicks) {
+     private float calculateHudFov(float partialTicks) {
 -        return this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);
-+    private float calculateHudFov(float partialTicks) {
 +        float ret = this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);
 +        if (Reflector.ForgeEventFactoryClient_fireComputeFov.exists()) {
 +            ViewportEvent.ComputeFov event = (ViewportEvent.ComputeFov) Reflector.ForgeEventFactoryClient_fireComputeFov.call(this.minecraft.gameRenderer, this, partialTicks, ret, false);
@@ -313,23 +242,22 @@
 +        return ret;
 +    }
  
--    private float modifyFovBasedOnDeathOrFluid(final float partialTicks, float fov) {
-+    private float modifyFovBasedOnDeathOrFluid(float partialTicks, float fov) {
-         if (this.entity instanceof LivingEntity cameraEntity && cameraEntity.isDeadOrDying()) {
-             float duration = Math.min(cameraEntity.deathTime + partialTicks, 20.0F);
-             fov /= (1.0F - 500.0F / (duration + 500.0F)) * 2.0F + 1.0F;
+     private float modifyFovBasedOnDeathOrFluid(float partialTicks, float fov) {
+         float effectScale = this.minecraft.options.fovEffectScale().get().floatValue();
+@@ -245,58 +317,42 @@
+             float deathZoom = (1.0F - 500.0F / (duration + 500.0F)) * 2.0F + 1.0F;
+             fov /= Mth.lerp(effectScale, 1.0F, deathZoom);
          }
 -
-         FogType state = this.getFluidInCamera();
+         FogType state = this.getFogType();
          if (state == FogType.LAVA || state == FogType.WATER) {
-             float effectScale = this.minecraft.options.fovEffectScale().get().floatValue();
              fov *= Mth.lerp(effectScale, 1.0F, 0.85714287F);
          }
 -
          return fov;
      }
  
--    private void alignWithEntity(final float partialTicks) {
+     private void alignWithEntity(float partialTicks) {
 -        if (this.entity.isPassenger()
 -            && this.entity.getVehicle() instanceof Minecart minecart
 -            && minecart.getBehavior() instanceof NewMinecartBehavior behavior
@@ -338,7 +266,6 @@
 -                .subtract(minecart.position())
 -                .subtract(this.entity.getVehicleAttachmentPoint(minecart))
 -                .add(new Vec3(0.0, Mth.lerp(partialTicks, this.eyeHeightOld, this.eyeHeight), 0.0));
-+    private void alignWithEntity(float partialTicks) {
 +        if (this.entity.isPassenger() && this.entity.getVehicle() instanceof Minecart minecart && minecart.getBehavior() instanceof NewMinecartBehavior behavior && behavior.cartHasPosRotLerp()) {
 +            Vec3 positionOffset = minecart.getPassengerRidingPosition(this.entity).subtract(minecart.position()).subtract(this.entity.getVehicleAttachmentPoint(minecart)).add(new Vec3(0.0, Mth.lerp(partialTicks, this.eyeHeightOld, this.eyeHeight), 0.0));
              this.setRotation(this.entity.getViewYRot(partialTicks), this.entity.getViewXRot(partialTicks));
@@ -383,23 +310,25 @@
              this.setRotation(bedOrientation != null ? bedOrientation.toYRot() - 180.0F : 0.0F, 0.0F);
              this.move(0.0F, 0.15F, 0.0F);
          }
-@@ -300,22 +372,20 @@
+@@ -304,23 +360,21 @@
  
      private float getMaxZoom(float cameraDist) {
-         float jitterScale = 0.1F;
+         float collisionFov = Math.max(this.fov, this.minecraft.options.fov().get().intValue());
+-        float jitterScale = Math.max(0.1F, (float)this.getNearPlane(collisionFov).getTopLeft().length());
 -
++        float jitterScale = Math.max(0.1F, (float) this.getNearPlane(collisionFov).getTopLeft().length());
          for (int i = 0; i < 8; i++) {
              float offsetX = (i & 1) * 2 - 1;
              float offsetY = (i >> 1 & 1) * 2 - 1;
              float offsetZ = (i >> 2 & 1) * 2 - 1;
-             Vec3 from = this.position.add(offsetX * 0.1F, offsetY * 0.1F, offsetZ * 0.1F);
+             Vec3 from = this.position.add(offsetX * jitterScale, offsetY * jitterScale, offsetZ * jitterScale);
              Vec3 to = from.add(new Vec3(this.forwards).scale(-cameraDist));
 -            HitResult hitResult = this.level.clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, this.entity));
 -            if (hitResult.getType() != HitResult.Type.MISS) {
--                float distSq = (float)hitResult.getLocation().distanceToSqr(this.position);
+-                float distSq = (float)hitResult.getLocation().distanceToSqr(from);
 +            HitResult hitResult = this.level.clip(new ClipContext(from, to, Block.VISUAL, Fluid.NONE, this.entity));
 +            if (hitResult.getType() != Type.MISS) {
-+                float distSq = (float) hitResult.getLocation().distanceToSqr(this.position);
++                float distSq = (float) hitResult.getLocation().distanceToSqr(from);
                  if (distSq < Mth.square(cameraDist)) {
                      cameraDist = Mth.sqrt(distSq);
                  }
@@ -409,28 +338,10 @@
          return cameraDist;
      }
  
-@@ -327,34 +397,38 @@
-         return this.fov;
+@@ -350,9 +404,13 @@
      }
  
--    private void setupPerspective(final float zNear, final float zFar, final float fov, final float width, final float height) {
-+    private void setupPerspective(float zNear, float zFar, float fov, float width, float height) {
-         this.projection.setupPerspective(zNear, zFar, fov, width, height);
-     }
- 
--    private void setupOrtho(final float zNear, final float zFar, final float width, final float height, final boolean invertY) {
-+    private void setupOrtho(float zNear, float zFar, float width, float height, boolean invertY) {
-         this.projection.setupOrtho(zNear, zFar, width, height, invertY);
-     }
- 
--    protected void move(final float forwards, final float up, final float right) {
-+    protected void move(float forwards, float up, float right) {
-         Vector3f offset = new Vector3f(right, up, -forwards).rotate(this.rotation);
-         this.setPosition(new Vec3(this.position.x + offset.x, this.position.y + offset.y, this.position.z + offset.z));
-     }
- 
--    protected void setRotation(final float yRot, final float xRot) {
-+    protected void setRotation(float yRot, float xRot) {
+     protected void setRotation(float yRot, float xRot) {
 +        this.setRotation(yRot, xRot, 0.0F);
 +    }
 +
@@ -442,27 +353,7 @@
          FORWARDS.rotate(this.rotation, this.forwards);
          UP.rotate(this.rotation, this.up);
          LEFT.rotate(this.rotation, this.left);
-         this.matrixPropertiesDirty |= 3;
-     }
- 
--    protected void setPosition(final double x, final double y, final double z) {
-+    protected void setPosition(double x, double y, double z) {
-         this.setPosition(new Vec3(x, y, z));
-     }
- 
--    protected void setPosition(final Vec3 position) {
-+    protected void setPosition(Vec3 position) {
-         this.position = position;
-         this.blockPosition.set(position.x, position.y, position.z);
-     }
-@@ -385,17 +459,16 @@
-         return this.rotation;
-     }
- 
--    public Matrix4f getViewRotationMatrix(final Matrix4f dest) {
-+    public Matrix4f getViewRotationMatrix(Matrix4f dest) {
-         if ((this.matrixPropertiesDirty & 1) != 0) {
-             Quaternionf inverseRotation = this.rotation().conjugate(new Quaternionf());
+@@ -400,7 +458,6 @@
              this.cachedViewRotMatrix.rotation(inverseRotation);
              this.matrixPropertiesDirty &= -2;
          }
@@ -470,12 +361,7 @@
          return dest.set(this.cachedViewRotMatrix);
      }
  
--    public Matrix4f getViewRotationProjectionMatrix(final Matrix4f dest) {
-+    public Matrix4f getViewRotationProjectionMatrix(Matrix4f dest) {
-         long projectionVersion = this.projection.getMatrixVersion();
-         if ((this.matrixPropertiesDirty & 2) != 0 || this.lastProjectionVersion != this.projection.getMatrixVersion()) {
-             this.getViewRotationMatrix(this.cachedViewRotMatrix);
-@@ -404,15 +477,15 @@
+@@ -413,11 +470,11 @@
              this.matrixPropertiesDirty &= -3;
              this.lastProjectionVersion = projectionVersion;
          }
@@ -489,30 +375,23 @@
          return this.entity;
      }
  
--    public void setEntity(final Entity entity) {
-+    public void setEntity(Entity entity) {
-         this.entity = entity;
+@@ -438,7 +495,7 @@
      }
  
-@@ -428,8 +501,8 @@
-         return this.attributeProbe;
-     }
- 
--    public Camera.NearPlane getNearPlane(final float fov) {
+     public Camera.NearPlane getNearPlane(float fov) {
 -        double aspectRatio = (double)this.projection.width() / this.projection.height();
-+    public Camera.NearPlane getNearPlane(float fov) {
 +        double aspectRatio = (double) this.projection.width() / this.projection.height();
          double planeHeight = Math.tan(fov * (float) (Math.PI / 180.0) / 2.0) * this.projection.zNear();
          double planeWidth = planeHeight * aspectRatio;
          Vec3 forwardsVec3 = new Vec3(this.forwards).scale(this.projection.zNear());
-@@ -442,14 +515,11 @@
-         if (!this.initialized) {
-             return FogType.NONE;
-         }
--
-         FluidState fluidState1 = this.level.getFluidState(this.blockPosition);
-         if (fluidState1.is(FluidTags.WATER) && this.position.y < this.blockPosition.getY() + fluidState1.getHeightForCamera(this.level, this.blockPosition)) {
-             return FogType.WATER;
+@@ -449,13 +506,10 @@
+ 
+     private FogType calculateFogType() {
+         FluidState cameraFluidState = this.level.getFluidState(this.blockPosition);
+-        if (cameraFluidState.getType().getUseCameraPositionForFogDetection()
+-            && this.position.y < this.blockPosition.getY() + cameraFluidState.getHeightForCamera(this.level, this.blockPosition)) {
++        if (cameraFluidState.getType().getUseCameraPositionForFogDetection() && this.position.y < this.blockPosition.getY() + cameraFluidState.getHeightForCamera(this.level, this.blockPosition)) {
+             return cameraFluidState.getType().getFogType();
          }
 -
          Camera.NearPlane plane = this.getNearPlane(this.minecraft.options.fov().get().intValue());
@@ -520,7 +399,7 @@
          for (Vec3 point : Arrays.asList(plane.forward, plane.getTopLeft(), plane.getTopRight(), plane.getBottomLeft(), plane.getBottomRight())) {
              Vec3 offsetPos = this.position.add(point);
              BlockPos checkPos = BlockPos.containing(offsetPos);
-@@ -465,10 +535,37 @@
+@@ -471,10 +525,37 @@
                  }
              }
          }
@@ -559,18 +438,9 @@
      public Vector3fc forwardVector() {
          return this.forwards;
      }
-@@ -492,7 +589,7 @@
-         this.initialized = false;
+@@ -512,8 +593,11 @@
      }
  
--    public void setLevel(final @Nullable ClientLevel level) {
-+    public void setLevel(@Nullable ClientLevel level) {
-         this.level = level;
-     }
- 
-@@ -507,11 +604,14 @@
- 
-     @OnlyIn(Dist.CLIENT)
      public static class NearPlane {
 +
          private final Vec3 forward;
@@ -579,20 +449,46 @@
 +
          private final Vec3 up;
  
--        private NearPlane(final Vec3 forward, final Vec3 left, final Vec3 up) {
-+        private NearPlane(Vec3 forward, Vec3 left, Vec3 up) {
-             this.forward = forward;
-             this.left = left;
-             this.up = up;
-@@ -533,8 +633,8 @@
-             return this.forward.subtract(this.up).subtract(this.left);
-         }
- 
--        public Vec3 getPointOnPlane(final float x, final float y) {
-+        public Vec3 getPointOnPlane(float x, float y) {
+         private NearPlane(Vec3 forward, Vec3 left, Vec3 up) {
+@@ -542,4 +626,41 @@
              return this.forward.add(this.up.scale(y)).subtract(this.left.scale(x));
          }
      }
--}
-\ No newline at end of file
++
++    public Matrix4f createProjectionMatrixForCulling() {
++        float fovForCulling = Math.max(this.fov, this.minecraft.options.fov().get().intValue());
++        Matrix4f projection = new Matrix4f();
++        float clipDistance = this.depthFar + 1024.0F;
++        return projection.perspective(fovForCulling * (float) (Math.PI / 180.0), (float) this.minecraft.getWindow().getWidth() / this.minecraft.getWindow().getHeight(), 0.05F, clipDistance, RenderSystem.getDevice().getDeviceInfo().isZZeroToOne());
+ }
++
++    private void prepareCullFrustum(Matrix4fc modelViewMatrix, Matrix4f projectionMatrixForCulling, Vec3 cameraPos) {
++        if (this.capturedFrustum != null && !this.captureFrustum) {
++            this.cullFrustum = this.capturedFrustum;
++        } else {
++            this.cullFrustum = new Frustum(modelViewMatrix, projectionMatrixForCulling);
++            this.cullFrustum.prepare(cameraPos.x(), cameraPos.y(), cameraPos.z());
++        }
++        if (this.captureFrustum) {
++            this.capturedFrustum = this.cullFrustum;
++            this.captureFrustum = false;
++            this.cullFrustum = this.capturedFrustum;
++            this.cullFrustum.disabled = Config.isShaders() && !Shaders.isFrustumCulling();
++            this.cullFrustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
++            Config.getLevelExtractor().applyFrustum(this.cullFrustum, false, -1);
++            Config.getLevelExtractor().applyFrustumEntities(this.cullFrustum, -1);
++        }
++        if (this.debugFixTerrainFrustumShadow) {
++            boolean flag = this.capturedFrustum != null;
++            this.capturedFrustum = flag ? new Frustum(modelViewMatrix, projectionMatrixForCulling) : this.cullFrustum;
++            this.capturedFrustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
++            this.debugFixTerrainFrustumShadow = false;
++            this.cullFrustum = this.capturedFrustum;
++            this.cullFrustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
++            ShadersRender.frustumTerrainShadowChanged = true;
++            ShadersRender.frustumEntitiesShadowChanged = true;
++            ShadersRender.applyFrustumShadow(Config.getWorldRenderer(), this.cullFrustum);
++        }
++    }
 +}
++

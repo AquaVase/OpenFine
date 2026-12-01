@@ -1,13 +1,6 @@
 --- a/com/mojang/renderpearl/backend/vulkan/VulkanGpuTexture.java
 +++ b/com/mojang/renderpearl/backend/vulkan/VulkanGpuTexture.java
-@@ -12,41 +12,46 @@
- import org.lwjgl.util.vma.VmaAllocationCreateInfo;
- import org.lwjgl.vulkan.VK12;
- import org.lwjgl.vulkan.VkImageCreateInfo;
-+import org.lwjgl.vulkan.VkImageMemoryBarrier.Buffer;
- import org.lwjgl.vulkan.VkImageMemoryBarrier;
- import org.lwjgl.vulkan.VkImageSubresourceRange;
--import org.lwjgl.vulkan.VkImageMemoryBarrier.Buffer;
+@@ -18,28 +18,40 @@
  
  @OnlyIn(Dist.CLIENT)
  public class VulkanGpuTexture extends BaseGpuTexture implements Destroyable {
@@ -25,14 +18,7 @@
      private int views = 0;
  
 -    public VulkanGpuTexture(
--        final VulkanDevice device,
--        final @GpuTexture.Usage int usage,
--        final String label,
--        final GpuFormat format,
--        final int width,
--        final int height,
--        final int depthOrLayers,
--        final int mipLevels
+-        VulkanDevice device, @GpuTexture.Usage int usage, String label, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels
 -    ) {
 +    public VulkanGpuTexture(VulkanDevice device, @GpuTexture.Usage int usage, String label, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels) {
 +        this(device, usage, label, format, width, height, depthOrLayers, mipLevels, VK12.VK_IMAGE_TYPE_2D);
@@ -63,7 +49,7 @@
              imageCreateInfo.sharingMode(0);
              imageCreateInfo.samples(1);
              imageCreateInfo.flags(VulkanUtils.hasAnyBit(usage, 16) ? 16 : 0);
-@@ -54,11 +59,7 @@
+@@ -47,11 +59,7 @@
              allocationCreateInfo.usage(8);
              LongBuffer imageHandlePtr = stack.callocLong(1);
              PointerBuffer allocationHandlePtr = stack.callocPointer(1);
@@ -76,7 +62,12 @@
              this.vkImage = imageHandlePtr.get(0);
              this.vmaAllocation = allocationHandlePtr.get(0);
              Buffer barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default();
-@@ -74,11 +75,10 @@
+@@ -63,15 +71,14 @@
+             barrier.dstQueueFamilyIndex(-1);
+             barrier.image(this.vkImage);
+             VkImageSubresourceRange subresourceRange = barrier.subresourceRange();
+-            subresourceRange.aspectMask(VulkanConst.formatAspectMask(format));
++            subresourceRange.aspectMask(this.getFormat().hasColorAspect() ? 1 : 2);
              subresourceRange.baseMipLevel(0);
              subresourceRange.levelCount(this.getMipLevels());
              subresourceRange.baseArrayLayer(0);
@@ -89,7 +80,7 @@
          this.addViews();
      }
  
-@@ -91,9 +91,13 @@
+@@ -84,9 +91,13 @@
      public void close() {
          if (!this.closed) {
              this.closed = true;
@@ -103,7 +94,7 @@
  
      @Override
      public boolean isClosed() {
-@@ -109,7 +113,6 @@
+@@ -102,7 +113,6 @@
          if (this.views < 0) {
              throw new IllegalStateException("Too many views removed from texture");
          }
@@ -111,14 +102,13 @@
          if (this.closed && this.views == 0) {
              this.device.createCommandEncoder().queueForDestroy(this);
          }
-@@ -118,4 +121,8 @@
+@@ -111,4 +121,9 @@
      public long vkImage() {
          return this.vkImage;
      }
--}
-\ No newline at end of file
 +
 +    public int imageType() {
 +        return this.imageType;
-+    }
+ }
 +}
++

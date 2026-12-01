@@ -1,6 +1,6 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlTextureView.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlTextureView.java
-@@ -8,12 +8,16 @@
+@@ -9,10 +9,15 @@
  
  @OnlyIn(Dist.CLIENT)
  public class GlTextureView extends BaseGpuTextureView implements FrameBufferAttachment {
@@ -9,24 +9,22 @@
 +
      private boolean closed;
 +
+     private final GlDevice device;
++
      private final FrameBufferCache frameBufferCache;
 +
      private final List<FrameBufferCache.CacheKey> fboKeys = new ArrayList<>();
  
--    protected GlTextureView(final GlTexture texture, final int baseMipLevel, final int mipLevels, final FrameBufferCache frameBufferCache) {
-+    protected GlTextureView(GlTexture texture, int baseMipLevel, int mipLevels, FrameBufferCache frameBufferCache) {
-         super(texture, baseMipLevel, mipLevels);
-         texture.addViews();
-         this.frameBufferCache = frameBufferCache;
-@@ -29,7 +33,6 @@
-         if (!this.closed) {
+     protected GlTextureView(GlDevice device, GlTexture texture, int baseMipLevel, int mipLevels, FrameBufferCache frameBufferCache) {
+@@ -33,7 +38,6 @@
              this.closed = true;
+             this.device.ensureCurrent();
              this.texture().removeViews();
 -
              while (!this.fboKeys.isEmpty()) {
                  this.frameBufferCache.destroyFbo(this.fboKeys.getLast());
              }
-@@ -37,7 +40,7 @@
+@@ -41,7 +45,7 @@
      }
  
      public GlTexture texture() {
@@ -35,26 +33,14 @@
      }
  
      @Override
-@@ -51,12 +54,22 @@
+@@ -68,4 +72,15 @@
+     public GpuFormat getFormat() {
+         return this.texture().getFormat();
      }
- 
-     @Override
--    public void addAssociatedFbo(final FrameBufferCache.CacheKey fboKey) {
-+    public void addAssociatedFbo(FrameBufferCache.CacheKey fboKey) {
-         this.fboKeys.add(fboKey);
-     }
- 
-     @Override
--    public void removeAssociatedFbo(final FrameBufferCache.CacheKey fboKey) {
-+    public void removeAssociatedFbo(FrameBufferCache.CacheKey fboKey) {
-         this.fboKeys.remove(fboKey);
-     }
--}
-\ No newline at end of file
 +
 +    public boolean hasFramebuffer(int framebufferIn) {
 +        return this.frameBufferCache.hasFramebuffer(this.fboKeys, framebufferIn);
-+    }
+ }
 +
 +    @Override
 +    public String toString() {
@@ -62,3 +48,4 @@
 +        return this.texture() + ", mips: " + this.baseMipLevel() + "-" + this.mipLevels() + ", fbo: " + fboStr;
 +    }
 +}
++

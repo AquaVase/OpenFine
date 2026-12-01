@@ -1,36 +1,21 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlDebugLabel.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlDebugLabel.java
-@@ -15,41 +15,57 @@
+@@ -11,9 +11,11 @@
+ import org.lwjgl.opengl.GLCapabilities;
+ import org.lwjgl.opengl.KHRDebug;
+ import org.slf4j.Logger;
++import net.minecraft.util.StringUtil;
  
  @OnlyIn(Dist.CLIENT)
  public abstract class GlDebugLabel {
 +
      private static final Logger LOGGER = LogUtils.getLogger();
  
--    public void applyLabel(final GlBuffer buffer, final @Nullable Supplier<String> label) {
-+    public void applyLabel(GlBuffer buffer, @Nullable Supplier<String> label) {
-     }
- 
--    public void applyLabel(final GlTexture texture) {
-+    public void applyLabel(GlTexture texture) {
-     }
- 
--    public void applyLabel(final GlShaderModule shaderModule) {
-+    public void applyLabel(GlShaderModule shaderModule) {
-     }
- 
--    public void applyLabel(final GlProgram program) {
-+    public void applyLabel(GlProgram program) {
-     }
- 
--    public void pushDebugGroup(final Supplier<String> label) {
-+    public void pushDebugGroup(Supplier<String> label) {
-     }
- 
+     public void applyLabel(GlBuffer buffer, @Nullable Supplier<String> label) {
+@@ -34,21 +36,36 @@
      public void popDebugGroup() {
      }
  
--    public static GlDebugLabel create(final GLCapabilities caps, final boolean wantsLabels, final Set<String> enabledExtensions) {
 +    public void applyLabelBuffer(int id, String labelIn) {
 +    }
 +
@@ -49,7 +34,7 @@
 +    public void applyLabelFramebuffer(int id, String labelIn) {
 +    }
 +
-+    public static GlDebugLabel create(GLCapabilities caps, boolean wantsLabels, Set<String> enabledExtensions) {
+     public static GlDebugLabel create(GLCapabilities caps, boolean wantsLabels, Set<String> enabledExtensions) {
          if (wantsLabels) {
              if (caps.GL_KHR_debug && GlDevice.USE_GL_KHR_debug) {
                  enabledExtensions.add("GL_KHR_debug");
@@ -67,58 +52,55 @@
          return new GlDebugLabel.Empty();
      }
  
-@@ -59,32 +75,42 @@
+@@ -65,33 +82,41 @@
+     }
  
-     @OnlyIn(Dist.CLIENT)
      private static class Core extends GlDebugLabel {
 +
          private final int maxLabelLength = GL33C.glGetInteger(33512);
  
          @Override
--        public void applyLabel(final GlBuffer buffer, final @Nullable Supplier<String> label) {
-+        public void applyLabel(GlBuffer buffer, @Nullable Supplier<String> label) {
+         public void applyLabel(GlBuffer buffer, @Nullable Supplier<String> label) {
              if (label != null) {
--                KHRDebug.glObjectLabel(33504, buffer.handle(), StringUtil.truncateStringIfNecessary(label.get(), this.maxLabelLength, true));
+-                KHRDebug.glObjectLabel(33504, buffer.handle(), GlDebugLabel.truncateStringIfNecessary(label.get(), this.maxLabelLength, true));
 +                String labelStr = "Buf: " + label.get();
-+                KHRDebug.glObjectLabel(33504, buffer.handle(), StringUtil.truncateStringIfNecessary(labelStr, this.maxLabelLength, true));
++                KHRDebug.glObjectLabel(33504, buffer.handle(), GlDebugLabel.truncateStringIfNecessary(labelStr, this.maxLabelLength, true));
              }
          }
  
          @Override
--        public void applyLabel(final GlTexture texture) {
--            KHRDebug.glObjectLabel(5890, texture.id, StringUtil.truncateStringIfNecessary(texture.getLabel(), this.maxLabelLength, true));
-+        public void applyLabel(GlTexture texture) {
+         public void applyLabel(GlTexture texture) {
+-            KHRDebug.glObjectLabel(5890, texture.id, GlDebugLabel.truncateStringIfNecessary(texture.getLabel(), this.maxLabelLength, true));
 +            String label = "Tex: " + texture.getLabel();
-+            KHRDebug.glObjectLabel(5890, texture.id, StringUtil.truncateStringIfNecessary(label, this.maxLabelLength, true));
++            KHRDebug.glObjectLabel(5890, texture.id, GlDebugLabel.truncateStringIfNecessary(label, this.maxLabelLength, true));
          }
  
          @Override
--        public void applyLabel(final GlShaderModule shaderModule) {
-+        public void applyLabel(GlShaderModule shaderModule) {
-             KHRDebug.glObjectLabel(33505, shaderModule.getShaderId(), StringUtil.truncateStringIfNecessary(shaderModule.getLabel(), this.maxLabelLength, true));
+         public void applyLabel(GlShaderModule shaderModule) {
+-            KHRDebug.glObjectLabel(
+-                33505, shaderModule.getShaderId(), GlDebugLabel.truncateStringIfNecessary(shaderModule.getLabel(), this.maxLabelLength, true)
+-            );
++            KHRDebug.glObjectLabel(33505, shaderModule.getShaderId(), GlDebugLabel.truncateStringIfNecessary(shaderModule.getLabel(), this.maxLabelLength, true));
          }
  
          @Override
--        public void applyLabel(final GlProgram program) {
--            KHRDebug.glObjectLabel(33506, program.getProgramId(), StringUtil.truncateStringIfNecessary(program.getDebugLabel(), this.maxLabelLength, true));
-+        public void applyLabel(GlProgram program) {
+         public void applyLabel(GlProgram program) {
+-            KHRDebug.glObjectLabel(33506, program.getProgramId(), GlDebugLabel.truncateStringIfNecessary(program.getDebugLabel(), this.maxLabelLength, true));
 +            String label = "Prog: " + program.getDebugLabel();
-+            KHRDebug.glObjectLabel(33506, program.getProgramId(), StringUtil.truncateStringIfNecessary(label, this.maxLabelLength, true));
++            KHRDebug.glObjectLabel(33506, program.getProgramId(), GlDebugLabel.truncateStringIfNecessary(label, this.maxLabelLength, true));
          }
  
          @Override
--        public void pushDebugGroup(final Supplier<String> label) {
 +        public void applyLabel(VertexArrayCache.VertexArray vertexArray) {
 +            String label = "VA: " + vertexArray.formatName;
 +            KHRDebug.glObjectLabel(32884, vertexArray.id, StringUtil.truncateStringIfNecessary(label, this.maxLabelLength, true));
 +        }
 +
 +        @Override
-+        public void pushDebugGroup(Supplier<String> label) {
+         public void pushDebugGroup(Supplier<String> label) {
              KHRDebug.glPushDebugGroup(33354, 0, label.get());
          }
- 
-@@ -97,39 +123,118 @@
+@@ -105,22 +130,61 @@
          public boolean exists() {
              return true;
          }
@@ -160,43 +142,35 @@
 +        }
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
      private static class Empty extends GlDebugLabel {
      }
  
-     @OnlyIn(Dist.CLIENT)
      private static class Ext extends GlDebugLabel {
 +
          @Override
--        public void applyLabel(final GlBuffer buffer, final @Nullable Supplier<String> label) {
-+        public void applyLabel(GlBuffer buffer, @Nullable Supplier<String> label) {
+         public void applyLabel(GlBuffer buffer, @Nullable Supplier<String> label) {
              if (label != null) {
--                EXTDebugLabel.glLabelObjectEXT(37201, buffer.handle(), StringUtil.truncateStringIfNecessary(label.get(), 256, true));
+-                EXTDebugLabel.glLabelObjectEXT(37201, buffer.handle(), GlDebugLabel.truncateStringIfNecessary(label.get(), 256, true));
 +                String labelStr = "Buf: " + label.get();
-+                EXTDebugLabel.glLabelObjectEXT(37201, buffer.handle(), StringUtil.truncateStringIfNecessary(labelStr, 256, true));
++                EXTDebugLabel.glLabelObjectEXT(37201, buffer.handle(), GlDebugLabel.truncateStringIfNecessary(labelStr, 256, true));
              }
          }
  
          @Override
--        public void applyLabel(final GlTexture texture) {
--            EXTDebugLabel.glLabelObjectEXT(5890, texture.id, StringUtil.truncateStringIfNecessary(texture.getLabel(), 256, true));
-+        public void applyLabel(GlTexture texture) {
+         public void applyLabel(GlTexture texture) {
+-            EXTDebugLabel.glLabelObjectEXT(5890, texture.id, GlDebugLabel.truncateStringIfNecessary(texture.getLabel(), 256, true));
 +            String label = "Tex: " + texture.getLabel();
-+            EXTDebugLabel.glLabelObjectEXT(5890, texture.id, StringUtil.truncateStringIfNecessary(label, 256, true));
++            EXTDebugLabel.glLabelObjectEXT(5890, texture.id, GlDebugLabel.truncateStringIfNecessary(label, 256, true));
          }
  
          @Override
--        public void applyLabel(final GlShaderModule shaderModule) {
-+        public void applyLabel(GlShaderModule shaderModule) {
-             EXTDebugLabel.glLabelObjectEXT(35656, shaderModule.getShaderId(), StringUtil.truncateStringIfNecessary(shaderModule.getLabel(), 256, true));
-         }
+@@ -130,12 +194,54 @@
  
          @Override
--        public void applyLabel(final GlProgram program) {
--            EXTDebugLabel.glLabelObjectEXT(35648, program.getProgramId(), StringUtil.truncateStringIfNecessary(program.getDebugLabel(), 256, true));
-+        public void applyLabel(GlProgram program) {
+         public void applyLabel(GlProgram program) {
+-            EXTDebugLabel.glLabelObjectEXT(35648, program.getProgramId(), GlDebugLabel.truncateStringIfNecessary(program.getDebugLabel(), 256, true));
 +            String label = "Prog: " + program.getDebugLabel();
-+            EXTDebugLabel.glLabelObjectEXT(35648, program.getProgramId(), StringUtil.truncateStringIfNecessary(label, 256, true));
++            EXTDebugLabel.glLabelObjectEXT(35648, program.getProgramId(), GlDebugLabel.truncateStringIfNecessary(label, 256, true));
          }
  
          @Override
@@ -215,14 +189,12 @@
 +            String label = "Buf: " + labelIn;
 +            EXTDebugLabel.glLabelObjectEXT(37201, id, StringUtil.truncateStringIfNecessary(label, 256, true));
      }
--}
-\ No newline at end of file
 +
 +        @Override
 +        public void applyLabelTexture(int id, String labelIn) {
 +            String label = "Tex: " + labelIn;
 +            EXTDebugLabel.glLabelObjectEXT(5890, id, StringUtil.truncateStringIfNecessary(label, 256, true));
-+        }
+ }
 +
 +        @Override
 +        public void applyLabelProgram(int id, String labelIn) {
@@ -243,6 +215,8 @@
 +        }
 +    }
 +
-+    public void applyLabel(VertexArrayCache.VertexArray array){applyLabelVertexArray(array.id,array.formatName);}
-+
++    public void applyLabel(VertexArrayCache.VertexArray array) {
++        applyLabelVertexArray(array.id, array.formatName);
++    }
 +}
++

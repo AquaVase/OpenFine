@@ -12,7 +12,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.renderer.entity.layers.MushroomCowMushroomLayer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -178,8 +178,8 @@ public class TextureUtils {
         return val;
     }
 
-    public static AbstractTexture getTexture(Identifier loc) {
-        AbstractTexture tex = Config.getTextureManager().getTexture(loc);
+    public static TextureHandle getTexture(Identifier loc) {
+        TextureHandle tex = Config.getTextureManager().getTexture(loc);
         if (tex != null) {
             return tex;
         }

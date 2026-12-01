@@ -1,47 +1,27 @@
 --- a/net/minecraft/client/renderer/entity/layers/ItemInHandLayer.java
 +++ b/net/minecraft/client/renderer/entity/layers/ItemInHandLayer.java
-@@ -4,7 +4,10 @@
- import com.mojang.math.Axis;
- import net.minecraft.client.model.ArmedModel;
- import net.minecraft.client.model.EntityModel;
+@@ -16,9 +16,15 @@
+ import net.minecraft.world.item.SwingAnimationType;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import net.minecraft.client.model.HumanoidModel;
 +import net.minecraft.client.model.Model;
- import net.minecraft.client.model.effects.SpearAnimations;
 +import net.minecraft.client.model.geom.ModelPart;
- import net.minecraft.client.renderer.SubmitNodeCollector;
- import net.minecraft.client.renderer.entity.RenderLayerParent;
- import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
-@@ -16,32 +19,27 @@
- import net.minecraft.world.item.SwingAnimationType;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.entity.model.CustomEntityModels;
 +import net.optifine.model.AttachmentType;
  
  @OnlyIn(Dist.CLIENT)
  public class ItemInHandLayer<S extends ArmedEntityRenderState, M extends EntityModel<S> & ArmedModel<S>> extends RenderLayer<S, M> {
--    public ItemInHandLayer(final RenderLayerParent<S, M> renderer) {
 +
-+    public ItemInHandLayer(RenderLayerParent<S, M> renderer) {
+     public ItemInHandLayer(RenderLayerParent<S, M> renderer) {
          super(renderer);
      }
- 
--    public void submit(
--        final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final int lightCoords, final S state, final float yRot, final float xRot
--    ) {
-+    public void submit(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, S state, float yRot, float xRot) {
-         this.submitArmWithItem(state, state.rightHandItemState, state.rightHandItemStack, HumanoidArm.RIGHT, poseStack, submitNodeCollector, lightCoords);
+@@ -28,12 +34,12 @@
          this.submitArmWithItem(state, state.leftHandItemState, state.leftHandItemStack, HumanoidArm.LEFT, poseStack, submitNodeCollector, lightCoords);
      }
  
 -    protected void submitArmWithItem(
--        final S state,
--        final ItemStackRenderState item,
--        final ItemStack itemStack,
--        final HumanoidArm arm,
--        final PoseStack poseStack,
--        final SubmitNodeCollector submitNodeCollector,
--        final int lightCoords
+-        S state, ItemStackRenderState item, ItemStack itemStack, HumanoidArm arm, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords
 -    ) {
 +    protected void submitArmWithItem(S state, ItemStackRenderState item, ItemStack itemStack, HumanoidArm arm, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords) {
          if (!item.isEmpty()) {
@@ -52,7 +32,7 @@
              poseStack.rotateDegrees(Axis.XP, -90.0F);
              poseStack.rotateDegrees(Axis.YP, 180.0F);
              boolean isLeftHand = arm == HumanoidArm.LEFT;
-@@ -49,23 +47,40 @@
+@@ -41,17 +47,13 @@
              float offsetY = this.useBabyOffset(state) ? 1.0F : 2.0F;
              float offsetZ = this.useBabyOffset(state) ? -4.5F : -10.0F;
              poseStack.translate((isLeftHand ? -1 : 1) * offsetX / 16.0F, offsetY / 16.0F, offsetZ / 16.0F);
@@ -71,19 +51,15 @@
              item.submit(poseStack, submitNodeCollector, lightCoords, OverlayTexture.NO_OVERLAY, state.outlineColor);
              poseStack.popPose();
          }
-     }
- 
--    private boolean useBabyOffset(final S state) {
-+    private boolean useBabyOffset(S state) {
+@@ -60,4 +62,26 @@
+     private boolean useBabyOffset(S state) {
          return state.isBaby && state.entityType != EntityTypes.ARMOR_STAND;
      }
--}
-\ No newline at end of file
 +
 +    private boolean applyAttachmentTransform(HumanoidArm armIn, PoseStack matrixStackIn) {
 +        if (!CustomEntityModels.isActive()) {
 +            return false;
-+        }
+ }
 +        ModelPart root = this.getRoot();
 +        if (root == null) {
 +            return false;
@@ -101,3 +77,4 @@
 +        }
 +    }
 +}
++

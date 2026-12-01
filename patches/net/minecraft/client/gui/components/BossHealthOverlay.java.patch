@@ -1,27 +1,19 @@
 --- a/net/minecraft/client/gui/components/BossHealthOverlay.java
 +++ b/net/minecraft/client/gui/components/BossHealthOverlay.java
-@@ -7,84 +7,84 @@
- import net.minecraft.client.gui.GuiGraphicsExtractor;
- import net.minecraft.client.renderer.RenderPipelines;
- import net.minecraft.network.chat.Component;
+@@ -15,42 +15,31 @@
+ import net.minecraft.world.BossEvent;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
 +import net.minecraft.network.chat.contents.TranslatableContents;
 +import net.minecraft.network.protocol.game.ClientboundBossEventPacket.Handler;
- import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
- import net.minecraft.resources.Identifier;
- import net.minecraft.util.Mth;
- import net.minecraft.util.profiling.Profiler;
- import net.minecraft.util.profiling.ProfilerFiller;
 +import net.minecraft.world.BossEvent.BossBarColor;
 +import net.minecraft.world.BossEvent.BossBarOverlay;
- import net.minecraft.world.BossEvent;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
 +import net.optifine.reflect.Reflector;
  
  @OnlyIn(Dist.CLIENT)
- public class BossHealthOverlay {
+ public class BossHealthOverlay implements Renderable {
 +
      private static final int BAR_WIDTH = 182;
 +
@@ -67,18 +59,10 @@
 +
      private final Minecraft minecraft;
 +
-     private final Map<UUID, LerpingBossEvent> events = Maps.newLinkedHashMap();
+     private final Map<UUID, LerpingBossEvent> events = new LinkedHashMap<>();
  
--    public BossHealthOverlay(final Minecraft minecraft) {
-+    public BossHealthOverlay(Minecraft minecraft) {
-         this.minecraft = minecraft;
-     }
- 
--    public void extractRenderState(final GuiGraphicsExtractor graphics) {
-+    public void extractRenderState(GuiGraphicsExtractor graphics) {
-         if (!this.events.isEmpty()) {
-             graphics.nextStratum();
-             ProfilerFiller profiler = Profiler.get();
+     public BossHealthOverlay(Minecraft minecraft) {
+@@ -65,22 +54,33 @@
              profiler.push("bossHealth");
              int screenWidth = graphics.guiWidth();
              int yOffset = 12;
@@ -115,85 +99,46 @@
              profiler.pop();
          }
      }
+@@ -95,25 +95,16 @@
  
--    private void extractBar(final GuiGraphicsExtractor graphics, final int x, final int y, final BossEvent event) {
-+    private void extractBar(GuiGraphicsExtractor graphics, int x, int y, BossEvent event) {
-         this.extractBar(graphics, x, y, event, 182, BAR_BACKGROUND_SPRITES, OVERLAY_BACKGROUND_SPRITES);
-         int width = Mth.lerpDiscrete(event.getProgress(), 0, 182);
-         if (width > 0) {
-@@ -92,70 +92,52 @@
-         }
-     }
- 
--    private void extractBar(
--        final GuiGraphicsExtractor graphics,
--        final int x,
--        final int y,
--        final BossEvent event,
--        final int width,
--        final Identifier[] sprites,
--        final Identifier[] overlaySprites
--    ) {
-+    private void extractBar(GuiGraphicsExtractor graphics, int x, int y, BossEvent event, int width, Identifier[] sprites, Identifier[] overlaySprites) {
-         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprites[event.getColor().ordinal()], 182, 5, 0, 0, x, y, width, 5);
+     private void extractBar(GuiGraphicsExtractor graphics, int x, int y, BossEvent event, int width, Identifier[] sprites, Identifier[] overlaySprites) {
+         graphics.blitSprite(GuiPipeline.TEXTURED, sprites[event.getColor().ordinal()], 182, 5, 0, 0, x, y, width, 5);
 -        if (event.getOverlay() != BossEvent.BossBarOverlay.PROGRESS) {
 +        if (event.getOverlay() != BossBarOverlay.PROGRESS) {
-             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, overlaySprites[event.getOverlay().ordinal() - 1], 182, 5, 0, 0, x, y, width, 5);
+             graphics.blitSprite(GuiPipeline.TEXTURED, overlaySprites[event.getOverlay().ordinal() - 1], 182, 5, 0, 0, x, y, width, 5);
          }
      }
  
--    public void update(final ClientboundBossEventPacket packet) {
+     public void update(ClientboundBossEventPacket packet) {
 -        packet.dispatch(
 -            new ClientboundBossEventPacket.Handler() {
-+    public void update(ClientboundBossEventPacket packet) {
 +        packet.dispatch(new Handler() {
 +
                  @Override
 -                public void add(
--                    final UUID id,
--                    final Component name,
--                    final float progress,
--                    final BossEvent.BossBarColor color,
--                    final BossEvent.BossBarOverlay overlay,
--                    final boolean darkenScreen,
--                    final boolean playMusic,
--                    final boolean createWorldFog
+-                    UUID id,
+-                    Component name,
+-                    float progress,
+-                    BossEvent.BossBarColor color,
+-                    BossEvent.BossBarOverlay overlay,
+-                    boolean darkenScreen,
+-                    boolean playMusic,
+-                    boolean createWorldFog
 -                ) {
 +            public void add(UUID id, Component name, float progress, BossBarColor color, BossBarOverlay overlay, boolean darkenScreen, boolean playMusic, boolean createWorldFog) {
                      BossHealthOverlay.this.events.put(id, new LerpingBossEvent(id, name, progress, color, overlay, darkenScreen, playMusic, createWorldFog));
                  }
  
-                 @Override
--                public void remove(final UUID id) {
-+            public void remove(UUID id) {
-                     BossHealthOverlay.this.events.remove(id);
+@@ -133,7 +124,7 @@
                  }
  
                  @Override
--                public void updateProgress(final UUID id, final float progress) {
-+            public void updateProgress(UUID id, float progress) {
-                     BossHealthOverlay.this.events.get(id).setProgress(progress);
-                 }
- 
-                 @Override
--                public void updateName(final UUID id, final Component name) {
-+            public void updateName(UUID id, Component name) {
-                     BossHealthOverlay.this.events.get(id).setName(name);
-                 }
- 
-                 @Override
--                public void updateStyle(final UUID id, final BossEvent.BossBarColor color, final BossEvent.BossBarOverlay overlay) {
+-                public void updateStyle(UUID id, BossEvent.BossBarColor color, BossEvent.BossBarOverlay overlay) {
 +            public void updateStyle(UUID id, BossBarColor color, BossBarOverlay overlay) {
                      LerpingBossEvent event = BossHealthOverlay.this.events.get(id);
                      event.setColor(color);
                      event.setOverlay(overlay);
-                 }
- 
-                 @Override
--                public void updateProperties(final UUID id, final boolean darkenScreen, final boolean playMusic, final boolean createWorldFog) {
-+            public void updateProperties(UUID id, boolean darkenScreen, boolean playMusic, boolean createWorldFog) {
-                     LerpingBossEvent event = BossHealthOverlay.this.events.get(id);
-                     event.setDarkenScreen(darkenScreen);
+@@ -146,9 +137,8 @@
                      event.setPlayBossMusic(playMusic);
                      event.setCreateWorldFog(createWorldFog);
                  }
@@ -204,7 +149,7 @@
  
      public void reset() {
          this.events.clear();
-@@ -169,7 +151,6 @@
+@@ -162,7 +152,6 @@
                  }
              }
          }
@@ -212,7 +157,7 @@
          return false;
      }
  
-@@ -181,7 +162,6 @@
+@@ -174,7 +163,6 @@
                  }
              }
          }
@@ -220,15 +165,13 @@
          return false;
      }
  
-@@ -193,7 +173,18 @@
+@@ -186,7 +174,19 @@
                  }
              }
          }
 -
          return false;
      }
--}
-\ No newline at end of file
 +
 +    public String getBossName() {
 +        if (!this.events.isEmpty()) {
@@ -236,9 +179,10 @@
 +                Component name = bossevent.getName();
 +                if (name != null && name.getContents() instanceof TranslatableContents tranCont) {
 +                    return tranCont.getKey();
-+                }
+ }
 +            }
 +        }
 +        return null;
 +    }
 +}
++

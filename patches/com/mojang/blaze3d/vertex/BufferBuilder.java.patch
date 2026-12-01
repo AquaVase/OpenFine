@@ -1,24 +1,19 @@
 --- a/com/mojang/blaze3d/vertex/BufferBuilder.java
 +++ b/com/mojang/blaze3d/vertex/BufferBuilder.java
-@@ -4,75 +4,172 @@
- import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
- import com.mojang.renderpearl.api.vertex.VertexFormat;
- import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+@@ -10,66 +10,165 @@
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
+ import org.lwjgl.system.MemoryUtil;
++import com.mojang.blaze3d.vertex.VertexFormat;
++import com.mojang.blaze3d.vertex.VertexFormatElement;
 +import java.nio.ByteBuffer;
- import java.nio.ByteOrder;
 +import java.nio.FloatBuffer;
 +import java.nio.IntBuffer;
 +import java.util.BitSet;
- import java.util.stream.Collectors;
- import java.util.stream.IntStream;
 +import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 +import net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer;
 +import net.minecraft.client.renderer.rendertype.RenderType;
 +import net.minecraft.client.renderer.texture.TextureAtlasSprite;
- import net.minecraft.util.ARGB;
- import net.minecraft.util.Mth;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.SmartAnimations;
 +import net.optifine.render.BufferBuilderCache;
@@ -31,8 +26,6 @@
 +import net.optifine.util.MathUtils;
 +import org.joml.Matrix4f;
 +import org.joml.Vector3f;
- import org.jspecify.annotations.Nullable;
- import org.lwjgl.system.MemoryUtil;
  
  @OnlyIn(Dist.CLIENT)
  public class BufferBuilder implements VertexConsumer {
@@ -86,7 +79,6 @@
 -    private static final String[] elementNames = new String[]{"Position", "Color", "UV0", "UV1", "UV2", "UV3", "Normal", "LineWidth"};
 -    private final @Nullable VertexFormatElement[] elements = new VertexFormatElement[elementNames.length];
  
--    public BufferBuilder(final ByteBufferBuilder buffer, final PrimitiveTopology primitiveTopology, final VertexFormat format) {
 +    private static final String[] elementNames = new String[] { "Position", "Color", "UV0", "UV1", "UV2", "UV3", "Normal", "LineWidth" };
 +
 +    @Nullable
@@ -114,7 +106,7 @@
 +
 +    private Vector3f midBlock;
 +
-+    public BufferBuilder(ByteBufferBuilder buffer, PrimitiveTopology primitiveTopology, VertexFormat format) {
+     public BufferBuilder(ByteBufferBuilder buffer, PrimitiveTopology primitiveTopology, VertexFormat format) {
 +        this(buffer, primitiveTopology, format, null, null);
 +    }
 +
@@ -183,7 +175,7 @@
          this.vertexPointer = -1L;
          return mesh;
      }
-@@ -92,35 +189,52 @@
+@@ -89,34 +188,51 @@
          }
      }
  
@@ -201,14 +193,14 @@
 -
          int indices = this.primitiveTopology.indexCount(this.vertices);
 -        IndexType indexType = IndexType.least(this.vertices);
--        return new MeshData(vertexBuffer, new MeshData.DrawState(this.format, this.vertices, indices, this.primitiveTopology, indexType));
+-        return new MeshData(vertexBuffer, new MeshData.DrawState(this.vertices, indices, this.primitiveTopology, indexType));
 +        int indexCount = this.vertices;
 +        if (Config.isRenderRegions() && RegionLayerRenderer.canRenderLayer(this.blockLayer)) {
 +            indexCount = Math.max(indexCount, 65536);
      }
 +        IndexType indexType = IndexType.least(indexCount);
 +        MultiTextureData mtd = this.multiTextureBuilder.build(this.vertices, this.blockLayer, this.quadSprites, null);
-+        return new MeshData(vertexBuffer, new MeshData.DrawState(this.format, this.vertices, indices, this.primitiveTopology, indexType), mtd);
++        return new MeshData(vertexBuffer, new MeshData.DrawState(this.vertices, indices, this.primitiveTopology, indexType, this.format), mtd);
 +    }
  
      private long beginVertex() {
@@ -234,18 +226,16 @@
          return pointer;
      }
  
--    private long beginElement(final int semanticID) {
 +    private void initPreDraw() {
 +        if (Config.isShaders() && this.sVertexBuilder.getVertexFormat() != this.format) {
 +            SVertexBuilder.endSetVertexFormat(this);
 +        }
 +    }
 +
-+    private long beginElement(int semanticID) {
+     private long beginElement(int semanticID) {
          int oldElements = this.elementsToFill;
          int newElements = oldElements & ~(1 << semanticID);
-         VertexFormatElement element = this.elements[semanticID];
-@@ -140,13 +254,9 @@
+@@ -137,13 +253,9 @@
      private void endLastVertex() {
          if (this.vertices != 0) {
              if (this.elementsToFill != 0) {
@@ -260,18 +250,7 @@
              if (this.primitiveTopology == PrimitiveTopology.LINES) {
                  long pointer = this.buffer.reserve(this.vertexSize);
                  MemoryUtil.memCopy(pointer - this.vertexSize, pointer, this.vertexSize);
-@@ -155,22 +265,22 @@
-         }
-     }
- 
--    private static void putRgba(final long pointer, final int argb) {
-+    private static void putRgba(long pointer, int argb) {
-         int abgr = ARGB.toABGR(argb);
-         MemoryUtil.memPutInt(pointer, IS_LITTLE_ENDIAN ? abgr : Integer.reverseBytes(abgr));
-     }
- 
--    private static void putPackedUv(final long pointer, final int packedUv) {
-+    private static void putPackedUv(long pointer, int packedUv) {
+@@ -161,8 +273,8 @@
          if (IS_LITTLE_ENDIAN) {
              MemoryUtil.memPutInt(pointer, packedUv);
          } else {
@@ -282,18 +261,8 @@
          }
      }
  
-     @Override
--    public VertexConsumer addVertex(final float x, final float y, final float z) {
-+    public VertexConsumer addVertex(float x, float y, float z) {
-         VertexFormatElement positionElement = this.elements[0];
-         long pointer = this.beginVertex() + positionElement.offset();
-         this.elementsToFill = this.initialElementsToFill;
-@@ -179,158 +289,441 @@
-     }
- 
-     @Override
--    public VertexConsumer setColor(final int r, final int g, final int b, final int a) {
-+    public VertexConsumer setColor(int r, int g, int b, int a) {
+@@ -179,12 +291,14 @@
+     public VertexConsumer setColor(int r, int g, int b, int a) {
          long pointer = this.beginElement(1);
          if (pointer != -1L) {
 -            MemoryUtil.memPutByte(pointer, (byte)r);
@@ -312,10 +281,7 @@
          return this;
      }
  
-     @Override
--    public VertexConsumer setColor(final int color) {
-+    public VertexConsumer setColor(int color) {
-         long pointer = this.beginElement(1);
+@@ -194,24 +308,33 @@
          if (pointer != -1L) {
              putRgba(pointer, color);
          }
@@ -327,8 +293,7 @@
      }
  
      @Override
--    public VertexConsumer setUv(final float u, final float v) {
-+    public VertexConsumer setUv(float u, float v) {
+     public VertexConsumer setUv(float u, float v) {
 +        if (this.quadSprite != null && this.quadSprites != null) {
 +            u = this.quadSprite.toSingleU(u);
 +            v = this.quadSprite.toSingleV(v);
@@ -347,16 +312,13 @@
      }
  
      @Override
--    public VertexConsumer setUv1(final int u, final int v) {
+     public VertexConsumer setUv1(int u, int v) {
 -        return this.uvShort((short)u, (short)v, 3);
-+    public VertexConsumer setUv1(int u, int v) {
 +        return this.uvShort((short) u, (short) v, 3);
      }
  
      @Override
--    public VertexConsumer setOverlay(final int packedOverlayCoords) {
-+    public VertexConsumer setOverlay(int packedOverlayCoords) {
-         long pointer = this.beginElement(3);
+@@ -220,13 +343,15 @@
          if (pointer != -1L) {
              putPackedUv(pointer, packedOverlayCoords);
          }
@@ -368,17 +330,13 @@
      }
  
      @Override
--    public VertexConsumer setUv2(final int u, final int v) {
+     public VertexConsumer setUv2(int u, int v) {
 -        return this.uvShort((short)u, (short)v, 4);
-+    public VertexConsumer setUv2(int u, int v) {
 +        return this.uvShort((short) u, (short) v, 4);
      }
  
      @Override
--    public VertexConsumer setUv3(final float u, final float v) {
-+    public VertexConsumer setUv3(float u, float v) {
-         long pointer = this.beginElement(5);
-         if (pointer != -1L) {
+@@ -236,7 +361,6 @@
              MemoryUtil.memPutFloat(pointer, u);
              MemoryUtil.memPutFloat(pointer + 4L, v);
          }
@@ -386,10 +344,7 @@
          return this;
      }
  
-     @Override
--    public VertexConsumer setLight(final int packedLightCoords) {
-+    public VertexConsumer setLight(int packedLightCoords) {
-         long pointer = this.beginElement(4);
+@@ -246,7 +370,9 @@
          if (pointer != -1L) {
              putPackedUv(pointer, packedLightCoords);
          }
@@ -400,10 +355,7 @@
          return this;
      }
  
--    private VertexConsumer uvShort(final short u, final short v, final int semanticID) {
-+    private VertexConsumer uvShort(short u, short v, int semanticID) {
-         long pointer = this.beginElement(semanticID);
-         if (pointer != -1L) {
+@@ -256,7 +382,9 @@
              MemoryUtil.memPutShort(pointer, u);
              MemoryUtil.memPutShort(pointer + 2L, v);
          }
@@ -414,10 +366,7 @@
          return this;
      }
  
-     @Override
--    public VertexConsumer setNormal(final float x, final float y, final float z) {
-+    public VertexConsumer setNormal(float x, float y, float z) {
-         long pointer = this.beginElement(6);
+@@ -266,7 +394,9 @@
          if (pointer != -1L) {
              putNormals(pointer, x, y, z);
          }
@@ -428,10 +377,7 @@
          return this;
      }
  
-     @Override
--    public VertexConsumer setLineWidth(final float width) {
-+    public VertexConsumer setLineWidth(float width) {
-         long pointer = this.beginElement(7);
+@@ -276,12 +406,11 @@
          if (pointer != -1L) {
              MemoryUtil.memPutFloat(pointer, width);
          }
@@ -439,42 +385,14 @@
          return this;
      }
  
--    private static byte normalIntValue(final float c) {
--        return (byte)((int)(Mth.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF);
+-    private static byte normalIntValue(float c) {
+-        return (byte)((int)(Math.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF);
 +    public static byte normalIntValue(float c) {
-+        return (byte) ((int) (Mth.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF);
++        return (byte) ((int) (Math.clamp(c, -1.0F, 1.0F) * 127.0F) & 0xFF);
      }
  
--    private static void putVec3f(final long pointer, final float x, final float y, final float z) {
-+    private static void putVec3f(long pointer, float x, float y, float z) {
-         MemoryUtil.memPutFloat(pointer, x);
-         MemoryUtil.memPutFloat(pointer + 4L, y);
-         MemoryUtil.memPutFloat(pointer + 8L, z);
-     }
- 
--    private static void putNormals(final long pointer, final float nx, final float ny, final float nz) {
-+    private static void putNormals(long pointer, float nx, float ny, float nz) {
-         MemoryUtil.memPutByte(pointer, normalIntValue(nx));
-         MemoryUtil.memPutByte(pointer + 1L, normalIntValue(ny));
-         MemoryUtil.memPutByte(pointer + 2L, normalIntValue(nz));
-     }
- 
-     @Override
--    public void addVertex(
--        final float x,
--        final float y,
--        final float z,
--        final int color,
--        final float u,
--        final float v,
--        final int overlayCoords,
--        final int lightCoords,
--        final float nx,
--        final float ny,
--        final float nz
--    ) {
-+    public void addVertex(float x, float y, float z, int color, float u, float v, int overlayCoords, int lightCoords, float nx, float ny, float nz) {
-         if (this.blockFormat) {
+     private static void putVec3f(long pointer, float x, float y, float z) {
+@@ -302,20 +431,299 @@
              long pointer = this.beginVertex();
              putVec3f(pointer, x, y, z);
              putRgba(pointer + 12L, color);
@@ -510,14 +428,12 @@
              VertexConsumer.super.addVertex(x, y, z, color, u, v, overlayCoords, lightCoords, nx, ny, nz);
          }
      }
--}
-\ No newline at end of file
 +
 +    @Override
 +    public void putSprite(TextureAtlasSprite sprite) {
 +        if (this.animatedSprites != null && sprite != null && sprite.isTerrain() && sprite.getAnimationIndex() >= 0) {
 +            this.animatedSprites.set(sprite.getAnimationIndex());
-+        }
+ }
 +        if (this.quadSprites != null) {
 +            int countQuads = this.vertices / 4;
 +            this.quadSprites[countQuads] = sprite;
@@ -775,3 +691,4 @@
 +        return type + ", vertexFormat: " + this.format.getName() + ", vertexSize: " + this.vertexSize + ", drawMode: " + this.primitiveTopology + ", vertexCount: " + this.vertices + ", elementsLeft: " + Integer.bitCount(this.elementsToFill) + "/" + Integer.bitCount(this.initialElementsToFill) + ", byteBuffer: (" + this.buffer + ")";
 +    }
 +}
++

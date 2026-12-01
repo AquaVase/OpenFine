@@ -1,67 +1,47 @@
 --- a/net/minecraft/client/renderer/chunk/SectionMesh.java
 +++ b/net/minecraft/client/renderer/chunk/SectionMesh.java
-@@ -1,17 +1,29 @@
- package net.minecraft.client.renderer.chunk;
- 
+@@ -8,9 +8,21 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.jspecify.annotations.Nullable;
 +import com.mojang.blaze3d.vertex.MeshData;
- import com.mojang.renderpearl.api.pipeline.IndexType;
 +import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 +import java.nio.ByteBuffer;
 +import java.util.BitSet;
- import java.util.Collections;
- import java.util.List;
 +import java.util.Set;
- import net.minecraft.core.Direction;
- import net.minecraft.world.level.block.entity.BlockEntity;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.render.MultiTextureData;
 +import net.optifine.render.SectionDrawData;
 +import net.optifine.render.VboRange;
 +import net.optifine.render.VboRegion;
- import org.jspecify.annotations.Nullable;
 +import org.lwjgl.system.MemoryUtil.MemoryAllocator;
 +import org.lwjgl.system.MemoryUtil;
  
  @OnlyIn(Dist.CLIENT)
  public interface SectionMesh extends AutoCloseable {
--    default boolean isDifferentPointOfView(final TranslucencyPointOfView pointOfView) {
 +
-+    default boolean isDifferentPointOfView(TranslucencyPointOfView pointOfView) {
+     default boolean isDifferentPointOfView(TranslucencyPointOfView pointOfView) {
          return false;
      }
- 
-@@ -23,7 +35,7 @@
-         return false;
-     }
- 
--    default boolean isEmpty(final ChunkSectionLayer layer) {
-+    default boolean isEmpty(ChunkSectionLayer layer) {
-         return true;
-     }
- 
-@@ -31,9 +43,9 @@
+@@ -31,7 +43,7 @@
          return Collections.emptyList();
      }
  
 -    boolean facesCanSeeEachother(Direction direction1, Direction direction2);
 +    boolean facesCanSeeEachother(Direction var1, Direction var2);
  
--    default SectionMesh.@Nullable SectionDraw getSectionDraw(final ChunkSectionLayer layer) {
-+    default SectionMesh.@Nullable SectionDraw getSectionDraw(ChunkSectionLayer layer) {
+     default SectionMesh.@Nullable SectionDraw getSectionDraw(ChunkSectionLayer layer) {
          return null;
-     }
- 
-@@ -45,7 +57,119 @@
+@@ -45,6 +57,119 @@
      default void close() {
      }
  
+-    record SectionDraw(int indexCount, IndexType indexType, boolean hasCustomIndexBuffer) {
 +    default BitSet getAnimatedSprites(ChunkSectionLayer layerIn) {
 +        return null;
-+    }
+     }
 +
 +    default void setAnimatedSprites(BitSet[] animatedSprites) {
-+    }
+ }
 +
 +    default boolean isLayerUsed(ChunkSectionLayer layerIn) {
 +        return false;
@@ -79,17 +59,13 @@
 +        return Set.of();
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
--    record SectionDraw(int indexCount, IndexType indexType, boolean hasCustomIndexBuffer) {
 +    record SectionDraw(int indexCount, IndexType indexType, boolean hasCustomIndexBuffer, SectionDrawData data) {
 +
 +        private static final MemoryAllocator ALLOCATOR = MemoryUtil.getAllocator(false);
 +
 +        public SectionDraw(int indexCount, IndexType indexType, boolean hasCustomIndexBuffer) {
 +            this(indexCount, indexType, hasCustomIndexBuffer, new SectionDrawData());
-     }
--}
-\ No newline at end of file
++        }
 +
 +        public void setVboRegion(VboRegion vboRegionIn) {
 +            if (vboRegionIn != null) {
@@ -110,7 +86,7 @@
 +                    ALLOCATOR.free(pointerUpload);
 +                    this.data.vertexBufferUpload = null;
 +                }
-+                long bufferSize = meshData.drawState().getVertexBufferSize();
++                long bufferSize = meshData.vertexBuffer().remaining();
 +                long pointer = ALLOCATOR.malloc(bufferSize);
 +                if (pointer == 0L) {
 +                    throw new OutOfMemoryError("Failed to allocate " + bufferSize + " bytes");
@@ -136,10 +112,10 @@
 +                    MeshData.DrawState drawState = meshData.drawState();
 +                    ByteBuffer bb = this.data.vertexBufferUpload;
 +                    bb.position(0);
-+                    bb.limit(drawState.getVertexBufferSize());
++                    bb.limit(this.data.vertexBufferUpload.capacity());
 +                    this.data.vboRegion.bufferData(bb, this.data.vboRange);
 +                    bb.position(0);
-+                    bb.limit(drawState.getVertexBufferSize());
++                    bb.limit(this.data.vertexBufferUpload.capacity());
 +                    long pointerCopy = MemoryUtil.memAddress(this.data.vertexBufferUpload);
 +                    ALLOCATOR.free(pointerCopy);
 +                    this.data.vertexBufferUpload = null;
@@ -175,3 +151,4 @@
 +        }
 +    }
 +}
++

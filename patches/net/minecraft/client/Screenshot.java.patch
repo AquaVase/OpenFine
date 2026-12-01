@@ -1,29 +1,22 @@
 --- a/net/minecraft/client/Screenshot.java
 +++ b/net/minecraft/client/Screenshot.java
-@@ -2,6 +2,7 @@
- 
- import com.mojang.blaze3d.pipeline.RenderTarget;
- import com.mojang.blaze3d.platform.NativeImage;
-+import com.mojang.blaze3d.platform.Window;
- import com.mojang.blaze3d.systems.RenderSystem;
- import com.mojang.logging.LogUtils;
- import com.mojang.renderpearl.api.buffers.GpuBuffer;
-@@ -11,25 +12,30 @@
+@@ -11,7 +11,6 @@
  import java.util.function.Consumer;
  import net.minecraft.ChatFormatting;
  import net.minecraft.SharedConstants;
 -import net.minecraft.network.chat.ClickEvent;
-+import net.minecraft.client.gui.render.GuiRenderer;
-+import net.minecraft.network.chat.ClickEvent.OpenFile;
  import net.minecraft.network.chat.Component;
  import net.minecraft.util.ARGB;
  import net.minecraft.util.Util;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.Config;
-+import net.optifine.reflect.Reflector;
+@@ -19,10 +18,17 @@
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
++import com.mojang.blaze3d.platform.Window;
++import net.minecraft.client.gui.render.GuiRenderer;
++import net.minecraft.network.chat.ClickEvent.OpenFile;
++import net.optifine.Config;
++import net.optifine.reflect.Reflector;
  
  @OnlyIn(Dist.CLIENT)
  public class Screenshot {
@@ -32,28 +25,15 @@
 +
      public static final String SCREENSHOT_DIR = "screenshots";
  
--    public static void grab(final File workDir, final RenderTarget target, final Consumer<Component> callback) {
-+    public static void grab(File workDir, RenderTarget target, Consumer<Component> callback) {
-         grab(workDir, null, target, 1, callback);
+     public static void grab(File workDir, RenderTarget target, Consumer<Component> callback) {
+@@ -38,10 +44,30 @@
      }
  
--    public static void grab(final Minecraft minecraft, final boolean debugPanoramaRequested) {
-+    public static void grab(Minecraft minecraft, boolean debugPanoramaRequested) {
-         if (debugPanoramaRequested && SharedConstants.DEBUG_PANORAMA_SCREENSHOT) {
-             minecraft.showDebugChat(minecraft.grabPanoramixScreenshot(minecraft.gameDirectory));
-         } else {
-@@ -37,13 +43,31 @@
-         }
-     }
- 
--    public static void grab(
--        final File workDir, final @Nullable String forceName, final RenderTarget target, final int downscaleFactor, final Consumer<Component> callback
--    ) {
+     public static void grab(File workDir, @Nullable String forceName, RenderTarget target, int downscaleFactor, Consumer<Component> callback) {
 -        takeScreenshot(
 -            target,
 -            downscaleFactor,
 -            image -> {
-+    public static void grab(File workDir, @Nullable String forceName, RenderTarget target, int downscaleFactor, Consumer<Component> callback) {
 +        Minecraft mc = Config.getMinecraft();
 +        Window mainWindow = mc.getWindow();
 +        Options gameSettings = Config.getGameSettings();
@@ -81,7 +61,7 @@
                  File picDir = new File(workDir, "screenshots");
                  picDir.mkdir();
                  File file;
-@@ -52,53 +76,57 @@
+@@ -50,25 +76,38 @@
                  } else {
                      file = new File(picDir, forceName);
                  }
@@ -129,16 +109,9 @@
 -        );
 -    }
  
--    public static void takeScreenshot(final RenderTarget target, final Consumer<NativeImage> callback) {
-+    public static void takeScreenshot(RenderTarget target, Consumer<NativeImage> callback) {
+     public static void takeScreenshot(RenderTarget target, Consumer<NativeImage> callback) {
          takeScreenshot(target, 1, callback);
-     }
- 
--    public static void takeScreenshot(final RenderTarget target, final int downscaleFactor, final Consumer<NativeImage> callback) {
-+    public static void takeScreenshot(RenderTarget target, int downscaleFactor, Consumer<NativeImage> callback) {
-         int width = target.width;
-         int height = target.height;
-         GpuTexture sourceTexture = target.getColorTexture();
+@@ -81,18 +120,14 @@
          if (sourceTexture == null) {
              throw new IllegalStateException("Tried to capture screenshot of an incomplete framebuffer");
          }
@@ -146,62 +119,53 @@
          if (width % downscaleFactor == 0 && height % downscaleFactor == 0) {
 -            GpuBuffer buffer = RenderSystem.getDevice()
 -                .createBuffer(() -> "Screenshot buffer", 9, (long)width * height * sourceTexture.getFormat().blockSize());
--            RenderSystem.getDevice()
--                .createCommandEncoder()
--                .copyTextureToBuffer(
--                    sourceTexture,
--                    buffer,
--                    0L,
--                    () -> {
 +            GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Screenshot buffer", 9, (long) width * height * sourceTexture.getFormat().blockSize());
-+            RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(sourceTexture, buffer, 0L, () -> {
-                         try (GpuBufferSlice.MappedView read = buffer.map(true, false)) {
-                             int outputHeight = height / downscaleFactor;
-                             int outputWidth = width / downscaleFactor;
-                             NativeImage image = new NativeImage(outputWidth, outputHeight, false);
+             RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(sourceTexture, buffer, 0L, 0);
+-            RenderSystem.queueFencedTask(
+-                () -> {
++            RenderSystem.queueFencedTask(() -> {
+                     try (GpuBufferSlice.MappedView read = buffer.map(true, false)) {
+                         int outputHeight = height / downscaleFactor;
+                         int outputWidth = width / downscaleFactor;
+                         NativeImage image = new NativeImage(outputWidth, outputHeight, false);
 -
-                             for (int y = 0; y < outputHeight; y++) {
-                                 for (int x = 0; x < outputWidth; x++) {
-                                     if (downscaleFactor == 1) {
-@@ -108,48 +136,37 @@
-                                         int red = 0;
-                                         int green = 0;
-                                         int blue = 0;
+                         for (int y = 0; y < outputHeight; y++) {
+                             for (int x = 0; x < outputWidth; x++) {
+                                 if (downscaleFactor == 1) {
+@@ -102,29 +137,23 @@
+                                     int red = 0;
+                                     int green = 0;
+                                     int blue = 0;
 -
-                                         for (int i = 0; i < downscaleFactor; i++) {
-                                             for (int j = 0; j < downscaleFactor; j++) {
--                                                int argb = read.data()
--                                                    .getInt(
--                                                        (x * downscaleFactor + i + (y * downscaleFactor + j) * width) * sourceTexture.getFormat().blockSize()
--                                                    );
+                                     for (int i = 0; i < downscaleFactor; i++) {
+                                         for (int j = 0; j < downscaleFactor; j++) {
+-                                            int argb = read.data()
+-                                                .getInt((x * downscaleFactor + i + (y * downscaleFactor + j) * width) * sourceTexture.getFormat().blockSize());
 +                                        int argb = read.data().getInt((x * downscaleFactor + i + (y * downscaleFactor + j) * width) * sourceTexture.getFormat().blockSize());
-                                                 red += ARGB.red(argb);
-                                                 green += ARGB.green(argb);
-                                                 blue += ARGB.blue(argb);
-                                             }
+                                             red += ARGB.red(argb);
+                                             green += ARGB.green(argb);
+                                             blue += ARGB.blue(argb);
                                          }
--
-                                         int sampleCount = downscaleFactor * downscaleFactor;
-                                         image.setPixelABGR(x, outputHeight - y - 1, ARGB.color(255, red / sampleCount, green / sampleCount, blue / sampleCount));
                                      }
+-
+                                     int sampleCount = downscaleFactor * downscaleFactor;
+                                     image.setPixelABGR(x, outputHeight - y - 1, ARGB.color(255, red / sampleCount, green / sampleCount, blue / sampleCount));
                                  }
                              }
--
-                             callback.accept(image);
                          }
 -
-                         buffer.close();
--                    },
--                    0
--                );
-+            }, 0);
+                         callback.accept(image);
+                     }
+-
+                     buffer.close();
+-                }
+-            );
++            });
          } else {
              throw new IllegalArgumentException("Image size is not divisible by downscale factor");
          }
-     }
- 
--    private static File getFile(final File picDir) {
-+    private static File getFile(File picDir) {
+@@ -133,14 +162,13 @@
+     private static File getFile(File picDir) {
          String name = Util.getFilenameFormattedDateTime();
          int count = 1;
 -
@@ -214,6 +178,5 @@
              count++;
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

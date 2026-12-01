@@ -7,7 +7,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 import net.optifine.render.Blender;
@@ -68,7 +68,7 @@ public class CustomSky {
                     if (sl.isValid(path)) {
                         String srcPath = StrUtils.addSuffixCheck(sl.source, ".png");
                         Identifier locSource = new Identifier(srcPath);
-                        AbstractTexture tex = TextureUtils.getTexture(locSource);
+                        TextureHandle tex = TextureUtils.getTexture(locSource);
                         if (tex == null) {
                             Config.log("CustomSky: Texture not found: " + locSource);
                         } else {

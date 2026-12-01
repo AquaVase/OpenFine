@@ -1,15 +1,16 @@
 --- a/net/minecraft/client/renderer/SectionBufferBuilderPool.java
 +++ b/net/minecraft/client/renderer/SectionBufferBuilderPool.java
-@@ -4,7 +4,7 @@
+@@ -3,27 +3,28 @@
  import com.mojang.logging.LogUtils;
  import java.util.ArrayList;
  import java.util.List;
 -import java.util.concurrent.ArrayBlockingQueue;
-+import java.util.Queue;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
-@@ -12,19 +12,19 @@
+ import org.slf4j.Logger;
++import com.google.common.collect.Queues;
++import java.util.Queue;
  
  @OnlyIn(Dist.CLIENT)
  public class SectionBufferBuilderPool implements AutoCloseable {
@@ -17,17 +18,15 @@
      private static final Logger LOGGER = LogUtils.getLogger();
 -    private final ArrayBlockingQueue<SectionBufferBuilderPack> freeBuffers;
  
--    private SectionBufferBuilderPool(final List<SectionBufferBuilderPack> buffers) {
--        this.freeBuffers = Queues.newArrayBlockingQueue(buffers.size());
 +    private final Queue<SectionBufferBuilderPack> freeBuffers = Queues.newConcurrentLinkedQueue();
 +
-+    private SectionBufferBuilderPool(List<SectionBufferBuilderPack> buffers) {
+     private SectionBufferBuilderPool(List<SectionBufferBuilderPack> buffers) {
+-        this.freeBuffers = new ArrayBlockingQueue<>(buffers.size());
          this.freeBuffers.addAll(buffers);
      }
  
--    public static SectionBufferBuilderPool allocate(final int maxWorkers) {
+     public static SectionBufferBuilderPool allocate(int maxWorkers) {
 -        int maxBuffers = Math.max(1, (int)(Runtime.getRuntime().maxMemory() * 0.3) / SectionBufferBuilderPack.TOTAL_BUFFERS_SIZE);
-+    public static SectionBufferBuilderPool allocate(int maxWorkers) {
 +        int maxBuffers = Math.max(1, (int) (Runtime.getRuntime().maxMemory() * 0.3) / SectionBufferBuilderPack.TOTAL_BUFFERS_SIZE);
          int targetBufferCount = Math.max(1, Math.min(maxWorkers, maxBuffers));
          List<SectionBufferBuilderPack> buffers = new ArrayList<>(targetBufferCount);
@@ -35,7 +34,7 @@
          try {
              for (int i = 0; i < targetBufferCount; i++) {
                  buffers.add(new SectionBufferBuilderPack());
-@@ -32,20 +32,19 @@
+@@ -31,16 +32,15 @@
          } catch (OutOfMemoryError e) {
              LOGGER.warn("Allocated only {}/{} buffers", buffers.size(), targetBufferCount);
              int buffersToDrop = Math.min(buffers.size() * 2 / 3, buffers.size() - 1);
@@ -54,15 +53,8 @@
          return this.freeBuffers.poll();
      }
  
--    public void release(final SectionBufferBuilderPack buffer) {
-+    public void release(SectionBufferBuilderPack buffer) {
-         this.freeBuffers.offer(buffer);
-     }
- 
-@@ -62,4 +61,4 @@
-         this.freeBuffers.forEach(SectionBufferBuilderPack::close);
+@@ -62,3 +62,4 @@
          this.freeBuffers.clear();
      }
--}
-\ No newline at end of file
-+}
+ }
++

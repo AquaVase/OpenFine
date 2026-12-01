@@ -28,14 +28,14 @@
      private int materialFlags = -1;
  
 -    private QuadCollection(
--        final List<BakedQuad> all,
--        final List<BakedQuad> unculled,
--        final List<BakedQuad> north,
--        final List<BakedQuad> south,
--        final List<BakedQuad> east,
--        final List<BakedQuad> west,
--        final List<BakedQuad> up,
--        final List<BakedQuad> down
+-        List<BakedQuad> all,
+-        List<BakedQuad> unculled,
+-        List<BakedQuad> north,
+-        List<BakedQuad> south,
+-        List<BakedQuad> east,
+-        List<BakedQuad> west,
+-        List<BakedQuad> up,
+-        List<BakedQuad> down
 -    ) {
 +    private boolean builtinGenerated;
 +
@@ -47,7 +47,7 @@
          this.down = down;
      }
  
--    private static @BakedQuad.MaterialFlags int computeMaterialFlags(final List<BakedQuad> quads) {
+-    private static @BakedQuad.MaterialFlags int computeMaterialFlags(List<BakedQuad> quads) {
 +    @BakedQuad.MaterialFlags
 +    private static int computeMaterialFlags(List<BakedQuad> quads) {
          int flags = 0;
@@ -59,7 +59,7 @@
          return flags;
      }
  
--    public List<BakedQuad> getQuads(final @Nullable Direction direction) {
+     public List<BakedQuad> getQuads(@Nullable Direction direction) {
 -        return switch (direction) {
 -            case null -> this.unculled;
 -            case NORTH -> this.north;
@@ -68,7 +68,6 @@
 -            case WEST -> this.west;
 -            case UP -> this.up;
 -            case DOWN -> this.down;
-+    public List<BakedQuad> getQuads(@Nullable Direction direction) {
 +        return switch(direction) {
 +            case null ->
 +                this.unculled;
@@ -87,7 +86,7 @@
          };
      }
  
-@@ -70,34 +80,44 @@
+@@ -70,11 +80,11 @@
          return this.all;
      }
  
@@ -101,8 +100,7 @@
          return this.materialFlags;
      }
  
--    public boolean hasMaterialFlag(final @BakedQuad.MaterialFlags int flag) {
-+    public boolean hasMaterialFlag(@BakedQuad.MaterialFlags int flag) {
+@@ -82,8 +92,18 @@
          return (this.materialFlags() & flag) != 0;
      }
  
@@ -114,49 +112,25 @@
 +        this.builtinGenerated = builtinGenerated;
 +    }
 +
-     @OnlyIn(Dist.CLIENT)
      public static class Builder {
 +
          private final ImmutableList.Builder<BakedQuad> unculledFaces = ImmutableList.builder();
 +
          private final Multimap<Direction, BakedQuad> culledFaces = ArrayListMultimap.create();
  
--        public QuadCollection.Builder addCulledFace(final Direction direction, final BakedQuad quad) {
-+        public QuadCollection.Builder addCulledFace(Direction direction, BakedQuad quad) {
-             this.culledFaces.put(direction, quad);
-             return this;
-         }
- 
--        public QuadCollection.Builder addUnculledFace(final BakedQuad quad) {
-+        public QuadCollection.Builder addUnculledFace(BakedQuad quad) {
-             this.unculledFaces.add(quad);
-             return this;
-         }
- 
--        public QuadCollection.Builder addAll(final QuadCollection quadCollection) {
-+        public QuadCollection.Builder addAll(QuadCollection quadCollection) {
-             this.culledFaces.putAll(Direction.UP, quadCollection.up);
-             this.culledFaces.putAll(Direction.DOWN, quadCollection.down);
-             this.culledFaces.putAll(Direction.NORTH, quadCollection.north);
-@@ -108,16 +128,7 @@
+         public QuadCollection.Builder addCulledFace(Direction direction, BakedQuad quad) {
+@@ -107,9 +127,7 @@
              return this;
          }
  
 -        private static QuadCollection createFromSublists(
--            final List<BakedQuad> all,
--            final int unculledCount,
--            final int northCount,
--            final int southCount,
--            final int eastCount,
--            final int westCount,
--            final int upCount,
--            final int downCount
+-            List<BakedQuad> all, int unculledCount, int northCount, int southCount, int eastCount, int westCount, int upCount, int downCount
 -        ) {
 +        private static QuadCollection createFromSublists(List<BakedQuad> all, int unculledCount, int northCount, int southCount, int eastCount, int westCount, int upCount, int downCount) {
              int index = 0;
              int var16;
              List<BakedQuad> unculled = all.subList(index, var16 = index + unculledCount);
-@@ -135,11 +146,8 @@
+@@ -127,11 +145,8 @@
          public QuadCollection build() {
              ImmutableList<BakedQuad> unculledFaces = this.unculledFaces.build();
              if (this.culledFaces.isEmpty()) {
@@ -169,10 +143,8 @@
              ImmutableList.Builder<BakedQuad> quads = ImmutableList.builder();
              quads.addAll(unculledFaces);
              Collection<BakedQuad> north = this.culledFaces.get(Direction.NORTH);
-@@ -157,4 +165,4 @@
-             return createFromSublists(quads.build(), unculledFaces.size(), north.size(), south.size(), east.size(), west.size(), up.size(), down.size());
+@@ -150,3 +165,4 @@
          }
      }
--}
-\ No newline at end of file
-+}
+ }
++

@@ -32,7 +32,7 @@ public class GuiScreenCapeOF extends GuiScreenOF {
         this.addButton(new GuiButtonOF(220, this.width / 2 - 155 + 160, this.height / 6 + 24 * (i >> 1), 150, 20, I18n.get("of.options.capeOF.reloadCape")));
         i += 6;
         this.buttonCopyLink = new GuiButtonOF(230, this.width / 2 - 100, this.height / 6 + 24 * (i >> 1), 200, 20, I18n.get("of.options.capeOF.copyEditorLink"));
-        this.buttonCopyLink.visible = this.linkUrl != null;
+        this.buttonCopyLink.setVisible(this.linkUrl != null);
         this.addButton(this.buttonCopyLink);
         i += 4;
         this.addButton(new GuiButtonOF(200, this.width / 2 - 100, this.height / 6 + 24 * (i >> 1), I18n.get("gui.done")));
@@ -113,6 +113,6 @@ public class GuiScreenCapeOF extends GuiScreenOF {
 
     public void setLinkUrl(String linkUrl) {
         this.linkUrl = linkUrl;
-        this.buttonCopyLink.visible = linkUrl != null;
+        this.buttonCopyLink.setVisible(linkUrl != null);
     }
 }

@@ -1,18 +1,11 @@
---- a/com/mojang/renderpearl/api/vertex/VertexFormat.java
-+++ b/com/mojang/renderpearl/api/vertex/VertexFormat.java
-@@ -1,5 +1,6 @@
- package com.mojang.renderpearl.api.vertex;
- 
-+import com.google.common.collect.ImmutableMap;
- import com.mojang.renderpearl.api.GpuFormat;
- import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
- import java.util.ArrayList;
-@@ -9,35 +10,72 @@
- import net.minecraft.util.Mth;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.minecraftforge.client.extensions.IForgeVertexFormat;
+--- a/com/mojang/blaze3d/vertex/VertexFormat.java
++++ b/com/mojang/blaze3d/vertex/VertexFormat.java
+@@ -10,26 +10,64 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
++import com.google.common.collect.ImmutableMap;
++import net.minecraftforge.client.extensions.IForgeVertexFormat;
  
  @OnlyIn(Dist.CLIENT)
 -public class VertexFormat {
@@ -26,7 +19,6 @@
 -    private final int stepRate;
 -    private final List<VertexFormatElement> elementValues;
  
--    private VertexFormat(final List<VertexFormatElement> elements, final int vertexSize, final int stepRate) {
 +    private Map<String, VertexFormatElement> elements = new Object2ObjectArrayMap<>(16);
 +
 +    private int vertexSize;
@@ -49,7 +41,7 @@
 +
 +    private ImmutableMap<String, VertexFormatElement> elementMapping;
 +
-+    private VertexFormat(List<VertexFormatElement> elements, int vertexSize, int stepRate) {
+     private VertexFormat(List<VertexFormatElement> elements, int vertexSize, int stepRate) {
          this.vertexSize = vertexSize;
          this.stepRate = stepRate;
 -
@@ -78,10 +70,9 @@
 +        this.elementMapping = elementMappingBuilder.buildOrThrow();
 +    }
  
--    public static VertexFormat.Builder builder(final int stepRate) {
-+    public static VertexFormat.Builder builder(int stepRate) {
+     public static VertexFormat.Builder builder(int stepRate) {
          return new VertexFormat.Builder(stepRate);
-     }
+@@ -37,7 +75,7 @@
  
      @Override
      public String toString() {
@@ -90,31 +81,21 @@
      }
  
      public int getVertexSize() {
-@@ -52,16 +90,17 @@
+@@ -52,7 +90,8 @@
          return this.elementValues;
      }
  
--    public @Nullable VertexFormatElement getElement(final String attributeName) {
+-    public @Nullable VertexFormatElement getElement(String attributeName) {
 +    @Nullable
 +    public VertexFormatElement getElement(String attributeName) {
          return this.elements.get(attributeName);
      }
  
--    public boolean contains(final String attributeName) {
-+    public boolean contains(String attributeName) {
-         return this.elements.containsKey(attributeName);
+@@ -70,12 +109,96 @@
+         return this.elementValues.hashCode();
      }
  
-     @Override
--    public boolean equals(final Object o) {
-+    public boolean equals(Object o) {
-         return this == o ? true : o instanceof VertexFormat format && this.elements.equals(format.elements) && this.vertexSize == format.vertexSize;
-     }
- 
-@@ -71,29 +110,110 @@
-     }
- 
-     @OnlyIn(Dist.CLIENT)
++    @OnlyIn(Dist.CLIENT)
 +    public int getOffset(int index) {
 +        return this.elementValues.get(index).offset();
 +    }
@@ -203,13 +184,12 @@
 +
          private final int stepRate;
  
--        private Builder(final int stepRate) {
+-        private Builder(int stepRate) {
 +        public Builder(int stepRate) {
              this.stepRate = stepRate;
          }
  
--        private void createAttribute(final String name, final int offset, final GpuFormat elementFormat) {
-+        private void createAttribute(String name, int offset, GpuFormat elementFormat) {
+@@ -83,11 +206,9 @@
              if (this.elements.size() >= 16) {
                  throw new IllegalArgumentException("Having more than 16 attributes are not supported");
              }
@@ -221,34 +201,9 @@
              VertexFormatElement element = new VertexFormatElement(name, offset, elementFormat);
              this.elements.add(element);
          }
+@@ -116,24 +237,20 @@
  
--        private void validateUniqueName(final String name) {
-+        private void validateUniqueName(String name) {
-             for (VertexFormatElement element : this.elements) {
-                 if (element.name().equals(name)) {
-                     throw new IllegalArgumentException("Another vertex attribute exists with the name " + name);
-@@ -101,40 +221,36 @@
-             }
-         }
- 
--        public VertexFormat.Builder addAttribute(final String name, final GpuFormat elementFormat) {
-+        public VertexFormat.Builder addAttribute(String name, GpuFormat elementFormat) {
-             this.validateUniqueName(name);
-             this.createAttribute(name, this.offset, elementFormat);
-             this.offset = this.offset + elementFormat.blockSize();
-             return this;
-         }
- 
--        public VertexFormat.Builder addAttribute(final String name, final int stride, final GpuFormat elementFormat) {
-+        public VertexFormat.Builder addAttribute(String name, int stride, GpuFormat elementFormat) {
-             this.validateUniqueName(name);
-             this.createAttribute(name, this.offset, elementFormat);
-             this.offset += stride;
-             return this;
-         }
- 
--        public VertexFormat.Builder addAttribute(final String name, final GpuFormat elementFormat, final int columnCount) {
-+        public VertexFormat.Builder addAttribute(String name, GpuFormat elementFormat, int columnCount) {
+         public VertexFormat.Builder addAttribute(String name, GpuFormat elementFormat, int columnCount) {
              this.validateUniqueName(name);
 -
              for (int i = 0; i < columnCount; i++) {
@@ -259,8 +214,7 @@
              return this;
          }
  
--        public VertexFormat.Builder addAttribute(final String name, final int offset, final int stride, final GpuFormat elementFormat, final int columnCount) {
-+        public VertexFormat.Builder addAttribute(String name, int offset, int stride, GpuFormat elementFormat, int columnCount) {
+         public VertexFormat.Builder addAttribute(String name, int offset, int stride, GpuFormat elementFormat, int columnCount) {
              this.validateUniqueName(name);
              int offsetTracker = offset;
 -
@@ -272,7 +226,7 @@
              this.offset = Math.max(this.offset, offsetTracker);
              return this;
          }
-@@ -147,5 +263,15 @@
+@@ -146,5 +263,16 @@
                  return new VertexFormat(this.elements, vertexSize, this.stepRate);
              }
          }
@@ -281,12 +235,11 @@
 +            for (VertexFormatElement vfe : vf.getElements()) {
 +                this.addAttribute(vfe.name(), vfe.format());
      }
--}
-\ No newline at end of file
 +            while (this.offset < vf.getVertexSize()) {
 +                this.addAttribute("Padding" + this.offset, GpuFormat.R8_SINT);
-+            }
+ }
 +            return this;
 +        }
 +    }
 +}
++

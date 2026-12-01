@@ -4,12 +4,12 @@ import net.optifine.shaders.backend.ShaderBackends;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
+import com.mojang.renderpearl.util.ScissorState;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -19,7 +19,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -36,7 +36,7 @@ public class BufferUploader {
 
     public static void draw(RenderPipeline pipelineIn, MeshData dataIn, Supplier<String> labelIn, Identifier locationTextureIn, FilterMode filterIn) {
         try (MeshData meshdata = dataIn) {
-            AbstractTexture tex = Minecraft.getInstance().getTextureManager().getTexture(locationTextureIn);
+            TextureHandle tex = Minecraft.getInstance().getTextureManager().getTexture(locationTextureIn);
             GpuTextureView texView = tex.getTextureView();
             GpuSampler sampler = RenderSystem.getSamplerCache().getRepeat(filterIn);
             drawInternal(pipelineIn, dataIn, labelIn, texView, sampler);
@@ -83,10 +83,6 @@ public class BufferUploader {
                 .createCommandEncoder()
                 .createRenderPass(labelIn, gputextureview, Optional.empty(), gputextureview1, OptionalDouble.empty())) {
             renderpass.setPipeline(pipelineIn);
-            ScissorState scissorstate = RenderSystem.getScissorStateForRenderTypeDraws();
-            if (scissorstate.enabled()) {
-                renderpass.enableScissor(scissorstate.x(), scissorstate.y(), scissorstate.width(), scissorstate.height());
-            }
 
             RenderSystem.bindDefaultUniforms(renderpass);
             renderpass.setUniform("DynamicTransforms", gpubufferslice);

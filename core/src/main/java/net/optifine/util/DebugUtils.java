@@ -17,7 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import net.optifine.Config;
@@ -139,7 +139,7 @@ public class DebugUtils {
         Collections.sort(list);
 
         for (Identifier loc : list) {
-            AbstractTexture texture = textureManager.getTexture(loc);
+            TextureHandle texture = textureManager.getTexture(loc);
             long size = GpuMemory.getTextureSize(texture);
             if (Config.isShaders()) {
                 size *= 3L;

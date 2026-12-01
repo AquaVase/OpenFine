@@ -91,7 +91,7 @@ public class TooltipProviderShaderOptions extends TooltipProviderOptions {
                 FormattedText argComp = Component.literal(arg);
 
                 for (FormattedText part : fr.getSplitter().splitLines(argComp, width, Style.EMPTY)) {
-                    list.add(part.getString());
+                    list.add(part.getString(Integer.MAX_VALUE));
                 }
             }
         }

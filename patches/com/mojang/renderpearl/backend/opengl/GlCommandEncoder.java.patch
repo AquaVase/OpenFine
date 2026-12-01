@@ -1,6 +1,14 @@
 --- a/com/mojang/renderpearl/backend/opengl/GlCommandEncoder.java
 +++ b/com/mojang/renderpearl/backend/opengl/GlCommandEncoder.java
-@@ -36,27 +36,57 @@
+@@ -19,7 +19,6 @@
+ import com.mojang.renderpearl.util.TextureViewAndSampler;
+ import com.mojang.renderpearl.util.UncheckedAutoCloseable;
+ import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
+-import java.lang.runtime.SwitchBootstraps;
+ import java.nio.ByteBuffer;
+ import java.nio.IntBuffer;
+ import java.util.ArrayList;
+@@ -36,28 +35,55 @@
  import org.lwjgl.opengl.GL33C;
  import org.lwjgl.system.MemoryUtil;
  import org.slf4j.Logger;
@@ -9,19 +17,15 @@
 +import com.mojang.renderpearl.backend.opengl.Uniform.Sampler;
 +import com.mojang.renderpearl.backend.opengl.Uniform.Ubo;
 +import com.mojang.renderpearl.backend.opengl.Uniform.Utb;
-+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 +import com.mojang.blaze3d.pipeline.RenderTarget;
 +import com.mojang.renderpearl.api.commands.RenderPassDescriptor.Attachment;
++import com.mojang.renderpearl.api.commands.RenderPassDescriptor.LegacyAttachment;
 +import net.minecraft.client.Minecraft;
 +import net.minecraft.client.renderer.GameRenderer;
 +import net.optifine.Config;
 +import net.optifine.render.RenderUtils;
-+import net.optifine.shaders.GlState;
-+import net.optifine.render.MultiTextureData;
 +import net.optifine.shaders.opengl.MultiTextureRenderer;
 +import net.optifine.render.RegionRenderData;
-+import net.optifine.render.RegionRenderer;
-+import net.optifine.util.PairInt;
  
  @OnlyIn(Dist.CLIENT)
 -class GlCommandEncoder implements CommandEncoderBackend, UncheckedAutoCloseable {
@@ -35,6 +39,10 @@
 +
      private final GlDevice device;
 +
+     private final GlStateManager stateManager;
++
++    private GlProgram lastProgram;
++
      private final GlTransientMemory transientMemory;
 +
      private final long[] fences = new long[2];
@@ -45,19 +53,15 @@
 +
      private final int drawFbo;
 -    private @Nullable GlRenderPipeline lastPipeline;
--    private @Nullable GlProgram lastProgram;
 +
 +    @Nullable
 +    private GlRenderPipeline lastPipeline;
 +
-+    @Nullable
-+    private GlProgram lastProgram;
-+
-     private final List<@Nullable FrameBufferAttachment> renderPassColorTextures = new ArrayList<>();
+     private final List<@Nullable FrameBufferAttachment> renderPassAttachments = new ArrayList<>();
  
--    protected GlCommandEncoder(final GlDevice device) {
-+    protected GlCommandEncoder(GlDevice device) {
+     protected GlCommandEncoder(GlDevice device) {
          this.device = device;
+         this.stateManager = device.stateManager();
 -        this.transientMemory = device.getDeviceInfo().features().persistentMapping()
 -            ? new GlTransientMemory.PersistentMapping(device, this)
 -            : new GlTransientMemory.Fallback(device, this);
@@ -65,7 +69,7 @@
          this.readFbo = device.directStateAccess().createFrameBufferObject();
          this.drawFbo = device.directStateAccess().createFrameBufferObject();
      }
-@@ -71,7 +101,7 @@
+@@ -72,7 +98,7 @@
      }
  
      public int currentSubmitSlot() {
@@ -74,7 +78,7 @@
      }
  
      @Override
-@@ -81,15 +111,13 @@
+@@ -83,7 +109,6 @@
          if (!this.awaitSubmit(this.currentSubmitIndex - 2L, -1L)) {
              throw new IllegalStateException("Failed to wait for frame completion");
          }
@@ -82,8 +86,7 @@
          this.transientMemory.rotate();
      }
  
--    public boolean awaitSubmit(final long index, final long timeoutNS) {
-+    public boolean awaitSubmit(long index, long timeoutNS) {
+@@ -91,7 +116,6 @@
          if (this.currentSubmitIndex > index + 2L) {
              return true;
          }
@@ -91,7 +94,7 @@
          if (index == this.currentSubmitIndex) {
              if (timeoutNS == 0L) {
                  return false;
-@@ -97,21 +125,18 @@
+@@ -99,22 +123,19 @@
                  throw new IllegalStateException("Cannot wait on a fence for the current submit");
              }
          } else {
@@ -102,123 +105,137 @@
                  return true;
              }
 -
-             int result = GlStateManager._glClientWaitSync(fence, 1, timeoutNS);
+             this.device.ensureCurrent();
+             int result = GL33C.glClientWaitSync(fence, 1, timeoutNS);
              if (result == 37147) {
                  return false;
              }
 -
              if (result == 37149) {
-                 throw new IllegalStateException("Failed to complete GPU fence: " + GlStateManager._getError());
+                 throw new IllegalStateException("Failed to complete GPU fence: " + GL33C.glGetError());
              }
 -
              GL33C.glDeleteSync(this.fences[submitSlot]);
              this.fences[submitSlot] = 0L;
              return true;
-@@ -124,21 +149,20 @@
-     }
+@@ -128,6 +149,9 @@
  
      @Override
--    public RenderPassBackend createRenderPass(final RenderPassDescriptor descriptor) {
-+    public RenderPassBackend createRenderPass(RenderPassDescriptor descriptor) {
+     public RenderPassBackend createRenderPass(RenderPassDescriptor descriptor) {
 +        this.prevFlushRenderPass = RenderUtils.setFlushRenderBuffers(false);
-+        boolean shaderTarget = Config.isShaders() && GlState.getFramebuffer() != null
-+                && this.isMainFramebuffer(descriptor.colorAttachments().stream().filter(java.util.Objects::nonNull)
-+                        .map(attachment -> attachment.textureView().texture()).findFirst().orElse(null),
-+                    descriptor.depthAttachment() == null ? null : descriptor.depthAttachment().textureView().texture());
++        this.shaderRenderTarget = Config.isShaders() && net.optifine.shaders.GlState.getFramebuffer() != null
++                && this.isMainFramebuffer(descriptor.colorAttachments().stream().filter(java.util.Objects::nonNull).map(attachment -> attachment.textureView().texture()).findFirst().orElse(null), descriptor.depthAttachment() == null ? null : descriptor.depthAttachment().textureView().texture());
+         this.device.ensureCurrent();
          this.device.debugLabels().pushDebugGroup(descriptor.label());
-         List<RenderPassDescriptor.Attachment<Optional<Vector4fc>>> colorAttachments = descriptor.colorAttachments();
-         this.renderPassColorTextures.clear();
--
-         for (RenderPassDescriptor.Attachment<Optional<Vector4fc>> colorAttachment : colorAttachments) {
--            this.renderPassColorTextures.add(colorAttachment != null ? (GlTextureView)colorAttachment.textureView() : null);
-+            this.renderPassColorTextures.add(colorAttachment != null ? (GlTextureView) colorAttachment.textureView() : null);
-         }
--
-         RenderPassDescriptor.Attachment<OptionalDouble> depthAttachment = descriptor.depthAttachment();
--        int fbo = this.device
--            .frameBufferCache()
--            .getFbo(
--                this.device.directStateAccess(), this.renderPassColorTextures, depthAttachment == null ? null : (GlTextureView)depthAttachment.textureView()
--            );
-+        int fbo = this.isBindFramebuffer(descriptor) ? this.device.frameBufferCache().getFbo(this.device.directStateAccess(), this.renderPassColorTextures, depthAttachment == null ? null : (GlTextureView) depthAttachment.textureView()) : 0;
-         GlStateManager._glBindFramebuffer(36160, fbo);
-         int width = 0;
-         int height = 0;
-@@ -154,11 +178,9 @@
-             width = depthAttachment.textureView().getWidth(0);
-             height = depthAttachment.textureView().getHeight(0);
-         }
--
+         this.stateManager._depthMask(true);
+@@ -135,27 +159,24 @@
+         GL33C.glStencilMask(-1);
+         int width = descriptor.attachments().getFirst().textureView().getWidth(0);
+         int height = descriptor.attachments().getFirst().textureView().getHeight(0);
+-        GL33C.glViewport(0, 0, width, height);
++        if (!this.shaderRenderTarget) GL33C.glViewport(0, 0, width, height);
          RenderPass.RenderArea renderArea = descriptor.renderArea();
-         GlStateManager._enableScissorTest();
-         GlStateManager._scissorBox(renderArea.x(), renderArea.y(), renderArea.width(), renderArea.height());
+         this.stateManager._enableScissorTest();
+         GL33C.glScissor(renderArea.x(), renderArea.y(), renderArea.width(), renderArea.height());
+         this.renderPassAttachments.clear();
 -
-         for (int i = 0; i < colorAttachments.size(); i++) {
-             RenderPassDescriptor.Attachment<Optional<Vector4fc>> attachment = colorAttachments.get(i);
-             if (attachment != null) {
-@@ -169,7 +191,6 @@
+         for (RenderPassDescriptor.Attachment attachment : descriptor.attachments()) {
+-            this.renderPassAttachments.add((GlTextureView)attachment.textureView());
++            this.renderPassAttachments.add((GlTextureView) attachment.textureView());
+             if (attachment.clearValue() != null) {
+                 GpuFormat format = attachment.textureView().texture().getFormat();
+                 if (format.hasColorAspect()) {
+-                    int clearFBO = this.device
+-                        .frameBufferCache()
+-                        .getFbo(this.device.directStateAccess(), List.of((GlTextureView)attachment.textureView()), null);
++                    int clearFBO = this.device.frameBufferCache().getFbo(this.device.directStateAccess(), List.of((GlTextureView) attachment.textureView()), null);
+                     this.stateManager._glBindFramebuffer(36160, clearFBO);
+                     GL33C.glDrawBuffers(36064);
+                     Vector4fc clearColor = attachment.clearValue().color();
+                     GL33C.glClearColor(clearColor.x(), clearColor.y(), clearColor.z(), clearColor.w());
+                     GL33C.glClear(16384);
+                 } else {
+-                    int clearFBO = this.device.frameBufferCache().getFbo(this.device.directStateAccess(), List.of(), (GlTextureView)attachment.textureView());
++                    int clearFBO = this.device.frameBufferCache().getFbo(this.device.directStateAccess(), List.of(), (GlTextureView) attachment.textureView());
+                     this.stateManager._glBindFramebuffer(36160, clearFBO);
+                     float clearDepth = attachment.clearValue().depth();
+                     int clearStencil = attachment.clearValue().stencil();
+@@ -164,27 +185,28 @@
+                     if (format.hasDepthAspect()) {
+                         GL33C.glClear(256);
+                     }
+-
+                     if (format.hasStencilAspect()) {
+                         GL33C.glClear(1024);
+                     }
                  }
              }
          }
 -
-         if (depthAttachment != null) {
-             OptionalDouble clearValue = depthAttachment.clearValue();
-             if (clearValue.isPresent()) {
-@@ -177,10 +198,8 @@
-                 GlStateManager._clearBuffer(clearValue.getAsDouble());
-             }
-         }
+-        this.stateManager._glBindFramebuffer(36160, 0);
++        if (this.shaderRenderTarget) net.optifine.shaders.GlState.bindFramebuffer(net.optifine.shaders.GlState.getFramebuffer());
++        else this.stateManager._glBindFramebuffer(36160, 0);
+         this.beginSubpass(descriptor.layout(), 0);
+         ScissorState scissorState = new ScissorState();
+         scissorState.enable(renderArea.x(), renderArea.y(), renderArea.width(), renderArea.height());
+-        return new GlRenderPass(this, this.device, scissorState, descriptor.layout());
++        GlRenderPass pass = new GlRenderPass(this, this.device, scissorState, descriptor.layout());
++        pass.bindFramebuffer = !this.shaderRenderTarget;
++        return pass;
+     }
+ 
+     public void beginSubpass(RenderPassLayout layout, int subpassIndex) {
++        if (this.shaderRenderTarget) return;
+         RenderPassLayout.Subpass subpassLayout = layout.subpass(subpassIndex);
+         int[] drawBuffers = new int[subpassLayout.colorAttachments().size()];
+         ReferenceArrayList<FrameBufferAttachment> subpassColorAttachments = new ReferenceArrayList<>();
+         subpassColorAttachments.size(subpassLayout.colorAttachments().size());
 -
--        GlStateManager._viewport(0, 0, width, height);
-+        if (!shaderTarget) GlStateManager._viewport(0, 0, width, height);
-         int[] drawBuffers = new int[this.renderPassColorTextures.size()];
--
-         for (int i = 0; i < this.renderPassColorTextures.size(); i++) {
-             if (colorAttachments.get(i) != null) {
-                 drawBuffers[i] = 36064 + i;
-@@ -188,8 +207,7 @@
+         for (int i = 0; i < drawBuffers.length; i++) {
+             int attachment = subpassLayout.colorAttachments().getByte(i);
+             if (attachment != -1) {
+@@ -194,14 +216,12 @@
                  drawBuffers[i] = 0;
              }
          }
 -
--        GL33C.glDrawBuffers(drawBuffers);
-+        if (!shaderTarget) GL33C.glDrawBuffers(drawBuffers);
-         this.lastPipeline = null;
-         ScissorState scissorState = new ScissorState();
-         scissorState.enable(renderArea.x(), renderArea.y(), renderArea.width(), renderArea.height());
-@@ -197,204 +215,149 @@
-     }
- 
-     @Override
--    public void clearColorTexture(final GpuTexture colorTexture, final Vector4fc clearColor) {
-+    public void clearColorTexture(GpuTexture colorTexture, Vector4fc clearColor) {
+         FrameBufferAttachment depthAttachment;
+         if (subpassLayout.depthStencilAttachment() != -1) {
+             depthAttachment = this.renderPassAttachments.get(subpassLayout.depthStencilAttachment());
+         } else {
+             depthAttachment = null;
+         }
+-
+         int fbo = this.device.frameBufferCache().getFbo(this.device.directStateAccess(), subpassColorAttachments, depthAttachment);
+         this.stateManager._glBindFramebuffer(36160, fbo);
+         GL33C.glDrawBuffers(drawBuffers);
+@@ -214,13 +234,17 @@
          GL33C.glClearColor(clearColor.x(), clearColor.y(), clearColor.z(), clearColor.w());
-         GlStateManager._disableScissorTest();
-         GlStateManager._colorMask(15);
+         this.stateManager._disableScissorTest();
+         this.stateManager._colorMask(15);
 -
 -        for (int i = 0; i < colorTexture.getMipLevels(); i++) {
--            this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, ((GlTexture)colorTexture).id, 0, i, 36160);
+-            this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, ((GlTexture)colorTexture).id, 0, 0, i, 36160);
+-            GlStateManager._clear(16384);
 +        boolean bind = this.isBindFramebuffer(colorTexture, null);
 +        for (int i = 0; i < (bind ? colorTexture.getMipLevels() : 1); i++) {
-+            if (bind) this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, ((GlTexture) colorTexture).id, 0, i, 36160);
-             GlStateManager._clear(16384);
++            if (bind)
++                this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, ((GlTexture) colorTexture).id, 0, 0, i, 36160);
++            OptiFineGlStateManager._clear(16384);
          }
 -
 +        if (bind) {
-         GlStateManager._glFramebufferTexture2D(36160, 36064, 3553, 0, 0);
-+            if (colorTexture.isStencilEnabled()) GlStateManager._glFramebufferTexture2D(36160, 36128, 3553, 0, 0);
+         GL33C.glFramebufferTexture2D(36160, 36064, 3553, 0, 0);
++            if (colorTexture.isStencilEnabled())
++                OptiFineGlStateManager._glFramebufferTexture2D(36160, 36128, 3553, 0, 0);
 +        }
-         GlStateManager._glBindFramebuffer(36160, 0);
+         this.stateManager._glBindFramebuffer(36160, 0);
      }
  
-     @Override
--    public void clearColorAndDepthTextures(final GpuTexture colorTexture, final Vector4fc clearColor, final GpuTexture depthTexture, final double clearDepth) {
-+    public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth) {
-         GlStateManager._disableScissorTest();
-         GL33C.glClearDepth(clearDepth);
+@@ -232,15 +256,14 @@
          GL33C.glClearColor(clearColor.x(), clearColor.y(), clearColor.z(), clearColor.w());
-         GlStateManager._depthMask(true);
-         GlStateManager._colorMask(15);
+         this.stateManager._depthMask(true);
+         this.stateManager._colorMask(15);
 -
 -        for (int i = 0; i < colorTexture.getMipLevels(); i++) {
 -            int fbo = this.device
@@ -228,102 +245,81 @@
 +        for (int i = 0; i < (bind ? colorTexture.getMipLevels() : 1); i++) {
 +            if (bind) {
 +                int fbo = this.device.frameBufferCache().getFbo(this.device.directStateAccess(), Collections.singletonList((GlTexture) colorTexture), (GlTexture) depthTexture, i);
-             GlStateManager._glBindFramebuffer(36160, fbo);
-+            }
-             GlStateManager._clear(16640);
+             this.stateManager._glBindFramebuffer(36160, fbo);
+-            GlStateManager._clear(16640);
          }
 -
-         GlStateManager._glBindFramebuffer(36160, 0);
-     }
- 
-     @Override
--    public void clearColorAndDepthTextures(
--        final GpuTexture colorTexture,
--        final Vector4fc clearColor,
--        final GpuTexture depthTexture,
--        final double clearDepth,
--        final int regionX,
--        final int regionY,
--        final int regionWidth,
--        final int regionHeight,
--        final int mipLevel
--    ) {
-+    public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth, int regionX, int regionY, int regionWidth, int regionHeight, int mipLevel) {
-         GlStateManager._scissorBox(regionX, regionY, regionWidth, regionHeight);
-         GlStateManager._enableScissorTest();
-         GL33C.glClearDepth(clearDepth);
-         GL33C.glClearColor(clearColor.x(), clearColor.y(), clearColor.z(), clearColor.w());
-         GlStateManager._depthMask(true);
-         GlStateManager._colorMask(15);
--        int fbo = this.device
--            .frameBufferCache()
--            .getFbo(this.device.directStateAccess(), Collections.singletonList((GlTexture)colorTexture), (GlTexture)depthTexture, mipLevel);
-+        if (this.isBindFramebuffer(colorTexture, depthTexture)) {
-+            int fbo = this.device.frameBufferCache().getFbo(this.device.directStateAccess(), Collections.singletonList((GlTexture) colorTexture), (GlTexture) depthTexture, mipLevel);
-         GlStateManager._glBindFramebuffer(36160, fbo);
++            OptiFineGlStateManager._clear(16640);
 +        }
-         GlStateManager._clear(16640);
-         GlStateManager._glBindFramebuffer(36160, 0);
+         this.stateManager._glBindFramebuffer(36160, 0);
      }
  
-     @Override
--    public void clearDepthTexture(final GpuTexture depthTexture, final double clearDepth) {
-+    public void clearDepthTexture(GpuTexture depthTexture, double clearDepth) {
+@@ -250,15 +273,18 @@
          GL33C.glClearDepth(clearDepth);
-         GlStateManager._depthMask(true);
-         GlStateManager._disableScissorTest();
+         this.stateManager._depthMask(true);
+         this.stateManager._disableScissorTest();
 -
 -        for (int i = 0; i < depthTexture.getMipLevels(); i++) {
--            this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, 0, ((GlTexture)depthTexture).id, i, 36160);
+-            this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, 0, ((GlTexture)depthTexture).id, 0, i, 36160);
 +        boolean bind = this.isBindFramebuffer(null, depthTexture);
 +        for (int i = 0; i < (bind ? depthTexture.getMipLevels() : 1); i++) {
 +            if (bind) {
-+                this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, 0, ((GlTexture) depthTexture).id, i, 36160);
++                this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, 0, ((GlTexture) depthTexture).id, 0, i, 36160);
              GL33C.glDrawBuffer(0);
-+            }
-             GlStateManager._clear(256);
+-            GlStateManager._clear(256);
          }
 -
++            OptiFineGlStateManager._clear(256);
++        }
 +        if (bind) {
          GL33C.glDrawBuffer(36064);
-         GlStateManager._glFramebufferTexture2D(36160, 36096, 3553, 0, 0);
+         GL33C.glFramebufferTexture2D(36160, 36096, 3553, 0, 0);
 +        }
-         GlStateManager._glBindFramebuffer(36160, 0);
+         this.stateManager._glBindFramebuffer(36160, 0);
      }
  
+@@ -268,13 +294,11 @@
+         GL33C.glClearStencil(clearStencil);
+         this.stateManager._depthMask(true);
+         this.stateManager._disableScissorTest();
+-
+         for (int i = 0; i < stencilTexture.getMipLevels(); i++) {
+-            this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, 0, 0, ((GlTexture)stencilTexture).id, i, 36160);
++            this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, 0, 0, ((GlTexture) stencilTexture).id, i, 36160);
+             GL33C.glDrawBuffer(0);
+-            GlStateManager._clear(1024);
++            OptiFineGlStateManager._clear(1024);
+         }
+-
+         GL33C.glDrawBuffer(36064);
+         GL33C.glFramebufferTexture2D(36160, 36128, 3553, 0, 0);
+         this.stateManager._glBindFramebuffer(36160, 0);
+@@ -283,7 +307,7 @@
      @Override
--    public void writeToBuffer(final GpuBufferSlice slice, final ByteBuffer data) {
+     public void writeToBuffer(GpuBufferSlice slice, ByteBuffer data) {
+         this.device.ensureCurrent();
 -        GlBuffer buffer = (GlBuffer)slice.buffer();
-+    public void writeToBuffer(GpuBufferSlice slice, ByteBuffer data) {
 +        GlBuffer buffer = (GlBuffer) slice.buffer();
          buffer.checkCanBeUsed();
          this.device.directStateAccess().bufferSubData(buffer.handle(), slice.offset(), data, buffer.usage());
      }
- 
+@@ -291,8 +315,8 @@
      @Override
--    public void copyToBuffer(final GpuBufferSlice source, final GpuBufferSlice target) {
+     public void copyToBuffer(GpuBufferSlice source, GpuBufferSlice target) {
+         this.device.ensureCurrent();
 -        GlBuffer sourceBuffer = (GlBuffer)source.buffer();
 -        GlBuffer targetBuffer = (GlBuffer)target.buffer();
-+    public void copyToBuffer(GpuBufferSlice source, GpuBufferSlice target) {
 +        GlBuffer sourceBuffer = (GlBuffer) source.buffer();
 +        GlBuffer targetBuffer = (GlBuffer) target.buffer();
          sourceBuffer.checkCanBeUsed();
          targetBuffer.checkCanBeUsed();
          this.device.directStateAccess().copyBufferSubData(sourceBuffer.handle(), targetBuffer.handle(), source.offset(), target.offset(), source.length());
-     }
- 
+@@ -301,23 +325,20 @@
      @Override
--    public void writeToTexture(
--        final GpuTexture destination,
--        final ByteBuffer source,
--        final int mipLevel,
--        final int depthOrLayer,
--        final int destX,
--        final int destY,
--        final int width,
--        final int height
--    ) {
-+    public void writeToTexture(GpuTexture destination, ByteBuffer source, int mipLevel, int depthOrLayer, int destX, int destY, int width, int height) {
+     public void writeToTexture(GpuTexture destination, ByteBuffer source, int mipLevel, int depthOrLayer, int destX, int destY, int width, int height) {
+         this.device.ensureCurrent();
+-        GlStateManager.clearGlErrors();
++        OptiFineGlStateManager.clearGlErrors();
          int target;
          if ((destination.usage() & 16) != 0) {
              target = GlConst.CUBEMAP_TARGETS[depthOrLayer % 6];
@@ -331,36 +327,43 @@
 +            GL33C.glBindTexture(34067, ((GlTexture) destination).id);
          } else {
              target = 3553;
--            GlStateManager._bindTexture(((GlTexture)destination).id);
-+            GlStateManager._bindTexture(((GlTexture) destination).id);
+-            this.stateManager._bindTexture(((GlTexture)destination).id);
++            this.stateManager._bindTexture(((GlTexture) destination).id);
          }
 -
-         GlStateManager._pixelStore(3314, width);
-         GlStateManager._pixelStore(3316, 0);
-         GlStateManager._pixelStore(3315, 0);
-         GlStateManager._pixelStore(3317, destination.getFormat().byteAlignment());
--        GlStateManager._texSubImage2D(
+         GL33C.glPixelStorei(3314, width);
+         GL33C.glPixelStorei(3316, 0);
+         GL33C.glPixelStorei(3315, 0);
+         GL33C.glPixelStorei(3317, destination.getFormat().byteAlignment());
+-        GL33C.glTexSubImage2D(
 -            target, mipLevel, destX, destY, width, height, GlConst.toGlExternalId(destination.getFormat()), GlConst.toGlType(destination.getFormat()), source
 -        );
-+        GlStateManager._texSubImage2D(target, mipLevel, destX, destY, width, height, GlConst.toGlExternalId(destination.getFormat()), GlConst.toGlType(destination.getFormat()), source);
++        GL33C.glTexSubImage2D(target, mipLevel, destX, destY, width, height, GlConst.toGlExternalId(destination.getFormat()), GlConst.toGlType(destination.getFormat()), source);
+         int error = GL33C.glGetError();
+         if (error != 0) {
+             throw new IllegalStateException("Couldn't perform writeToTexture for destination texture " + destination.getLabel() + ": GL error " + error);
+@@ -325,52 +346,28 @@
      }
  
      @Override
 -    public void copyBufferToTexture(
--        final GpuBufferSlice source,
--        final int sourceX,
--        final int sourceY,
--        final int sourceWidth,
--        final int sourceHeight,
--        final GpuTexture destination,
--        final int destinationX,
--        final int destinationY,
--        final int copyWidth,
--        final int copyHeight,
--        final int mipLevel,
--        final int arrayLayer
+-        GpuBufferSlice source,
+-        int sourceX,
+-        int sourceY,
+-        int sourceWidth,
+-        int sourceHeight,
+-        GpuTexture destination,
+-        int destinationX,
+-        int destinationY,
+-        int copyWidth,
+-        int copyHeight,
+-        int mipLevel,
+-        int arrayLayer
 -    ) {
 +    public void copyBufferToTexture(GpuBufferSlice source, int sourceX, int sourceY, int sourceWidth, int sourceHeight, GpuTexture destination, int destinationX, int destinationY, int copyWidth, int copyHeight, int mipLevel, int arrayLayer) {
+         this.device.ensureCurrent();
+-        GlStateManager.clearGlErrors();
++        OptiFineGlStateManager.clearGlErrors();
          int target;
          if ((destination.usage() & 16) != 0) {
              target = GlConst.CUBEMAP_TARGETS[arrayLayer % 6];
@@ -368,8 +371,8 @@
 +            GL33C.glBindTexture(34067, ((GlTexture) destination).id);
          } else {
              target = 3553;
--            GlStateManager._bindTexture(((GlTexture)destination).id);
-+            GlStateManager._bindTexture(((GlTexture) destination).id);
+-            this.stateManager._bindTexture(((GlTexture)destination).id);
++            this.stateManager._bindTexture(((GlTexture) destination).id);
          }
 -
          int texelSize = destination.getFormat().blockSize();
@@ -378,13 +381,13 @@
          long skipBytes = skipTexels * texelSize;
 -        GlBuffer sourceGlBuffer = (GlBuffer)source.buffer();
 +        GlBuffer sourceGlBuffer = (GlBuffer) source.buffer();
-         GlStateManager._glBindBuffer(35052, sourceGlBuffer.handle());
-         GlStateManager._pixelStore(3314, sourceWidth);
-         GlStateManager._pixelStore(32878, sourceHeight);
-         GlStateManager._pixelStore(3316, 0);
-         GlStateManager._pixelStore(3315, 0);
-         GlStateManager._pixelStore(3317, destination.getFormat().byteAlignment());
--        GlStateManager._texSubImage2D(
+         GL33C.glBindBuffer(35052, sourceGlBuffer.handle());
+         GL33C.glPixelStorei(3314, sourceWidth);
+         GL33C.glPixelStorei(32878, sourceHeight);
+         GL33C.glPixelStorei(3316, 0);
+         GL33C.glPixelStorei(3315, 0);
+         GL33C.glPixelStorei(3317, destination.getFormat().byteAlignment());
+-        GL33C.glTexSubImage2D(
 -            target,
 -            mipLevel,
 -            destinationX,
@@ -395,78 +398,76 @@
 -            GlConst.toGlType(destination.getFormat()),
 -            source.offset() + skipBytes
 -        );
-+        GlStateManager._texSubImage2D(target, mipLevel, destinationX, destinationY, copyWidth, copyHeight, GlConst.toGlExternalId(destination.getFormat()), GlConst.toGlType(destination.getFormat()), source.offset() + skipBytes);
-         GlStateManager._glBindBuffer(35052, 0);
-     }
- 
++        GL33C.glTexSubImage2D(target, mipLevel, destinationX, destinationY, copyWidth, copyHeight, GlConst.toGlExternalId(destination.getFormat()), GlConst.toGlType(destination.getFormat()), source.offset() + skipBytes);
+         GL33C.glBindBuffer(35052, 0);
+         int error = GL33C.glGetError();
+         if (error != 0) {
+@@ -381,12 +378,12 @@
      @Override
--    public void copyTextureToBuffer(final GpuTexture source, final GpuBuffer destination, final long offset, final Runnable callback, final int mipLevel) {
-+    public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, Runnable callback, int mipLevel) {
-         this.copyTextureToBuffer(source, destination, offset, callback, mipLevel, 0, 0, source.getWidth(mipLevel), source.getHeight(mipLevel));
-     }
- 
-     @Override
--    public void copyTextureToBuffer(
--        final GpuTexture source,
--        final GpuBuffer destination,
--        final long offset,
--        final Runnable callback,
--        final int mipLevel,
--        final int x,
--        final int y,
--        final int width,
--        final int height
--    ) {
+     public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, int mipLevel, int x, int y, int width, int height) {
+         this.device.ensureCurrent();
 -        ((GlBuffer)destination).checkCanBeUsed();
-+    public void copyTextureToBuffer(GpuTexture source, GpuBuffer destination, long offset, Runnable callback, int mipLevel, int x, int y, int width, int height) {
+-        GlStateManager.clearGlErrors();
 +        ((GlBuffer) destination).checkCanBeUsed();
-         GlStateManager.clearGlErrors();
++        OptiFineGlStateManager.clearGlErrors();
          boolean isDepth = source.getFormat().hasDepthAspect();
 -        int textureId = ((GlTexture)source).glId();
 +        int textureId = ((GlTexture) source).glId();
-         this.device.directStateAccess().bindFrameBufferTextures(this.readFbo, !isDepth ? textureId : 0, isDepth ? textureId : 0, mipLevel, 36008);
--        GlStateManager._glBindBuffer(35051, ((GlBuffer)destination).handle());
-+        GlStateManager._glBindBuffer(35051, ((GlBuffer) destination).handle());
-         GlStateManager._pixelStore(3333, source.getFormat().byteAlignment());
-         GlStateManager._pixelStore(3330, width);
--        if (isDepth) {
--            GlStateManager._glReadBuffer(0);
--        }
--
-+        GlStateManager._glReadBuffer(isDepth ? 0 : 36064);
-         GlStateManager._readPixels(x, y, width, height, GlConst.toGlExternalId(source.getFormat()), GlConst.toGlType(source.getFormat()), offset);
-         RenderSystem.queueFencedTask(callback);
-         GlStateManager._glFramebufferTexture2D(36008, isDepth ? 36096 : 36064, 3553, 0, mipLevel);
-@@ -407,36 +370,22 @@
+         this.device.directStateAccess().bindFrameBufferTextures(this.readFbo, !isDepth ? textureId : 0, isDepth ? textureId : 0, 0, mipLevel, 36008);
+-        GL33C.glBindBuffer(35051, ((GlBuffer)destination).handle());
++        GL33C.glBindBuffer(35051, ((GlBuffer) destination).handle());
+         GL33C.glPixelStorei(3333, source.getFormat().byteAlignment());
+         GL33C.glPixelStorei(3330, width);
+         GL33C.glReadPixels(x, y, width, height, GlConst.toGlExternalId(source.getFormat()), GlConst.toGlType(source.getFormat()), offset);
+@@ -400,46 +397,33 @@
      }
  
      @Override
 -    public void copyTextureToTexture(
--        final GpuTexture source,
--        final GpuTexture destination,
--        final int mipLevel,
--        final int destX,
--        final int destY,
--        final int sourceX,
--        final int sourceY,
--        final int width,
--        final int height
+-        GpuTexture source, GpuTexture destination, int mipLevel, int destX, int destY, int sourceX, int sourceY, int width, int height
 -    ) {
 +    public void copyTextureToTexture(GpuTexture source, GpuTexture destination, int mipLevel, int destX, int destY, int sourceX, int sourceY, int width, int height) {
-         GlStateManager.clearGlErrors();
-         GlStateManager._disableScissorTest();
-         boolean isDepth = source.getFormat().hasDepthAspect();
+         this.device.ensureCurrent();
+-        GlStateManager.clearGlErrors();
++        OptiFineGlStateManager.clearGlErrors();
+         this.stateManager._disableScissorTest();
+         GpuFormat srcFormat = source.getFormat();
 -        int sourceId = ((GlTexture)source).glId();
 -        int destId = ((GlTexture)destination).glId();
 +        int sourceId = ((GlTexture) source).glId();
 +        int destId = ((GlTexture) destination).glId();
-         this.device.directStateAccess().bindFrameBufferTextures(this.readFbo, isDepth ? 0 : sourceId, isDepth ? sourceId : 0, mipLevel, 0);
-         this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, isDepth ? 0 : destId, isDepth ? destId : 0, mipLevel, 0);
+         boolean hasDepth = srcFormat.hasDepthAspect();
+         boolean hasStencil = srcFormat.hasStencilAspect();
 -        this.device
 -            .directStateAccess()
--            .blitFrameBuffers(this.readFbo, this.drawFbo, sourceX, sourceY, width, height, destX, destY, width, height, isDepth ? 256 : 16384, 9728);
-+        this.device.directStateAccess().blitFrameBuffers(this.readFbo, this.drawFbo, sourceX, sourceY, sourceX + width, sourceY + height, destX, destY, destX + width, destY + height, isDepth ? 256 : 16384, 9728);
-         int error = GlStateManager._getError();
+-            .bindFrameBufferTextures(this.readFbo, !hasDepth && !hasStencil ? sourceId : 0, hasDepth ? sourceId : 0, 0, hasStencil ? sourceId : 0, 0);
+-        this.device
+-            .directStateAccess()
+-            .bindFrameBufferTextures(this.drawFbo, !hasDepth && !hasStencil ? destId : 0, hasDepth ? destId : 0, 0, hasStencil ? destId : 0, 0);
++        // Animated sprite copies visit every mip. Attach the requested level so
++        // smaller mip images cannot overwrite the top-left of the base image.
++        this.device.directStateAccess().bindFrameBufferTextures(this.readFbo, !hasDepth && !hasStencil ? sourceId : 0, hasDepth ? sourceId : 0, hasStencil ? sourceId : 0, mipLevel, 0);
++        this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, !hasDepth && !hasStencil ? destId : 0, hasDepth ? destId : 0, hasStencil ? destId : 0, mipLevel, 0);
+         int bufferMask = 0;
+         if (srcFormat.hasColorAspect()) {
+             bufferMask |= 16384;
+         }
+-
+         if (srcFormat.hasDepthAspect()) {
+             bufferMask |= 256;
+         }
+-
+         if (srcFormat.hasStencilAspect()) {
+             bufferMask |= 1024;
+         }
+-
+-        this.device
+-            .directStateAccess()
+-            .blitFrameBuffers(
+-                this.readFbo, this.drawFbo, sourceX, sourceY, sourceX + width, sourceY + height, destX, destY, destX + width, destY + height, bufferMask, 9728
+-            );
++        this.device.directStateAccess().blitFrameBuffers(this.readFbo, this.drawFbo, sourceX, sourceY, sourceX + width, sourceY + height, destX, destY, destX + width, destY + height, bufferMask, 9728);
+         int error = GL33C.glGetError();
          if (error != 0) {
 -            throw new IllegalStateException(
 -                "Couldn't perform copyToTexture for texture " + source.getLabel() + " to " + destination.getLabel() + ": GL error " + error
@@ -475,34 +476,24 @@
          }
      }
  
--    void presentTexture(final long windowHandle, final GpuTextureView textureView, final int swapchainWidth, final int swapchainHeight) {
-+    void presentTexture(long windowHandle, GpuTextureView textureView, int swapchainWidth, int swapchainHeight) {
-         this.device.makeCurrent(windowHandle);
-         int destY = Math.max(0, swapchainHeight - textureView.getHeight(0));
-         int copyWidth = Math.min(swapchainWidth, textureView.getWidth(0));
-@@ -445,7 +394,7 @@
-         GlStateManager._viewport(0, 0, textureView.getWidth(0), textureView.getHeight(0));
-         GlStateManager._depthMask(true);
-         GlStateManager._colorMask(15);
--        this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, ((GlTexture)textureView.texture()).glId(), 0, 0, 0);
-+        this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, ((GlTexture) textureView.texture()).glId(), 0, 0, 0);
+@@ -452,7 +436,7 @@
+         GL33C.glViewport(0, 0, textureView.getWidth(0), textureView.getHeight(0));
+         this.stateManager._depthMask(true);
+         this.stateManager._colorMask(15);
+-        this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, ((GlTexture)textureView.texture()).glId(), 0, 0, 0, 0);
++        this.device.directStateAccess().bindFrameBufferTextures(this.drawFbo, ((GlTexture) textureView.texture()).glId(), 0, 0, 0, 0);
          this.device.directStateAccess().blitFrameBuffers(this.drawFbo, 0, 0, 0, copyWidth, copyHeight, 0, destY, copyWidth, copyHeight + destY, 16384, 9728);
      }
  
-@@ -454,31 +403,13 @@
+@@ -461,26 +445,14 @@
          return new GlFence(this);
      }
  
 -    protected void executeDraw(
--        final GlRenderPass renderPass,
--        final int baseVertex,
--        final int firstIndex,
--        final int drawCount,
--        final @Nullable IndexType indexType,
--        final int instanceCount,
--        final int firstInstance
+-        GlRenderPass renderPass, int baseVertex, int firstIndex, int drawCount, @Nullable IndexType indexType, int instanceCount, int firstInstance
 -    ) {
 +    protected void executeDraw(GlRenderPass renderPass, int baseVertex, int firstIndex, int drawCount, @Nullable IndexType indexType, int instanceCount, int firstInstance) {
+         this.device.ensureCurrent();
          this.setupDraw(renderPass);
          if (indexType != null) {
              if (firstInstance > 0) {
@@ -524,19 +515,20 @@
              }
          } else if (firstInstance > 0) {
              ARBBaseInstance.glDrawArraysInstancedBaseInstance(renderPass.pipeline.primitiveTopology(), baseVertex, drawCount, instanceCount, firstInstance);
-@@ -487,35 +418,17 @@
+@@ -489,30 +461,14 @@
          }
      }
  
 -    public void executeDraws(
--        final GlRenderPass renderPass,
--        final @Nullable IndexType indexType,
--        final @Nullable PointerBuffer firstIndexOffsets,
--        final IntBuffer indexCounts,
--        final IntBuffer vertexOffsets,
--        final int drawCount
+-        GlRenderPass renderPass,
+-        @Nullable IndexType indexType,
+-        @Nullable PointerBuffer firstIndexOffsets,
+-        IntBuffer indexCounts,
+-        IntBuffer vertexOffsets,
+-        int drawCount
 -    ) {
 +    public void executeDraws(GlRenderPass renderPass, @Nullable IndexType indexType, @Nullable PointerBuffer firstIndexOffsets, IntBuffer indexCounts, IntBuffer vertexOffsets, int drawCount) {
+         this.device.ensureCurrent();
          this.setupDraw(renderPass);
          if (indexType == null) {
 -            GL33C.nglMultiDrawArrays(
@@ -557,20 +549,11 @@
          }
      }
  
--    protected void executeDrawIndirect(
--        final GlRenderPass renderPass, final @Nullable IndexType indexType, final GlBuffer commands, final long offset, final int drawCount
--    ) {
-+    protected void executeDrawIndirect(GlRenderPass renderPass, @Nullable IndexType indexType, GlBuffer commands, long offset, int drawCount) {
-         this.setupDraw(renderPass);
-         GlStateManager._glBindBuffer(36671, commands.handle());
-         if (indexType == null) {
-@@ -531,61 +444,55 @@
-         }
+@@ -534,62 +490,55 @@
      }
  
--    private void setupDraw(final GlRenderPass renderPass) {
+     private void setupDraw(GlRenderPass renderPass) {
 -        if (renderPass.vertexBufferDirty) {
-+    private void setupDraw(GlRenderPass renderPass) {
 +        this.setupDraw(renderPass, true);
 +    }
 +
@@ -583,8 +566,8 @@
 -        if (renderPass.indexBufferDirty) {
 +        if (bindVertexBuffers && renderPass.indexBufferDirty) {
              renderPass.indexBufferDirty = false;
--            GlStateManager._glBindBuffer(34963, ((GlBuffer)renderPass.indexBuffer).handle());
-+            GlStateManager._glBindBuffer(34963, ((GlBuffer) renderPass.indexBuffer).handle());
+-            GL33C.glBindBuffer(34963, ((GlBuffer)renderPass.indexBuffer).handle());
++            OptiFineGlStateManager._glBindBuffer(34963, ((GlBuffer) renderPass.indexBuffer).handle());
          }
 -
          if (this.lastPipeline != renderPass.pipeline) {
@@ -613,56 +596,100 @@
          if (renderPass.anyUniformDirty) {
              renderPass.anyUniformDirty = false;
 -
+-            label149:
              for (int i = 0; i < renderPass.dirtyUniforms.size(); i++) {
                  if (renderPass.dirtyUniforms.getBoolean(i)) {
                      renderPass.dirtyUniforms.set(i, false);
                      Uniform dirtyUniform = glProgram.getUniform(i);
                      if (dirtyUniform != null) {
 -                        switch (dirtyUniform) {
+-                            case Uniform.Ubo(int blockBinding) -> {
+-                                        GpuBufferSlice var28 = (GpuBufferSlice)renderPass.uniforms.get(i);
+-                                        GL33C.glBindBufferRange(35345, blockBinding, ((GlBuffer)var28.buffer()).handle(), var28.offset(), var28.length());
+-                            }
+-                            case Uniform.Utb(_, int samplerIndex, GpuFormat format, int texture) -> {
+-                                            this.stateManager._activeTexture(33984 + samplerIndex);
 +                        switch(dirtyUniform) {
-                             case Uniform.Ubo(int blockBinding):
--                                GpuBufferSlice var26 = (GpuBufferSlice)renderPass.uniforms.get(i);
--                                GL33C.glBindBufferRange(35345, blockBinding, ((GlBuffer)var26.buffer()).handle(), var26.offset(), var26.length());
++                            case Uniform.Ubo(int blockBinding):
 +                                GpuBufferSlice var26 = (GpuBufferSlice) renderPass.uniforms.get(i);
 +                                GL33C.glBindBufferRange(35345, blockBinding, ((GlBuffer) var26.buffer()).handle(), var26.offset(), var26.length());
-                                 break;
-                             case Uniform.Utb(int samplerIndex, GpuFormat format, int texture):
-                                 GlStateManager._activeTexture(33984 + samplerIndex);
-                                 GL33C.glBindTexture(35882, texture);
--                                GpuBufferSlice var30 = (GpuBufferSlice)renderPass.uniforms.get(i);
--                                GL33C.glTexBuffer(35882, GlConst.toGlInternalId(format), ((GlBuffer)var30.buffer()).handle());
++                                break;
++                            case Uniform.Utb(GlStateManager stateManager, int samplerIndex, GpuFormat format, int texture):
++                                OptiFineGlStateManager._activeTexture(33984 + samplerIndex);
+                                             GL33C.glBindTexture(35882, texture);
+-                                            GpuBufferSlice var32 = (GpuBufferSlice)renderPass.uniforms.get(i);
+-                                            GL33C.glTexBuffer(35882, GlConst.toGlInternalId(format), ((GlBuffer)var32.buffer()).handle());
+-                            }
+-                            case Uniform.Sampler(int samplerIndex) -> {
+-                                        TextureViewAndSampler viewAndSampler = (TextureViewAndSampler)renderPass.uniforms.get(i);
 +                                GpuBufferSlice var30 = (GpuBufferSlice) renderPass.uniforms.get(i);
 +                                GL33C.glTexBuffer(35882, GlConst.toGlInternalId(format), ((GlBuffer) var30.buffer()).handle());
-                                 break;
-                             case Uniform.Sampler(int samplerIndex):
--                                TextureViewAndSampler viewAndSampler = (TextureViewAndSampler)renderPass.uniforms.get(i);
++                                break;
++                            case Uniform.Sampler(int samplerIndex):
 +                                TextureViewAndSampler viewAndSampler = (TextureViewAndSampler) renderPass.uniforms.get(i);
-                                 if (viewAndSampler != null) {
--                                    GlTextureView textureView = (GlTextureView)viewAndSampler.view();
+                                         if (viewAndSampler != null) {
+-                                            GlTextureView textureView = (GlTextureView)viewAndSampler.view();
+-                                            this.stateManager._activeTexture(33984 + samplerIndex);
 +                                    GlTextureView textureView = (GlTextureView) viewAndSampler.view();
-                                     GlStateManager._activeTexture(33984 + samplerIndex);
-                                     GlTexture texture = textureView.texture();
-                                     int target;
-@@ -596,8 +503,7 @@
-                                         target = 3553;
-                                         GlStateManager._bindTexture(texture.id);
-                                     }
++                                    OptiFineGlStateManager._activeTexture(33984 + samplerIndex);
+                                             GlTexture texture = textureView.texture();
+                                             int target;
+                                             if ((texture.usage() & 16) != 0) {
+@@ -597,52 +546,136 @@
+                                                 GL33C.glBindTexture(34067, texture.id);
+                                             } else {
+                                                 target = 3553;
+-                                                this.stateManager._bindTexture(texture.id);
++                                        OptiFineGlStateManager._bindTexture(texture.id);
+                                             }
 -
--                                    GL33C.glBindSampler(samplerIndex, ((GlSampler)viewAndSampler.sampler()).getId());
+-                                            GL33C.glBindSampler(samplerIndex, ((GlSampler)viewAndSampler.sampler()).getId());
+-                                            GL33C.glTexParameteri(target, 33084, textureView.baseMipLevel());
+-                                            GL33C.glTexParameteri(target, 33085, textureView.baseMipLevel() + textureView.mipLevels() - 1);
 +                                    GL33C.glBindSampler(samplerIndex, ((GlSampler) viewAndSampler.sampler()).getId());
-                                     GlStateManager._texParameter(target, 33084, textureView.baseMipLevel());
-                                     GlStateManager._texParameter(target, 33085, textureView.baseMipLevel() + textureView.mipLevels() - 1);
-                                 }
-@@ -609,7 +515,6 @@
++                                    OptiFineGlStateManager._texParameter(target, 33084, textureView.baseMipLevel());
++                                    OptiFineGlStateManager._texParameter(target, 33085, textureView.baseMipLevel() + textureView.mipLevels() - 1);
+                                         }
+-                            }
+-                            case Uniform.InputAttachment(int samplerIndex) -> {
+-                                        GlTextureView textureViewx = (GlTextureView)renderPass.uniforms.get(i);
+-                                        if (textureViewx != null) {
+-                                            this.stateManager._activeTexture(33984 + samplerIndex);
+-                                            GlTexture texture = textureViewx.texture();
+-                                            this.stateManager._bindTexture(texture.id);
++                                break;
++                            case Uniform.InputAttachment(int samplerIndex):
++                                GlTextureView attachmentView = (GlTextureView) renderPass.uniforms.get(i);
++                                if (attachmentView != null) {
++                                    OptiFineGlStateManager._activeTexture(33984 + samplerIndex);
++                                    OptiFineGlStateManager._bindTexture(attachmentView.texture().id);
+                                             GL33C.glBindSampler(samplerIndex, 0);
+-                                            GL33C.glTexParameteri(3553, 33084, textureViewx.baseMipLevel());
+-                                            GL33C.glTexParameteri(3553, 33085, textureViewx.baseMipLevel() + textureViewx.mipLevels() - 1);
++                                    GL33C.glTexParameteri(3553, 33084, attachmentView.baseMipLevel());
++                                    GL33C.glTexParameteri(3553, 33085, attachmentView.baseMipLevel() + attachmentView.mipLevels() - 1);
+                                         }
++                                break;
++                            default:
++                                throw new IllegalArgumentException("Unsupported OpenGL uniform: " + dirtyUniform);
+                             }
+-                            default -> throw new IllegalArgumentException();
+                         }
+                     }
                  }
              }
-         }
+-        }
 -
          if (renderPass.scissorStateDirty) {
              renderPass.scissorStateDirty = false;
              if (renderPass.isScissorEnabled()) {
-@@ -619,16 +524,85 @@
-                 GlStateManager._disableScissorTest();
+-                this.stateManager._enableScissorTest();
+-                GL33C.glScissor(renderPass.getScissorX(), renderPass.getScissorY(), renderPass.getScissorWidth(), renderPass.getScissorHeight());
++                OptiFineGlStateManager._enableScissorTest();
++                OptiFineGlStateManager._scissorBox(renderPass.getScissorX(), renderPass.getScissorY(), renderPass.getScissorWidth(), renderPass.getScissorHeight());
+             } else {
+-                this.stateManager._disableScissorTest();
++                OptiFineGlStateManager._disableScissorTest();
              }
          }
 +        renderPass.applyShaderState(bindVertexBuffers);
@@ -671,27 +698,43 @@
      @Override
      public void submitRenderPass() {
 +        RenderUtils.setFlushRenderBuffers(this.prevFlushRenderPass);
-         GlStateManager._glBindFramebuffer(36160, 0);
+         this.device.ensureCurrent();
+-        this.stateManager._glBindFramebuffer(36160, 0);
++        if (!this.shaderRenderTarget) this.stateManager._glBindFramebuffer(36160, 0);
++        this.shaderRenderTarget = false;
          this.device.debugLabels().popDebugGroup();
      }
  
      @Override
--    public void writeTimestamp(final GpuQueryPool pool, final int index) {
+     public void writeTimestamp(GpuQueryPool pool, int index) {
 -        ((GlQueryPool)pool).writeTimestamp(index);
-+    public void writeTimestamp(GpuQueryPool pool, int index) {
 +        ((GlQueryPool) pool).writeTimestamp(index);
      }
--}
-\ No newline at end of file
++
++    public void clearColorAndDepthTextures(GpuTexture colorTexture, Vector4fc clearColor, GpuTexture depthTexture, double clearDepth, int regionX, int regionY, int regionWidth, int regionHeight, int mipLevel) {
++        OptiFineGlStateManager._scissorBox(regionX, regionY, regionWidth, regionHeight);
++        OptiFineGlStateManager._enableScissorTest();
++        GL33C.glClearDepth(clearDepth);
++        GL33C.glClearColor(clearColor.x(), clearColor.y(), clearColor.z(), clearColor.w());
++        OptiFineGlStateManager._depthMask(true);
++        OptiFineGlStateManager._colorMask(15);
++        if (this.isBindFramebuffer(colorTexture, depthTexture)) {
++            int fbo = this.device.frameBufferCache().getFbo(this.device.directStateAccess(), Collections.singletonList((GlTexture) colorTexture), (GlTexture) depthTexture, mipLevel);
++            OptiFineGlStateManager._glBindFramebuffer(36160, fbo);
+ }
++        OptiFineGlStateManager._clear(16640);
++        OptiFineGlStateManager._glBindFramebuffer(36160, 0);
++    }
 +
 +    private boolean mainFramebufferEnabled = Config.isMainFramebufferEnabled();
 +
 +    private boolean prevFlushRenderPass;
 +
++    private boolean shaderRenderTarget;
 +
 +    private boolean isBindFramebuffer(RenderPassDescriptor descIn) {
-+        List<? extends Attachment<?>> colorAttachs = descIn.colorAttachments();
-+        Attachment<?> depthAttach = descIn.depthAttachment();
++        List<? extends LegacyAttachment<?>> colorAttachs = descIn.colorAttachments();
++        LegacyAttachment<?> depthAttach = descIn.depthAttachment();
 +        GpuTexture colorTexture = colorAttachs != null && colorAttachs.size() > 0 ? colorAttachs.get(0).textureView().texture() : null;
 +        GpuTexture depthTexture = depthAttach != null ? depthAttach.textureView().texture() : null;
 +        return this.isBindFramebuffer(colorTexture, depthTexture);
@@ -718,7 +761,7 @@
 +
 +    public void useVanillaProgram() {
 +        if (this.lastProgram != null) {
-+            GlStateManager._glUseProgram(this.lastProgram.getProgramId());
++            OptiFineGlStateManager._glUseProgram(this.lastProgram.getProgramId());
 +        }
 +    }
 +
@@ -726,7 +769,7 @@
 +        GlTexture colorTexture = (GlTexture) targetIn.getColorTexture();
 +        GlTexture depthTexture = (GlTexture) targetIn.getDepthTexture();
 +        int fbo = this.device.frameBufferCache().getFbo(this.device.directStateAccess(), List.of((GlTexture) targetIn.getColorTexture()), targetIn.hasDepth() ? (GlTexture) targetIn.getDepthTexture() : null);
-+        GlStateManager._glBindFramebuffer(36160, fbo);
++        OptiFineGlStateManager._glBindFramebuffer(36160, fbo);
 +    }
 +
 +    private int getTextureUnit(String sampler, int index) {
@@ -741,13 +784,13 @@
 +
 +    public void drawMultiTexture(GlRenderPass pass, com.mojang.renderpearl.api.commands.RenderPass.Draw<?> draw) {
 +        this.setupDraw(pass);
-+        net.optifine.shaders.opengl.MultiTextureRenderer.draw(pass.shaderPipeline.getPrimitiveTopology(), draw.baseVertex(), draw.firstIndex(), GlConst.toGl(draw.indexType() == null ? pass.indexType : draw.indexType()), draw.multiTextureData());
++        net.optifine.shaders.opengl.MultiTextureRenderer.draw(pass.shaderPipeline.getPrimitiveTopology(), draw.baseVertex(), draw.firstIndex(), GlConst.toGl(draw.indexType() == null ? pass.indexType : draw.indexType()), draw.multiTextureData(), pass.baseTextureUnit());
 +    }
 +
-+    public void drawRegion(GlRenderPass pass,net.optifine.render.RegionRenderData region){
++    public void drawRegion(GlRenderPass pass, net.optifine.render.RegionRenderData region) {
 +        // Region draws now submit through this pass, which applies state at the actual draw.
-+        region.getRenderer().renderRegion(region.getPosition(),pass);
-+        pass.vertexBufferDirty=true;
++        region.getRenderer().renderRegion(region.getPosition(), pass);
++        pass.vertexBufferDirty = true;
 +    }
-+
 +}
++

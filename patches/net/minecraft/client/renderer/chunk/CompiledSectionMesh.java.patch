@@ -1,22 +1,12 @@
 --- a/net/minecraft/client/renderer/chunk/CompiledSectionMesh.java
 +++ b/net/minecraft/client/renderer/chunk/CompiledSectionMesh.java
-@@ -1,59 +1,84 @@
- package net.minecraft.client.renderer.chunk;
- 
- import com.mojang.blaze3d.vertex.MeshData;
-+import java.util.BitSet;
- import java.util.EnumMap;
- import java.util.List;
- import java.util.Map;
-+import java.util.Set;
- import java.util.concurrent.atomic.AtomicBoolean;
- import net.minecraft.core.Direction;
- import net.minecraft.util.Util;
- import net.minecraft.world.level.block.entity.BlockEntity;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.optifine.render.VboRegion;
+@@ -11,43 +11,68 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
  import org.jspecify.annotations.Nullable;
++import java.util.BitSet;
++import java.util.Set;
++import net.optifine.render.VboRegion;
  
  @OnlyIn(Dist.CLIENT)
  public class CompiledSectionMesh implements SectionMesh {
@@ -24,8 +14,7 @@
      public static final SectionMesh UNCOMPILED = new SectionMesh() {
 +
          @Override
--        public boolean facesCanSeeEachother(final Direction direction1, final Direction direction2) {
-+        public boolean facesCanSeeEachother(Direction direction1, Direction direction2) {
+         public boolean facesCanSeeEachother(Direction direction1, Direction direction2) {
              return false;
          }
 +
@@ -38,8 +27,7 @@
      public static final SectionMesh EMPTY = new SectionMesh() {
 +
          @Override
--        public boolean facesCanSeeEachother(final Direction direction1, final Direction direction2) {
-+        public boolean facesCanSeeEachother(Direction direction1, Direction direction2) {
+         public boolean facesCanSeeEachother(Direction direction1, Direction direction2) {
              return true;
          }
 +
@@ -71,7 +59,7 @@
 +
      private final long compileTaskStartTimeNs;
  
--    public CompiledSectionMesh(final TranslucencyPointOfView translucencyPointOfView, final SectionCompiler.Results results, final long compileTaskStartTimeNs) {
+     public CompiledSectionMesh(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, long compileTaskStartTimeNs) {
 -        this.translucencyPointOfView = translucencyPointOfView;
 -        this.visibilitySet = results.visibilitySet;
 -        this.renderableBlockEntities = results.blockEntities;
@@ -82,65 +70,19 @@
 -                    .put(layer, new SectionMesh.SectionDraw(mesh.drawState().indexCount(), mesh.drawState().indexType(), mesh.indexBuffer() != null))
 -            );
 -        this.compileTaskStartTimeNs = compileTaskStartTimeNs;
-+    public CompiledSectionMesh(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, long compileTaskStartTimeNs) {
 +        this(translucencyPointOfView, results, null, compileTaskStartTimeNs);
      }
  
--    public void setTranslucencyPointOfView(final TranslucencyPointOfView translucencyPointOfView) {
 +    public CompiledSectionMesh(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, VboRegion[] vboRegions) {
 +        this(translucencyPointOfView, results, vboRegions, net.minecraft.util.Util.getNanos());
 +    }
 +
-+    public void setTranslucencyPointOfView(TranslucencyPointOfView translucencyPointOfView) {
+     public void setTranslucencyPointOfView(TranslucencyPointOfView translucencyPointOfView) {
          this.translucencyPointOfView = translucencyPointOfView;
      }
+@@ -97,11 +122,19 @@
  
-     @Override
--    public boolean isDifferentPointOfView(final TranslucencyPointOfView pointOfView) {
-+    public boolean isDifferentPointOfView(TranslucencyPointOfView pointOfView) {
-         return !pointOfView.equals(this.translucencyPointOfView);
-     }
- 
-@@ -63,7 +88,7 @@
-     }
- 
-     @Override
--    public boolean isEmpty(final ChunkSectionLayer layer) {
-+    public boolean isEmpty(ChunkSectionLayer layer) {
-         return !this.draws.containsKey(layer);
-     }
- 
-@@ -73,12 +98,12 @@
-     }
- 
-     @Override
--    public boolean facesCanSeeEachother(final Direction direction1, final Direction direction2) {
-+    public boolean facesCanSeeEachother(Direction direction1, Direction direction2) {
-         return this.visibilitySet.visibilityBetween(direction1, direction2);
-     }
- 
-     @Override
--    public SectionMesh.@Nullable SectionDraw getSectionDraw(final ChunkSectionLayer layer) {
-+    public SectionMesh.@Nullable SectionDraw getSectionDraw(ChunkSectionLayer layer) {
-         return this.draws.get(layer);
-     }
- 
-@@ -87,21 +112,29 @@
-         return this.compileTaskStartTimeNs;
-     }
- 
--    public boolean isVertexBufferUploaded(final ChunkSectionLayer layer) {
-+    public boolean isVertexBufferUploaded(ChunkSectionLayer layer) {
-         return this.vertexBufferUploaded.get(layer).get();
-     }
- 
--    public boolean isIndexBufferUploaded(final ChunkSectionLayer layer) {
-+    public boolean isIndexBufferUploaded(ChunkSectionLayer layer) {
-         return this.indexBufferUploaded.get(layer).get();
-     }
- 
--    public void setVertexBufferUploaded(final ChunkSectionLayer layer) {
-+    public void setVertexBufferUploaded(ChunkSectionLayer layer) {
+     public void setVertexBufferUploaded(ChunkSectionLayer layer) {
          this.vertexBufferUploaded.get(layer).set(true);
 +        SectionMesh.SectionDraw draw = this.getSectionDraw(layer);
 +        if (draw != null) {
@@ -148,8 +90,7 @@
      }
 +    }
  
--    public void setIndexBufferUploaded(final ChunkSectionLayer layer) {
-+    public void setIndexBufferUploaded(ChunkSectionLayer layer) {
+     public void setIndexBufferUploaded(ChunkSectionLayer layer) {
          this.indexBufferUploaded.get(layer).set(true);
 +        SectionMesh.SectionDraw draw = this.getSectionDraw(layer);
 +        if (draw != null) {
@@ -159,7 +100,7 @@
  
      @Override
      public boolean hasTranslucentGeometry() {
-@@ -114,8 +147,57 @@
+@@ -114,8 +147,58 @@
  
      @Override
      public void close() {
@@ -170,13 +111,11 @@
          this.vertexBufferUploaded.clear();
          this.indexBufferUploaded.clear();
      }
--}
-\ No newline at end of file
 +
 +    @Override
 +    public BitSet getAnimatedSprites(ChunkSectionLayer layerIn) {
 +        return this.animatedSprites[layerIn.ordinal()];
-+    }
+ }
 +
 +    @Override
 +    public void setAnimatedSprites(BitSet[] animatedSprites) {
@@ -219,3 +158,4 @@
 +        this.compileTaskStartTimeNs = compileTaskStartTimeNs;
 +    }
 +}
++

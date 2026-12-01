@@ -1,17 +1,19 @@
 --- a/net/minecraft/client/gui/screens/LoadingOverlay.java
 +++ b/net/minecraft/client/gui/screens/LoadingOverlay.java
-@@ -5,6 +5,7 @@
- import java.io.IOException;
- import java.io.InputStream;
- import java.util.Optional;
+@@ -19,32 +19,76 @@
+ import net.neoforged.api.distmarker.Dist;
+ import net.neoforged.api.distmarker.OnlyIn;
+ import org.slf4j.Logger;
++import com.mojang.blaze3d.platform.NativeImage;
++import java.io.IOException;
++import java.io.InputStream;
 +import java.util.Properties;
- import java.util.function.Consumer;
- import java.util.function.IntSupplier;
- import net.minecraft.client.Minecraft;
-@@ -24,68 +25,100 @@
- import net.minecraft.util.Util;
- import net.minecraftforge.api.distmarker.Dist;
- import net.minecraftforge.api.distmarker.OnlyIn;
++import net.minecraft.client.renderer.texture.MipmapStrategy;
++import net.minecraft.client.renderer.texture.ReloadableTexture;
++import net.minecraft.client.renderer.texture.TextureContents;
++import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
++import net.minecraft.server.packs.resources.ResourceManager;
++import net.minecraft.server.packs.resources.ResourceProvider;
 +import net.optifine.Config;
 +import net.optifine.render.GlBlendState;
 +import net.optifine.shaders.config.ShaderPackParser;
@@ -19,6 +21,8 @@
  
  @OnlyIn(Dist.CLIENT)
  public class LoadingOverlay extends Overlay {
++
+     private static final Logger LOGGER = LogUtils.getLogger();
 +
      public static final Identifier MOJANG_STUDIOS_LOGO_LOCATION = Identifier.withDefaultNamespace("textures/gui/title/mojangstudios.png");
 +
@@ -41,7 +45,7 @@
 +
      private static final float LOGO_OVERLAP = 0.0625F;
 +
-     private static final float SMOOTHING = 0.95F;
+     private static final float PROGRESS_RETENTION_PER_TICK = 0.85F;
 +
      public static final long FADE_OUT_TIME = 1000L;
 +
@@ -61,7 +65,6 @@
 +
      private long fadeInStart = -1L;
  
--    public LoadingOverlay(final Minecraft minecraft, final ReloadInstance reload, final Consumer<Optional<Throwable>> onFinish, final boolean fadeIn) {
 +    private int colorBackground = BRAND_BACKGROUND.getAsInt();
 +
 +    private int colorBar = BRAND_BACKGROUND.getAsInt();
@@ -74,63 +77,62 @@
 +
 +    private boolean fadeOut = false;
 +
-+    public LoadingOverlay(Minecraft minecraft, ReloadInstance reload, Consumer<Optional<Throwable>> onFinish, boolean fadeIn) {
+     public LoadingOverlay(Minecraft minecraft, ReloadInstance reload, Consumer<Optional<Throwable>> onFinish, boolean fadeIn) {
          this.minecraft = minecraft;
          this.reload = reload;
-         this.onFinish = onFinish;
-         this.fadeIn = fadeIn;
+@@ -65,8 +109,7 @@
+         if (this.fadeIn && this.fadeInStart == -1L) {
+             this.fadeInStart = Util.getMillis();
+         }
+-
+-        float progressDelta = 1.0F - (float)Math.pow(0.85F, deltaTracker.getRealtimeDeltaTicks());
++        float progressDelta = 1.0F - (float) Math.pow(0.85F, deltaTracker.getRealtimeDeltaTicks());
+         this.currentProgress = Math.clamp(Mth.lerp(progressDelta, this.currentProgress, this.reload.getActualProgress()), 0.0F, 1.0F);
+         if (this.fadeOutAnim() >= 2.0F) {
+             this.minecraft.gui.setOverlay(null);
+@@ -74,11 +117,11 @@
      }
  
--    public static void registerTextures(final TextureManager textureManager) {
-+    public static void registerTextures(TextureManager textureManager) {
-         textureManager.registerAndLoad(MOJANG_STUDIOS_LOGO_LOCATION, new LoadingOverlay.LogoTexture());
+     private float fadeOutAnim() {
+-        return this.fadeOutStart > -1L ? (float)(Util.getMillis() - this.fadeOutStart) / 1000.0F : -1.0F;
++        return this.fadeOutStart > -1L ? (float) (Util.getMillis() - this.fadeOutStart) / 1000.0F : -1.0F;
      }
  
--    private static int replaceAlpha(final int color, final int alpha) {
-+    private static int replaceAlpha(int color, int alpha) {
-         return color & 16777215 | alpha << 24;
+     private float fadeInAnim() {
+-        return this.fadeInStart > -1L ? (float)(Util.getMillis() - this.fadeInStart) / 500.0F : -1.0F;
++        return this.fadeInStart > -1L ? (float) (Util.getMillis() - this.fadeInStart) / 500.0F : -1.0F;
      }
  
      @Override
--    public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
-+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-         int width = graphics.guiWidth();
-         int height = graphics.guiHeight();
-         long now = Util.getMillis();
-         if (this.fadeIn && this.fadeInStart == -1L) {
-             this.fadeInStart = now;
-         }
--
--        float fadeOutAnim = this.fadeOutStart > -1L ? (float)(now - this.fadeOutStart) / 1000.0F : -1.0F;
--        float fadeInAnim = this.fadeInStart > -1L ? (float)(now - this.fadeInStart) / 500.0F : -1.0F;
-+        float fadeOutAnim = this.fadeOutStart > -1L ? (float) (now - this.fadeOutStart) / 1000.0F : -1.0F;
-+        float fadeInAnim = this.fadeInStart > -1L ? (float) (now - this.fadeInStart) / 500.0F : -1.0F;
+@@ -89,16 +132,16 @@
+         float fadeInAnim = this.fadeInAnim();
          float logoAlpha;
          if (fadeOutAnim >= 1.0F) {
 +            this.fadeOut = true;
-             if (this.minecraft.gui.screen() != null) {
-                 this.minecraft.gui.screen().extractRenderStateWithTooltipAndSubtitles(graphics, 0, 0, a);
+             Screen screen = this.minecraft.gui.screen();
+             if (screen != null) {
+                 graphics.extractWithoutMouse(() -> screen.extractRenderStateWithTooltipAndSubtitles(graphics));
              } else {
                  this.minecraft.gui.hud.extractDeferredSubtitles();
              }
 -
-             int alpha = Mth.ceil((1.0F - Mth.clamp(fadeOutAnim - 1.0F, 0.0F, 1.0F)) * 255.0F);
+             int alpha = Mth.ceil((1.0F - Math.clamp(fadeOutAnim - 1.0F, 0.0F, 1.0F)) * 255.0F);
              graphics.nextStratum();
 -            graphics.fill(0, 0, width, height, replaceAlpha(BRAND_BACKGROUND.getAsInt(), alpha));
 +            graphics.fill(0, 0, width, height, replaceAlpha(this.colorBackground, alpha));
-             logoAlpha = 1.0F - Mth.clamp(fadeOutAnim - 1.0F, 0.0F, 1.0F);
+             logoAlpha = 1.0F - Math.clamp(fadeOutAnim - 1.0F, 0.0F, 1.0F);
          } else if (this.fadeIn) {
              if (this.minecraft.gui.screen() != null && fadeInAnim < 1.0F) {
-@@ -93,62 +126,40 @@
+@@ -106,72 +149,50 @@
              } else {
                  this.minecraft.gui.hud.extractDeferredSubtitles();
              }
 -
-             int alpha = Mth.ceil(Mth.clamp(fadeInAnim, 0.15, 1.0) * 255.0);
+             int alpha = Mth.ceil(Math.clamp(fadeInAnim, 0.15, 1.0) * 255.0);
              graphics.nextStratum();
 -            graphics.fill(0, 0, width, height, replaceAlpha(BRAND_BACKGROUND.getAsInt(), alpha));
 +            graphics.fill(0, 0, width, height, replaceAlpha(this.colorBackground, alpha));
-             logoAlpha = Mth.clamp(fadeInAnim, 0.0F, 1.0F);
+             logoAlpha = Math.clamp(fadeInAnim, 0.0F, 1.0F);
          } else {
 -            ARGB.setVector4fFromARGB32(this.minecraft.gameRenderer.gameRenderState().guiRenderState.clearColorOverride, BRAND_BACKGROUND.getAsInt());
 +            ARGB.setVector4fFromARGB32(this.minecraft.gameRenderer.gameRenderState().guiRenderState.clearColorOverride, this.colorBackground);
@@ -150,7 +152,7 @@
 +            int logoWidthHalf = (int) (contentWidth * 0.5);
          int color = ARGB.white(logoAlpha);
 -        graphics.blit(
--            RenderPipelines.MOJANG_LOGO,
+-            GuiPipeline.MOJANG_LOGO,
 -            MOJANG_STUDIOS_LOGO_LOCATION,
 -            contentX - logoWidthHalf,
 -            logoY - logoHeightHalf,
@@ -165,7 +167,7 @@
 -            color
 -        );
 -        graphics.blit(
--            RenderPipelines.MOJANG_LOGO,
+-            GuiPipeline.MOJANG_LOGO,
 -            MOJANG_STUDIOS_LOGO_LOCATION,
 -            contentX,
 -            logoY - logoHeightHalf,
@@ -188,24 +190,19 @@
 +                }
 +            }
 +            if (renderLogo) {
-+                graphics.blit(RenderPipelines.MOJANG_LOGO, MOJANG_STUDIOS_LOGO_LOCATION, contentX - logoWidthHalf, logoY - logoHeightHalf, -0.0625F, 0.0F, logoWidthHalf, (int) logoHeight, 120, 60, 120, 120, color);
-+                graphics.blit(RenderPipelines.MOJANG_LOGO, MOJANG_STUDIOS_LOGO_LOCATION, contentX, logoY - logoHeightHalf, 0.0625F, 60.0F, logoWidthHalf, (int) logoHeight, 120, 60, 120, 120, color);
++                graphics.blit(GuiPipeline.MOJANG_LOGO, MOJANG_STUDIOS_LOGO_LOCATION, contentX - logoWidthHalf, logoY - logoHeightHalf, -0.0625F, 0.0F, logoWidthHalf, (int) logoHeight, 120, 60, 120, 120, color);
++                graphics.blit(GuiPipeline.MOJANG_LOGO, MOJANG_STUDIOS_LOGO_LOCATION, contentX, logoY - logoHeightHalf, 0.0625F, 60.0F, logoWidthHalf, (int) logoHeight, 120, 60, 120, 120, color);
 +            }
 +            int barY = (int) (graphics.guiHeight() * 0.8325);
-         float actualProgress = this.reload.getActualProgress();
-         this.currentProgress = Mth.clamp(this.currentProgress * 0.95F + actualProgress * 0.050000012F, 0.0F, 1.0F);
          if (fadeOutAnim < 1.0F) {
 -            this.extractProgressBar(
--                graphics, width / 2 - logoWidthHalf, barY - 5, width / 2 + logoWidthHalf, barY + 5, 1.0F - Mth.clamp(fadeOutAnim, 0.0F, 1.0F)
+-                graphics, width / 2 - logoWidthHalf, barY - 5, width / 2 + logoWidthHalf, barY + 5, 1.0F - Math.clamp(fadeOutAnim, 0.0F, 1.0F)
 -            );
-+                this.extractProgressBar(graphics, width / 2 - logoWidthHalf, barY - 5, width / 2 + logoWidthHalf, barY + 5, 1.0F - Mth.clamp(fadeOutAnim, 0.0F, 1.0F));
++                this.extractProgressBar(graphics, width / 2 - logoWidthHalf, barY - 5, width / 2 + logoWidthHalf, barY + 5, 1.0F - Math.clamp(fadeOutAnim, 0.0F, 1.0F));
          }
--
-+        }
-         if (fadeOutAnim >= 2.0F) {
-             this.minecraft.gui.setOverlay(null);
-         }
-@@ -157,14 +168,13 @@
+     }
++    }
+ 
      @Override
      public void tick() {
          if (this.fadeOutStart == -1L && this.reload.isDone() && this.isReadyToFadeOut()) {
@@ -221,12 +218,8 @@
              if (this.minecraft.gui.screen() != null) {
                  Window window = this.minecraft.getWindow();
                  this.minecraft.gui.screen().init(window.getGuiScaledWidth(), window.getGuiScaledHeight());
-@@ -176,30 +186,117 @@
-         return !this.fadeIn || this.fadeInStart > -1L && Util.getMillis() - this.fadeInStart >= 1000L;
-     }
- 
--    private void extractProgressBar(final GuiGraphicsExtractor graphics, final int x0, final int y0, final int x1, final int y1, final float fade) {
-+    private void extractProgressBar(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, float fade) {
+@@ -186,11 +207,115 @@
+     private void extractProgressBar(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, float fade) {
          int width = Mth.ceil((x1 - x0 - 2) * this.currentProgress);
          int alpha = Math.round(fade * 255.0F);
 -        int white = ARGB.color(alpha, 255, 255, 255);
@@ -251,7 +244,27 @@
          graphics.fill(x0, y0, x0 + 1, y1, white);
          graphics.fill(x1, y0, x1 - 1, y1, white);
      }
- 
++
++    @OnlyIn(Dist.CLIENT)
++    private static class LogoTexture extends ReloadableTexture {
++
++        public LogoTexture() {
++            super(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION);
+ }
++
++        @Override
++        public TextureContents loadContents(ResourceManager resourceManager) throws IOException {
++            ResourceProvider vanillaProvider = Minecraft.getInstance().getVanillaPackResources().asResourceManager();
++            try (InputStream resource = getLogoInputStream(resourceManager, vanillaProvider)) {
++                return new TextureContents(NativeImage.read(resource), new TextureMetadataSection(true, true, MipmapStrategy.MEAN, 0.0F));
++            }
++        }
++
++        private static InputStream getLogoInputStream(ResourceManager resourceManager, ResourceProvider resourceProvider) throws IOException {
++            return resourceManager.getResource(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION).isPresent() ? resourceManager.open(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION) : resourceProvider.open(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION);
++        }
++    }
++
 +    protected boolean renderContents(GuiGraphicsExtractor gui, float alpha) {
 +        return true;
 +    }
@@ -320,29 +333,5 @@
 +    public static String getGuiChatText(ChatScreen guiChat) {
 +        return guiChat.input.getValue();
 +    }
-+
-     @OnlyIn(Dist.CLIENT)
-     private static class LogoTexture extends ReloadableTexture {
-+
-         public LogoTexture() {
-             super(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION);
-         }
- 
-         @Override
--        public TextureContents loadContents(final ResourceManager resourceManager) throws IOException {
-+        public TextureContents loadContents(ResourceManager resourceManager) throws IOException {
-             ResourceProvider vanillaProvider = Minecraft.getInstance().getVanillaPackResources().asResourceManager();
--
--            try (InputStream resource = vanillaProvider.open(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION)) {
-+            try (InputStream resource = getLogoInputStream(resourceManager, vanillaProvider)) {
-                 return new TextureContents(NativeImage.read(resource), new TextureMetadataSection(true, true, MipmapStrategy.MEAN, 0.0F));
-             }
-         }
-+
-+        private static InputStream getLogoInputStream(ResourceManager resourceManager, ResourceProvider resourceProvider) throws IOException {
-+            return resourceManager.getResource(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION).isPresent() ? resourceManager.open(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION) : resourceProvider.open(LoadingOverlay.MOJANG_STUDIOS_LOGO_LOCATION);
-     }
--}
-\ No newline at end of file
-+    }
 +}
++

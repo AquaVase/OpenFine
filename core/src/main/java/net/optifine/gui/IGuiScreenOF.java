@@ -87,7 +87,7 @@ public interface IGuiScreenOF extends ContainerEventHandler {
     static AbstractWidget getSelectedButton(int x, int y, List<AbstractWidget> listButtons) {
         for (int i = 0; i < listButtons.size(); i++) {
             AbstractWidget btn = listButtons.get(i);
-            if (btn.visible) {
+            if (btn.isVisible()) {
                 int btnWidth = GuiUtils.getWidth(btn);
                 int btnHeight = GuiUtils.getHeight(btn);
                 if (x >= btn.getX() && y >= btn.getY() && x < btn.getX() + btnWidth && y < btn.getY() + btnHeight) {
