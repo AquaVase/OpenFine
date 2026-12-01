@@ -1,58 +1,59 @@
 --- a/net/minecraft/client/renderer/rendertype/PreparedRenderType.java
 +++ b/net/minecraft/client/renderer/rendertype/PreparedRenderType.java
-@@ -14,20 +14,30 @@
- import java.util.Optional;
- import java.util.OptionalDouble;
- import net.minecraft.client.renderer.StagedVertexBuffer;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -17,42 +17,36 @@
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
- public record PreparedRenderType(
--    RenderPipeline pipeline, OutputTarget outputTarget, GpuBufferSlice dynamicTransforms, ScissorState scissorState, List<PreparedRenderType.Texture> textures
-+    RenderPipeline pipeline,
-+    OutputTarget outputTarget,
-+    GpuBufferSlice dynamicTransforms,
-+    ScissorState scissorState,
-+    List<PreparedRenderType.Texture> textures,
-+    RenderType renderType
- ) {
--    public void drawFromBuffer(final StagedVertexBuffer.ExecuteInfo info) {
-+    public PreparedRenderType(
-+        RenderPipeline pipeline,
-+        OutputTarget outputTarget,
-+        GpuBufferSlice dynamicTransforms,
-+        ScissorState scissorState,
-+        List<PreparedRenderType.Texture> textures
-+    ) {
-+        this(pipeline, outputTarget, dynamicTransforms, scissorState, textures, null);
+ @OnlyIn(Dist.CLIENT)
+-public record PreparedRenderType(
+-    String name,
+-    RenderPipeline pipeline,
+-    @Nullable OitPipelineSet oitPipelineSet,
+-    GpuBufferSlice dynamicTransforms,
+-    ScissorState scissorState,
+-    List<PreparedRenderType.Texture> textures
+-) {
+-    public void drawFromBuffer(final StagedVertexBuffer.ExecuteInfo info, final RenderPass renderPass) {
++public record PreparedRenderType(String name, RenderPipeline pipeline, @Nullable OitPipelineSet oitPipelineSet, GpuBufferSlice dynamicTransforms, ScissorState scissorState, List<PreparedRenderType.Texture> textures, RenderType renderType) {
++
++    public PreparedRenderType(String name, RenderPipeline pipeline, OitPipelineSet oitPipelineSet, GpuBufferSlice dynamicTransforms, ScissorState scissorState, List<PreparedRenderType.Texture> textures) {
++        this(name, pipeline, oitPipelineSet, dynamicTransforms, scissorState, textures, null);
 +    }
 +
-+    public void drawFromBuffer(StagedVertexBuffer.ExecuteInfo info) {
-         this.drawFromBuffer(info.vertexBuffer(), info.indexBuffer(), info.indexType(), info.baseVertex(), info.firstIndex(), info.indexCount());
++    public void drawFromBuffer(StagedVertexBuffer.ExecuteInfo info, RenderPass renderPass) {
+         this.draw(info, renderPass, this.pipeline);
      }
  
--    public void drawFromBuffer(
--        final GpuBuffer vertexBuffer, final GpuBuffer indexBuffer, final IndexType indexType, final int baseVertex, final int firstIndex, final int indexCount
--    ) {
-+    public void drawFromBuffer(GpuBuffer vertexBuffer, GpuBuffer indexBuffer, IndexType indexType, int baseVertex, int firstIndex, int indexCount) {
-         RenderTarget renderTarget = this.outputTarget.getRenderTarget();
-         GpuTextureView colorTexture = RenderSystem.outputColorTextureOverride != null
-             ? RenderSystem.outputColorTextureOverride
-@@ -38,7 +48,7 @@
- 
-         try (RenderPass renderPass = RenderSystem.getDevice()
-                 .createCommandEncoder()
--                .createRenderPass(() -> "Immediate draw with " + this.pipeline, colorTexture, Optional.empty(), depthTexture, OptionalDouble.empty())) {
-+                .createRenderPass(() -> "RT: " + this.pipeline, colorTexture, Optional.empty(), depthTexture, OptionalDouble.empty())) {
-             renderPass.setPipeline(this.pipeline);
-             if (this.scissorState.enabled()) {
-                 renderPass.enableScissor(this.scissorState.x(), this.scissorState.y(), this.scissorState.width(), this.scissorState.height());
-@@ -57,7 +67,6 @@
+-    public void drawFromBufferOit(final StagedVertexBuffer.ExecuteInfo info, final OitStage stage, final RenderPass renderPass) {
++    public void drawFromBufferOit(StagedVertexBuffer.ExecuteInfo info, OitStage stage, RenderPass renderPass) {
+         if (this.oitPipelineSet == null) {
+             throw new IllegalStateException("Render type " + this.name + " does not have OIT pipelines set up.");
          }
+-
+         this.draw(info, renderPass, this.oitPipelineSet.getPipeline(stage));
      }
  
--    @OnlyIn(Dist.CLIENT)
+-    private void draw(final StagedVertexBuffer.ExecuteInfo info, final RenderPass renderPass, final RenderPipeline renderPipeline) {
++    private void draw(StagedVertexBuffer.ExecuteInfo info, RenderPass renderPass, RenderPipeline renderPipeline) {
+         renderPass.pushDebugGroup(() -> "Render Type " + this.name);
+         GpuBuffer indexBuffer = info.indexBuffer();
+         renderPass.setPipeline(RenderSystem.getCompiledPipeline(renderPipeline));
+         if (this.scissorState.enabled()) {
+             renderPass.enableScissor(this.scissorState.x(), this.scissorState.y(), this.scissorState.width(), this.scissorState.height());
+         }
+-
+         RenderSystem.bindDefaultUniforms(renderPass);
+         renderPass.setUniform("DynamicTransforms", this.dynamicTransforms);
+         renderPass.setVertexBuffer(0, info.vertexBuffer().slice());
+-
+         for (PreparedRenderType.Texture texture : this.textures) {
+             renderPass.setUniform(texture.name, texture.textureView, texture.sampler);
+         }
+-
+         renderPass.setIndexBuffer(indexBuffer, info.indexType());
+         renderPass.drawIndexed(info.indexCount(), 1, info.firstIndex(), info.baseVertex(), 0);
+         renderPass.popDebugGroup();
+@@ -61,4 +55,4 @@
+     @OnlyIn(Dist.CLIENT)
      public record Texture(String name, GpuTextureView textureView, GpuSampler sampler) {
      }
 -}

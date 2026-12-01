@@ -20,13 +20,14 @@ public class ShaderOptionVariableConst extends ShaderOptionVariable {
 
     @Override
     public boolean matchesLine(String line) {
+        if (!line.contains(this.getName())) return false;
         Matcher m = PATTERN_CONST.matcher(line);
         if (!m.matches()) {
             return false;
         }
 
         String defName = m.group(2);
-        return defName.matches(this.getName());
+        return defName.equals(this.getName());
     }
 
     public static ShaderOption parseOption(String line, String path) {

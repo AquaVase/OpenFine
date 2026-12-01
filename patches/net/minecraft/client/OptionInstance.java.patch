@@ -10,37 +10,59 @@
  import java.util.Objects;
  import java.util.Optional;
  import java.util.function.BooleanSupplier;
-@@ -28,13 +30,14 @@
- import net.minecraft.network.chat.Component;
- import net.minecraft.util.Mth;
+@@ -30,81 +32,71 @@
  import net.minecraft.util.Util;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.config.FloatOptions;
 +import net.optifine.config.SliderPercentageOptionOF;
 +import net.optifine.config.SliderableValueSetInt;
 +import net.optifine.gui.IOptionControl;
+ import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
 -public final class OptionInstance<T> {
 +public class OptionInstance<T> {
++
      private static final Logger LOGGER = LogUtils.getLogger();
++
      public static final OptionInstance.Enum<Boolean> BOOLEAN_VALUES = new OptionInstance.Enum<>(ImmutableList.of(Boolean.TRUE, Boolean.FALSE), Codec.BOOL);
-     public static final OptionInstance.CaptionBasedToString<Boolean> BOOLEAN_TO_STRING = (var0, b) -> b
-@@ -49,61 +52,61 @@
+-    public static final OptionInstance.CaptionBasedToString<Boolean> BOOLEAN_TO_STRING = (var0, b) -> b
+-        ? CommonComponents.OPTION_ON
+-        : CommonComponents.OPTION_OFF;
+-    public static final OptionInstance.ValueUpdateListener<Object> NO_ACTION = var0 -> {};
++
++    public static final OptionInstance.CaptionBasedToString<Boolean> BOOLEAN_TO_STRING = (var0, b) -> b ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF;
++
++    public static final OptionInstance.ValueUpdateListener<Object> NO_ACTION = var0 -> {
++    };
++
+     private final OptionInstance.TooltipSupplier<T> tooltip;
++
+     private final Function<T, Component> toString;
++
+     private final OptionInstance.ValueSet<T> values;
++
+     private final Codec<T> codec;
++
+     private final T initialValue;
++
      private final OptionInstance.ValueUpdateListener<? super T> onValueUpdate;
++
      private final Component caption;
++
      private T value;
-+    private String resourceKey;
-+    public static final Map<String, OptionInstance> OPTIONS_BY_KEY = new LinkedHashMap<>();
  
-     public static OptionInstance<Boolean> createBoolean(
+-    public static OptionInstance<Boolean> createBoolean(
 -        final String captionId, final boolean initialValue, final OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate
-+        String captionId, boolean initialValue, OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate
-     ) {
+-    ) {
++    private String resourceKey;
++
++    public static final Map<String, OptionInstance> OPTIONS_BY_KEY = new LinkedHashMap<>();
++
++    public static OptionInstance<Boolean> createBoolean(String captionId, boolean initialValue, OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate) {
          return createBoolean(captionId, noTooltip(), initialValue, onValueUpdate);
      }
  
@@ -56,52 +78,40 @@
          return createBoolean(captionId, tooltip, initialValue, NO_ACTION);
      }
  
-     public static OptionInstance<Boolean> createBoolean(
+-    public static OptionInstance<Boolean> createBoolean(
 -        final String captionId,
 -        final OptionInstance.TooltipSupplier<Boolean> tooltip,
 -        final boolean initialValue,
 -        final OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate
-+        String captionId,
-+        OptionInstance.TooltipSupplier<Boolean> tooltip,
-+        boolean initialValue,
-+        OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate
-     ) {
+-    ) {
++    public static OptionInstance<Boolean> createBoolean(String captionId, OptionInstance.TooltipSupplier<Boolean> tooltip, boolean initialValue, OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate) {
          return createBoolean(captionId, tooltip, BOOLEAN_TO_STRING, initialValue, onValueUpdate);
      }
  
-     public static OptionInstance<Boolean> createBoolean(
+-    public static OptionInstance<Boolean> createBoolean(
 -        final String captionId,
 -        final OptionInstance.TooltipSupplier<Boolean> tooltip,
 -        final OptionInstance.CaptionBasedToString<Boolean> toString,
 -        final boolean initialValue,
 -        final OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate
-+        String captionId,
-+        OptionInstance.TooltipSupplier<Boolean> tooltip,
-+        OptionInstance.CaptionBasedToString<Boolean> toString,
-+        boolean initialValue,
-+        OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate
-     ) {
+-    ) {
++    public static OptionInstance<Boolean> createBoolean(String captionId, OptionInstance.TooltipSupplier<Boolean> tooltip, OptionInstance.CaptionBasedToString<Boolean> toString, boolean initialValue, OptionInstance.ValueUpdateListener<? super Boolean> onValueUpdate) {
          return new OptionInstance<>(captionId, tooltip, toString, BOOLEAN_VALUES, initialValue, onValueUpdate);
      }
  
-     public OptionInstance(
+-    public OptionInstance(
 -        final String captionId,
 -        final OptionInstance.TooltipSupplier<T> tooltip,
 -        final OptionInstance.CaptionBasedToString<T> toString,
 -        final OptionInstance.ValueSet<T> values,
 -        final T initialValue,
 -        final OptionInstance.ValueUpdateListener<? super T> onValueUpdate
-+        String captionId,
-+        OptionInstance.TooltipSupplier<T> tooltip,
-+        OptionInstance.CaptionBasedToString<T> toString,
-+        OptionInstance.ValueSet<T> values,
-+        T initialValue,
-+        OptionInstance.ValueUpdateListener<? super T> onValueUpdate
-     ) {
+-    ) {
++    public OptionInstance(String captionId, OptionInstance.TooltipSupplier<T> tooltip, OptionInstance.CaptionBasedToString<T> toString, OptionInstance.ValueSet<T> values, T initialValue, OptionInstance.ValueUpdateListener<? super T> onValueUpdate) {
          this(captionId, tooltip, toString, values, values.codec(), initialValue, onValueUpdate);
      }
  
-     public OptionInstance(
+-    public OptionInstance(
 -        final String captionId,
 -        final OptionInstance.TooltipSupplier<T> tooltip,
 -        final OptionInstance.CaptionBasedToString<T> toString,
@@ -109,17 +119,12 @@
 -        final Codec<T> codec,
 -        final T initialValue,
 -        final OptionInstance.ValueUpdateListener<? super T> onValueUpdate
-+        String captionId,
-+        OptionInstance.TooltipSupplier<T> tooltip,
-+        OptionInstance.CaptionBasedToString<T> toString,
-+        OptionInstance.ValueSet<T> values,
-+        Codec<T> codec,
-+        T initialValue,
-+        OptionInstance.ValueUpdateListener<? super T> onValueUpdate
-     ) {
+-    ) {
++    public OptionInstance(String captionId, OptionInstance.TooltipSupplier<T> tooltip, OptionInstance.CaptionBasedToString<T> toString, OptionInstance.ValueSet<T> values, Codec<T> codec, T initialValue, OptionInstance.ValueUpdateListener<? super T> onValueUpdate) {
          this.caption = Component.translatable(captionId);
          this.tooltip = tooltip;
-@@ -113,31 +116,41 @@
+         this.toString = value -> toString.toString(this.caption, value);
+@@ -113,31 +105,39 @@
          this.initialValue = initialValue;
          this.onValueUpdate = onValueUpdate;
          this.value = this.initialValue;
@@ -156,18 +161,16 @@
      public T get() {
 +        if (this instanceof SliderPercentageOptionOF spo) {
 +            if (this.value instanceof Integer) {
-+                return (T)Integer.valueOf((int)spo.getOptionValue());
++                return (T) Integer.valueOf((int) spo.getOptionValue());
 +            }
-+
 +            if (this.value instanceof Double) {
-+                return (T)Double.valueOf(spo.getOptionValue());
++                return (T) Double.valueOf(spo.getOptionValue());
 +            }
 +        }
-+
          return this.value;
      }
  
-@@ -150,15 +163,16 @@
+@@ -150,15 +150,16 @@
          return this.caption.getString();
      }
  
@@ -187,11 +190,10 @@
                  this.value = newValue;
                  this.onValueUpdate.valueChanged(newValue);
              }
-@@ -169,7 +183,44 @@
+@@ -169,17 +170,54 @@
          return this.values;
      }
  
--    @OnlyIn(Dist.CLIENT)
 +    public String getResourceKey() {
 +        return this.resourceKey;
 +    }
@@ -203,7 +205,7 @@
 +    public T getMinValue() {
 +        OptionInstance.IntRangeBase intRange = this.getIntRangeBase();
 +        if (intRange != null) {
-+            return (T)Integer.valueOf(intRange.minInclusive());
++            return (T) Integer.valueOf(intRange.minInclusive());
 +        } else {
 +            throw new IllegalArgumentException("Min value not supported: " + this.getResourceKey());
 +        }
@@ -212,7 +214,7 @@
 +    public T getMaxValue() {
 +        OptionInstance.IntRangeBase intRange = this.getIntRangeBase();
 +        if (intRange != null) {
-+            return (T)Integer.valueOf(intRange.maxInclusive());
++            return (T) Integer.valueOf(intRange.maxInclusive());
 +        } else {
 +            throw new IllegalArgumentException("Max value not supported: " + this.getResourceKey());
 +        }
@@ -222,7 +224,7 @@
 +        if (this.values instanceof OptionInstance.IntRangeBase intRange) {
 +            return intRange;
 +        } else {
-+            return this.values instanceof SliderableValueSetInt ? ((SliderableValueSetInt)this.values).getIntRange() : null;
++            return this.values instanceof SliderableValueSetInt ? ((SliderableValueSetInt) this.values).getIntRange() : null;
 +        }
 +    }
 +
@@ -230,10 +232,15 @@
 +        return this.values instanceof OptionInstance.SliderableValueSet;
 +    }
 +
-     public record AltEnum<T>(
-         List<T> values, List<T> altValues, BooleanSupplier altCondition, OptionInstance.CycleableValueSet.ValueSetter<T> valueSetter, Codec<T> codec
-     ) implements OptionInstance.CycleableValueSet<T> {
-@@ -179,22 +230,20 @@
+     @OnlyIn(Dist.CLIENT)
+-    public record AltEnum<T>(
+-        List<T> values, List<T> altValues, BooleanSupplier altCondition, OptionInstance.CycleableValueSet.ValueSetter<T> valueSetter, Codec<T> codec
+-    ) implements OptionInstance.CycleableValueSet<T> {
++    public record AltEnum<T>(List<T> values, List<T> altValues, BooleanSupplier altCondition, OptionInstance.CycleableValueSet.ValueSetter<T> valueSetter, Codec<T> codec) implements OptionInstance.CycleableValueSet<T> {
++
+         @Override
+         public CycleButton.ValueListSupplier<T> valueListSupplier() {
+             return CycleButton.ValueListSupplier.create(this.altCondition, this.values, this.altValues);
          }
  
          @Override
@@ -242,74 +249,100 @@
              return (this.altCondition.getAsBoolean() ? this.altValues : this.values).contains(value) ? Optional.of(value) : Optional.empty();
          }
      }
- 
+@@ -187,14 +225,14 @@
      @FunctionalInterface
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface CaptionBasedToString<T> {
 -        Component toString(Component caption, T value);
++
 +        Component toString(Component var1, T var2);
      }
  
--    @OnlyIn(Dist.CLIENT)
-     public record ClampingLazyMaxIntRange(int minInclusive, IntSupplier maxSupplier, int encodableMaxInclusive)
-         implements OptionInstance.IntRangeBase,
-         OptionInstance.SliderableOrCyclableValueSet<Integer> {
+     @OnlyIn(Dist.CLIENT)
+-    public record ClampingLazyMaxIntRange(int minInclusive, IntSupplier maxSupplier, int encodableMaxInclusive)
+-        implements OptionInstance.IntRangeBase,
+-        OptionInstance.SliderableOrCyclableValueSet<Integer> {
 -        public Optional<Integer> validateValue(final Integer value) {
++    public record ClampingLazyMaxIntRange(int minInclusive, IntSupplier maxSupplier, int encodableMaxInclusive) implements OptionInstance.IntRangeBase, OptionInstance.SliderableOrCyclableValueSet<Integer> {
++
 +        public Optional<Integer> validateValue(Integer value) {
              return Optional.of(Mth.clamp(value, this.minInclusive(), this.maxInclusive()));
          }
  
-@@ -227,7 +276,6 @@
-         }
-     }
- 
--    @OnlyIn(Dist.CLIENT)
-     public interface CycleableValueSet<T> extends OptionInstance.ValueSet<T> {
-         CycleButton.ValueListSupplier<T> valueListSupplier();
- 
-@@ -237,14 +285,9 @@
+@@ -205,16 +243,11 @@
  
          @Override
-         default Function<OptionInstance<T>, AbstractWidget> createButton(
+         public Codec<Integer> codec() {
+-            return Codec.INT
+-                .validate(
+-                    value -> {
++            return Codec.INT.validate(value -> {
+                         int maxExclusive = this.encodableMaxInclusive + 1;
+-                        return value.compareTo(this.minInclusive) >= 0 && value.compareTo(maxExclusive) <= 0
+-                            ? DataResult.success(value)
+-                            : DataResult.error(() -> "Value " + value + " outside of range [" + this.minInclusive + ":" + maxExclusive + "]", value);
++                return value.compareTo(this.minInclusive) >= 0 && value.compareTo(maxExclusive) <= 0 ? DataResult.success(value) : DataResult.error(() -> "Value " + value + " outside of range [" + this.minInclusive + ":" + maxExclusive + "]", value);
++            });
+                     }
+-                );
+-        }
+ 
+         @Override
+         public boolean createCycleButton() {
+@@ -229,6 +262,7 @@
+ 
+     @OnlyIn(Dist.CLIENT)
+     public interface CycleableValueSet<T> extends OptionInstance.ValueSet<T> {
++
+         CycleButton.ValueListSupplier<T> valueListSupplier();
+ 
+         default OptionInstance.CycleableValueSet.ValueSetter<T> valueSetter() {
+@@ -236,18 +270,8 @@
+         }
+ 
+         @Override
+-        default Function<OptionInstance<T>, AbstractWidget> createButton(
 -            final OptionInstance.TooltipSupplier<T> tooltip,
 -            final Options options,
 -            final int x,
 -            final int y,
 -            final int width,
 -            final OptionInstance.ValueUpdateListener<? super T> onValueChanged
-+            OptionInstance.TooltipSupplier<T> tooltip, Options options, int x, int y, int width, OptionInstance.ValueUpdateListener<? super T> onValueChanged
-         ) {
+-        ) {
 -            return instance -> CycleButton.builder(instance.toString, (Supplier<T>)instance::get)
-+            return instance -> CycleButton.builder(instance.toString, (java.util.function.Supplier<T>)instance::get)
-                 .withValues(this.valueListSupplier())
-                 .withTooltip(tooltip)
-                 .create(x, y, width, 20, instance.caption, (var4x, value) -> {
-@@ -254,16 +297,14 @@
-                 });
-         }
+-                .withValues(this.valueListSupplier())
+-                .withTooltip(tooltip)
+-                .create(x, y, width, 20, instance.caption, (var4x, value) -> {
++        default Function<OptionInstance<T>, AbstractWidget> createButton(OptionInstance.TooltipSupplier<T> tooltip, Options options, int x, int y, int width, OptionInstance.ValueUpdateListener<? super T> onValueChanged) {
++            return instance -> CycleButton.builder(instance.toString, (java.util.function.Supplier<T>) instance::get).withValues(this.valueListSupplier()).withTooltip(tooltip).create(x, y, width, 20, instance.caption, (var4x, value) -> {
+                     this.valueSetter().set(instance, value);
+                     options.save();
+                     onValueChanged.valueChanged(value);
+@@ -256,14 +280,16 @@
  
--        @OnlyIn(Dist.CLIENT)
+         @OnlyIn(Dist.CLIENT)
          interface ValueSetter<T> {
 -            void set(final OptionInstance<T> instance, final T value);
++
 +            void set(OptionInstance<T> var1, T var2);
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public record Enum<T>(List<T> values, Codec<T> codec) implements OptionInstance.CycleableValueSet<T> {
++
          @Override
 -        public Optional<T> validateValue(final T value) {
 +        public Optional<T> validateValue(T value) {
              return this.values.contains(value) ? Optional.of(value) : Optional.empty();
          }
  
-@@ -273,13 +314,18 @@
-         }
-     }
+@@ -275,11 +301,18 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public record IntRange(int minInclusive, int maxInclusive, boolean applyValueImmediately) implements OptionInstance.IntRangeBase {
 -        public IntRange(final int minInclusive, final int maxInclusive) {
++
 +        public IntRange(int minInclusive, int maxInclusive, boolean applyValueImmediately) {
 +            this.minInclusive = minInclusive;
 +            this.maxInclusive = maxInclusive;
@@ -325,12 +358,11 @@
              return value.compareTo(this.minInclusive()) >= 0 && value.compareTo(this.maxInclusive()) <= 0 ? Optional.of(value) : Optional.empty();
          }
  
-@@ -289,21 +335,20 @@
-         }
-     }
+@@ -291,19 +324,20 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface IntRangeBase extends OptionInstance.SliderableValueSet<Integer> {
++
          int minInclusive();
  
          int maxInclusive();
@@ -350,12 +382,19 @@
              if (value == this.minInclusive()) {
                  return 0.0;
              } else {
-@@ -320,19 +365,19 @@
+@@ -315,59 +349,63 @@
+             if (slider >= 1.0) {
+                 slider = 0.99999F;
+             }
+-
+             return Mth.floor(Mth.map(slider, 0.0, 1.0, this.minInclusive(), this.maxInclusive() + 1.0));
          }
  
-         default <R> OptionInstance.SliderableValueSet<R> xmap(final IntFunction<? extends R> to, final ToIntFunction<? super R> from, final boolean discrete) {
+-        default <R> OptionInstance.SliderableValueSet<R> xmap(final IntFunction<? extends R> to, final ToIntFunction<? super R> from, final boolean discrete) {
 -            return new OptionInstance.SliderableValueSet<R>() {
++        default <R> OptionInstance.SliderableValueSet<R> xmap(IntFunction<? extends R> to, ToIntFunction<? super R> from, boolean discrete) {
 +            return new SliderableValueSetInt<R>() {
++
                  @Override
 -                public Optional<R> validateValue(final R value) {
 +                public Optional<R> validateValue(R value) {
@@ -374,7 +413,10 @@
                      if (!discrete) {
                          return Optional.empty();
                      }
-@@ -342,7 +387,7 @@
+-
+                     int currentIndex = from.applyAsInt(current);
+-                    return (Optional<R>)Optional.of(to.apply(IntRangeBase.this.validateValue(currentIndex + 1).orElse(currentIndex)));
++                    return (Optional<R>) Optional.of(to.apply(IntRangeBase.this.validateValue(currentIndex + 1).orElse(currentIndex)));
                  }
  
                  @Override
@@ -383,16 +425,20 @@
                      if (!discrete) {
                          return Optional.empty();
                      }
-@@ -352,7 +397,7 @@
+-
+                     int currentIndex = from.applyAsInt(current);
+-                    return (Optional<R>)Optional.of(to.apply(IntRangeBase.this.validateValue(currentIndex - 1).orElse(currentIndex)));
++                    return (Optional<R>) Optional.of(to.apply(IntRangeBase.this.validateValue(currentIndex - 1).orElse(currentIndex)));
                  }
  
                  @Override
 -                public R fromSliderValue(final double slider) {
+-                    return (R)to.apply(IntRangeBase.this.fromSliderValue(slider));
 +                public R fromSliderValue(double slider) {
-                     return (R)to.apply(IntRangeBase.this.fromSliderValue(slider));
++                    return (R) to.apply(IntRangeBase.this.fromSliderValue(slider));
                  }
  
-@@ -360,14 +405,18 @@
+                 @Override
                  public Codec<R> codec() {
                      return IntRangeBase.this.codec().xmap(to::apply, from::applyAsInt);
                  }
@@ -405,32 +451,37 @@
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public record LazyEnum<T>(Supplier<List<T>> values, Function<T, Optional<T>> validateValue, Codec<T> codec) implements OptionInstance.CycleableValueSet<T> {
++
          @Override
 -        public Optional<T> validateValue(final T value) {
 +        public Optional<T> validateValue(T value) {
              return this.validateValue.apply(value);
          }
  
-@@ -377,26 +426,27 @@
-         }
+@@ -378,26 +416,26 @@
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
 -    public static final class OptionInstanceSliderButton<N> extends AbstractOptionSliderButton implements ResettableOptionWidget {
 +    public static final class OptionInstanceSliderButton<N> extends AbstractOptionSliderButton implements ResettableOptionWidget, IOptionControl {
++
          private final OptionInstance<N> instance;
++
          private final OptionInstance.SliderableValueSet<N> values;
++
          private final OptionInstance.TooltipSupplier<N> tooltipSupplier;
++
          private final OptionInstance.ValueUpdateListener<? super N> onValueChanged;
 -        private @Nullable Long delayedApplyAt;
++
++        @Nullable
 +        private Long delayedApplyAt;
++
          private final boolean applyValueImmediately;
-+        private boolean supportAdjusting;
-+        private boolean adjusting;
  
-         private OptionInstanceSliderButton(
+-        private OptionInstanceSliderButton(
 -            final Options options,
 -            final int x,
 -            final int y,
@@ -441,20 +492,16 @@
 -            final OptionInstance.TooltipSupplier<N> tooltipSupplier,
 -            final OptionInstance.ValueUpdateListener<? super N> onValueChanged,
 -            final boolean applyValueImmediately
-+            Options options,
-+            int x,
-+            int y,
-+            int width,
-+            int height,
-+            OptionInstance<N> instance,
-+            OptionInstance.SliderableValueSet<N> values,
-+            OptionInstance.TooltipSupplier<N> tooltipSupplier,
-+            OptionInstance.ValueUpdateListener<? super N> onValueChanged,
-+            boolean applyValueImmediately
-         ) {
+-        ) {
++        private boolean supportAdjusting;
++
++        private boolean adjusting;
++
++        private OptionInstanceSliderButton(Options options, int x, int y, int width, int height, OptionInstance<N> instance, OptionInstance.SliderableValueSet<N> values, OptionInstance.TooltipSupplier<N> tooltipSupplier, OptionInstance.ValueUpdateListener<? super N> onValueChanged, boolean applyValueImmediately) {
              super(options, x, y, width, height, values.toSliderValue(instance.get()));
              this.instance = instance;
-@@ -405,22 +455,50 @@
+             this.values = values;
+@@ -405,22 +443,48 @@
              this.onValueChanged = onValueChanged;
              this.applyValueImmediately = applyValueImmediately;
              this.updateMessage();
@@ -465,7 +512,7 @@
          @Override
          protected void updateMessage() {
 +            if (this.adjusting) {
-+                double denormValue = ((Number)this.values.fromSliderValue(this.value)).doubleValue();
++                double denormValue = ((Number) this.values.fromSliderValue(this.value)).doubleValue();
 +                Component text = FloatOptions.getTextComponent(this.instance, denormValue);
 +                if (text != null) {
 +                    this.setMessage(text);
@@ -479,7 +526,6 @@
 +                } else {
              this.setMessage(this.instance.toString.apply(this.values.fromSliderValue(this.value)));
 +                }
-+
              this.setTooltip(this.tooltipSupplier.apply(this.values.fromSliderValue(this.value)));
          }
 +        }
@@ -491,9 +537,8 @@
 +                N valNew = this.values.fromSliderValue(this.value);
 +                if (!valNew.equals(valOld)) {
 +                    if (this.instance instanceof SliderPercentageOptionOF spo) {
-+                        spo.setOptionValue(((Number)valNew).doubleValue());
++                        spo.setOptionValue(((Number) valNew).doubleValue());
 +                    }
-+
              if (this.applyValueImmediately) {
                  this.applyUnsavedValue();
              } else {
@@ -505,7 +550,7 @@
  
          public void applyUnsavedValue() {
              N sliderValue = this.values.fromSliderValue(this.value);
-@@ -440,7 +518,7 @@
+@@ -440,7 +504,7 @@
          }
  
          @Override
@@ -514,7 +559,7 @@
              super.extractWidgetRenderState(graphics, mouseX, mouseY, a);
              if (this.delayedApplyAt != null && Util.getMillis() >= this.delayedApplyAt) {
                  this.delayedApplyAt = null;
-@@ -450,15 +528,21 @@
+@@ -450,20 +514,24 @@
          }
  
          @Override
@@ -526,7 +571,6 @@
 +                this.applyValue();
 +                this.updateMessage();
 +            }
-+
              if (this.applyValueImmediately) {
                  this.resetValue();
              }
@@ -538,8 +582,31 @@
              if (event.isSelection()) {
                  this.canChangeValue = !this.canChangeValue;
                  return true;
-@@ -492,12 +576,34 @@
- 
+             }
+-
+             if (this.canChangeValue) {
+                 boolean left = event.isLeft();
+                 boolean right = event.isRight();
+@@ -474,7 +542,6 @@
+                         return true;
+                     }
+                 }
+-
+                 if (right) {
+                     Optional<N> next = this.values.next(this.values.fromSliderValue(this.value));
+                     if (next.isPresent()) {
+@@ -482,22 +549,42 @@
+                         return true;
+                     }
+                 }
+-
+                 if (left || right) {
+                     float direction = left ? -1.0F : 1.0F;
+                     this.setValue(this.value + direction / (this.width - 8));
+                     return true;
+                 }
+             }
+-
              return false;
          }
 +
@@ -548,17 +615,14 @@
 +            if (this.supportAdjusting) {
 +                this.adjusting = true;
      }
- 
--    @OnlyIn(Dist.CLIENT)
 +            super.onClick(eventIn, doubleIn);
 +        }
-+
+ 
 +        @Override
 +        protected void onDrag(MouseButtonEvent eventIn, double mouseX, double mouseY) {
 +            if (this.supportAdjusting) {
 +                this.adjusting = true;
 +            }
-+
 +            super.onDrag(eventIn, mouseX, mouseY);
 +        }
 +
@@ -568,14 +632,16 @@
 +        }
 +    }
 +
+     @OnlyIn(Dist.CLIENT)
      public record SliderableEnum<T>(List<T> values, Codec<T> codec) implements OptionInstance.SliderableValueSet<T> {
++
          @Override
 -        public double toSliderValue(final T value) {
 +        public double toSliderValue(T value) {
              if (value == this.values.getFirst()) {
                  return 0.0;
              } else {
-@@ -506,14 +612,14 @@
+@@ -506,14 +593,14 @@
          }
  
          @Override
@@ -592,7 +658,13 @@
              int currentIntex = this.values.indexOf(current);
              int previousIndex = Mth.clamp(currentIntex - 1, 0, this.values.size() - 1);
              return Optional.of(this.values.get(previousIndex));
-@@ -530,24 +636,18 @@
+@@ -524,13 +611,12 @@
+             if (slider >= 1.0) {
+                 slider = 0.99999F;
+             }
+-
+             int index = Mth.floor(Mth.map(slider, 0.0, 1.0, 0.0, this.values.size()));
+             return this.values.get(Mth.clamp(index, 0, this.values.size() - 1));
          }
  
          @Override
@@ -601,34 +673,37 @@
              int index = this.values.indexOf(value);
              return index > -1 ? Optional.of(value) : Optional.empty();
          }
-     }
+@@ -538,93 +624,81 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface SliderableOrCyclableValueSet<T> extends OptionInstance.SliderableValueSet<T>, OptionInstance.CycleableValueSet<T> {
++
          boolean createCycleButton();
  
          @Override
-         default Function<OptionInstance<T>, AbstractWidget> createButton(
+-        default Function<OptionInstance<T>, AbstractWidget> createButton(
 -            final OptionInstance.TooltipSupplier<T> tooltip,
 -            final Options options,
 -            final int x,
 -            final int y,
 -            final int width,
 -            final OptionInstance.ValueUpdateListener<? super T> onValueChanged
-+            OptionInstance.TooltipSupplier<T> tooltip, Options options, int x, int y, int width, OptionInstance.ValueUpdateListener<? super T> onValueChanged
-         ) {
-             return this.createCycleButton()
-                 ? OptionInstance.CycleableValueSet.super.createButton(tooltip, options, x, y, width, onValueChanged)
-@@ -555,19 +655,18 @@
+-        ) {
+-            return this.createCycleButton()
+-                ? OptionInstance.CycleableValueSet.super.createButton(tooltip, options, x, y, width, onValueChanged)
+-                : OptionInstance.SliderableValueSet.super.createButton(tooltip, options, x, y, width, onValueChanged);
++        default Function<OptionInstance<T>, AbstractWidget> createButton(OptionInstance.TooltipSupplier<T> tooltip, Options options, int x, int y, int width, OptionInstance.ValueUpdateListener<? super T> onValueChanged) {
++            return this.createCycleButton() ? OptionInstance.CycleableValueSet.super.createButton(tooltip, options, x, y, width, onValueChanged) : OptionInstance.SliderableValueSet.super.createButton(tooltip, options, x, y, width, onValueChanged);
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface SliderableValueSet<T> extends OptionInstance.ValueSet<T> {
 -        double toSliderValue(final T value);
-+        double toSliderValue(T var1);
  
 -        default Optional<T> next(final T current) {
++        double toSliderValue(T var1);
++
 +        default Optional<T> next(T current) {
              return Optional.empty();
          }
@@ -643,32 +718,37 @@
  
          default boolean applyValueImmediately() {
              return true;
-@@ -575,12 +674,7 @@
+         }
  
          @Override
-         default Function<OptionInstance<T>, AbstractWidget> createButton(
+-        default Function<OptionInstance<T>, AbstractWidget> createButton(
 -            final OptionInstance.TooltipSupplier<T> tooltip,
 -            final Options options,
 -            final int x,
 -            final int y,
 -            final int width,
 -            final OptionInstance.ValueUpdateListener<? super T> onValueChanged
-+            OptionInstance.TooltipSupplier<T> tooltip, Options options, int x, int y, int width, OptionInstance.ValueUpdateListener<? super T> onValueChanged
-         ) {
-             return instance -> new OptionInstance.OptionInstanceSliderButton<>(
-                 options, x, y, width, 20, instance, this, tooltip, onValueChanged, this.applyValueImmediately()
-@@ -589,41 +683,39 @@
+-        ) {
+-            return instance -> new OptionInstance.OptionInstanceSliderButton<>(
+-                options, x, y, width, 20, instance, this, tooltip, onValueChanged, this.applyValueImmediately()
+-            );
++        default Function<OptionInstance<T>, AbstractWidget> createButton(OptionInstance.TooltipSupplier<T> tooltip, Options options, int x, int y, int width, OptionInstance.ValueUpdateListener<? super T> onValueChanged) {
++            return instance -> new OptionInstance.OptionInstanceSliderButton<>(options, x, y, width, 20, instance, this, tooltip, onValueChanged, this.applyValueImmediately());
+         }
      }
  
      @FunctionalInterface
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface TooltipSupplier<T> {
 -        @Nullable Tooltip apply(T value);
++
++        @Nullable
 +        Tooltip apply(T var1);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public enum UnitDouble implements OptionInstance.SliderableValueSet<Double> {
++
          INSTANCE;
  
 -        public Optional<Double> validateValue(final Double value) {
@@ -686,8 +766,10 @@
              return slider;
          }
  
-         public <R> OptionInstance.SliderableValueSet<R> xmap(final DoubleFunction<? extends R> to, final ToDoubleFunction<? super R> from) {
+-        public <R> OptionInstance.SliderableValueSet<R> xmap(final DoubleFunction<? extends R> to, final ToDoubleFunction<? super R> from) {
++        public <R> OptionInstance.SliderableValueSet<R> xmap(DoubleFunction<? extends R> to, ToDoubleFunction<? super R> from) {
              return new OptionInstance.SliderableValueSet<R>() {
++
                  @Override
 -                public Optional<R> validateValue(final R value) {
 +                public Optional<R> validateValue(R value) {
@@ -702,36 +784,38 @@
  
                  @Override
 -                public R fromSliderValue(final double slider) {
+-                    return (R)to.apply(UnitDouble.this.fromSliderValue(slider));
 +                public R fromSliderValue(double slider) {
-                     return (R)to.apply(UnitDouble.this.fromSliderValue(slider));
++                    return (R) to.apply(UnitDouble.this.fromSliderValue(slider));
                  }
  
-@@ -640,25 +732,18 @@
-         }
-     }
+                 @Override
+@@ -642,23 +716,18 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface ValueSet<T> {
-         Function<OptionInstance<T>, AbstractWidget> createButton(
+-        Function<OptionInstance<T>, AbstractWidget> createButton(
 -            final OptionInstance.TooltipSupplier<T> tooltip,
 -            Options options,
 -            final int x,
 -            final int y,
 -            final int width,
 -            final OptionInstance.ValueUpdateListener<? super T> onValueChanged
-+            OptionInstance.TooltipSupplier<T> var1, Options var2, int var3, int var4, int var5, OptionInstance.ValueUpdateListener<? super T> var6
-         );
+-        );
  
 -        Optional<T> validateValue(final T value);
-+        Optional<T> validateValue(T var1);
++        Function<OptionInstance<T>, AbstractWidget> createButton(OptionInstance.TooltipSupplier<T> var1, Options var2, int var3, int var4, int var5, OptionInstance.ValueUpdateListener<? super T> var6);
  
++        Optional<T> validateValue(T var1);
++
          Codec<T> codec();
      }
  
      @FunctionalInterface
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface ValueUpdateListener<T> {
 -        void valueChanged(T newValue);
++
 +        void valueChanged(T var1);
      }
  }

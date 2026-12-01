@@ -3,9 +3,8 @@ package net.optifine.shaders.uniform;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import java.util.Arrays;
 import java.nio.FloatBuffer;
-import net.optifine.shaders.Shaders;
-import net.optifine.shaders.vulkan.VulkanProgramUniforms;
-import org.lwjgl.opengl.GL20;
+import net.optifine.shaders.backend.ShaderUniformBackend;
+import net.optifine.shaders.backend.ShaderBackends;
 
 public abstract class ShaderUniformBase {
     private String name;
@@ -13,7 +12,8 @@ public abstract class ShaderUniformBase {
     private int programIndex;
     private Int2IntOpenHashMap programIndexes;
     private int[] locations = new int[]{-1};
-    private VulkanProgramUniforms vulkanUniforms;
+    private boolean[] validatedUploads = new boolean[]{false};
+    private ShaderUniformBackend backend;
     private float[] floatValue;
     private int[] intValue;
     private static final int LOCATION_UNDEFINED = -1;
@@ -27,8 +27,8 @@ public abstract class ShaderUniformBase {
         this.setProgram(program, null);
     }
 
-    public void setProgram(int program, VulkanProgramUniforms vulkanUniforms) {
-        this.vulkanUniforms = vulkanUniforms;
+    public void setProgram(int program, ShaderUniformBackend backend) {
+        this.backend = backend;
         if (this.program != program) {
             this.program = program;
             this.programIndex = this.getProgramIndex(program);
@@ -43,6 +43,7 @@ public abstract class ShaderUniformBase {
             Arrays.fill(locationsNew, Integer.MIN_VALUE);
             System.arraycopy(this.locations, 0, locationsNew, 0, this.locations.length);
             this.locations = locationsNew;
+            this.validatedUploads = Arrays.copyOf(this.validatedUploads, locationsNew.length);
         }
     }
 
@@ -82,8 +83,7 @@ public abstract class ShaderUniformBase {
 
         int location = this.locations[this.programIndex];
         if (location == Integer.MIN_VALUE) {
-            location = this.vulkanUniforms != null ? (this.vulkanUniforms.contains(this.name) ? 0 : -1)
-                : GL20.glGetUniformLocation(this.program, this.name);
+            location = this.backend().location(this.program, this.name);
             this.locations[this.programIndex] = location;
         }
 
@@ -103,75 +103,43 @@ public abstract class ShaderUniformBase {
         this.programIndex = 0;
         this.programIndexes = null;
         this.locations = new int[]{-1};
-        this.vulkanUniforms = null;
+        this.validatedUploads = new boolean[]{false};
+        this.backend = null;
         this.resetValue();
     }
 
     protected abstract void resetValue();
 
+    private ShaderUniformBackend backend() {
+        if (this.backend == null) this.backend = ShaderBackends.get().uniforms(this.program);
+        return this.backend;
+    }
+
     protected void checkGLError() {
-        if (this.vulkanUniforms == null && Shaders.checkGLError(this.name) != 0) {
-            this.disable();
+        // Type and location are stable for a linked program. Checking each changed value
+        // serializes the OpenGL command stream; frame/stage checks still report later errors.
+        if (!this.validatedUploads[this.programIndex] || Boolean.getBoolean("optifine.shaders.checkUniformErrors")) {
+            this.validatedUploads[this.programIndex] = true;
+            if (this.backend().checkError(this.name) != 0) this.disable();
         }
     }
 
-    protected final void flushRenderBuffers() {
-        if (this.vulkanUniforms != null) {
-            this.vulkanUniforms.flush();
-        } else {
-            Shaders.flushRenderBuffers();
-        }
-    }
+    protected final void flushRenderBuffers() { this.backend().flush(); }
 
-    protected boolean setVulkanFloat(float... values) {
-        if (this.vulkanUniforms == null) {
-            return false;
-        }
-
-        this.vulkanUniforms.setFloat(this.name, values);
-        return true;
-    }
-
-    protected boolean setVulkanFloat(float value) {
-        if (this.vulkanUniforms == null) {
-            return false;
-        }
-        if (this.floatValue == null) {
-            this.floatValue = new float[1];
-        }
+    protected final void uploadFloat(int location, float[] values) { this.backend().uploadFloat(this.name, location, values); }
+    protected final void uploadFloat(int location, float value) {
+        if (this.floatValue == null) this.floatValue = new float[1];
         this.floatValue[0] = value;
-        this.vulkanUniforms.setFloat(this.name, this.floatValue);
-        return true;
+        this.uploadFloat(location, this.floatValue);
     }
-
-    protected boolean setVulkanInt(int... values) {
-        if (this.vulkanUniforms == null) {
-            return false;
-        }
-
-        this.vulkanUniforms.setInt(this.name, values);
-        return true;
-    }
-
-    protected boolean setVulkanInt(int value) {
-        if (this.vulkanUniforms == null) {
-            return false;
-        }
-        if (this.intValue == null) {
-            this.intValue = new int[1];
-        }
+    protected final void uploadInt(int location, int[] values) { this.backend().uploadInt(this.name, location, values); }
+    protected final void uploadInt(int location, int value) {
+        if (this.intValue == null) this.intValue = new int[1];
         this.intValue[0] = value;
-        this.vulkanUniforms.setInt(this.name, this.intValue);
-        return true;
+        this.uploadInt(location, this.intValue);
     }
-
-    protected boolean setVulkanMatrix(int size, boolean transpose, FloatBuffer matrix) {
-        if (this.vulkanUniforms == null) {
-            return false;
-        }
-
-        this.vulkanUniforms.setMatrix(this.name, size, transpose, matrix);
-        return true;
+    protected final void uploadMatrix(int location, int size, boolean transpose, FloatBuffer matrix) {
+        this.backend().uploadMatrix(this.name, location, size, transpose, matrix);
     }
 
     @Override

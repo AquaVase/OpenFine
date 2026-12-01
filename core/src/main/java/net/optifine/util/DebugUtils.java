@@ -1,5 +1,6 @@
 package net.optifine.util;
 
+import net.optifine.shaders.backend.ShaderBackends;
 import com.sun.jna.platform.win32.Kernel32;
 import com.sun.jna.platform.win32.WinDef.HMODULE;
 import java.nio.FloatBuffer;
@@ -23,7 +24,6 @@ import net.optifine.Config;
 import org.joml.Matrix4f;
 import org.joml.Runtime;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.GL11;
 
 public class DebugUtils {
     private static FloatBuffer floatBuffer16 = BufferUtils.createFloatBuffer(16);
@@ -32,27 +32,9 @@ public class DebugUtils {
     private static NumberFormat NUMBER_FORMAT = new DecimalFormat(" 0.00E0;-", new DecimalFormatSymbols(Locale.ROOT));
     private static Pattern PATTERN_EXP = Pattern.compile("E(\\d)");
 
-    public static String getGlModelView() {
-        if (Config.isVulkan()) {
-            return getMatrix4(com.mojang.blaze3d.systems.RenderSystem.getModelViewStack());
-        }
-        floatBuffer16.clear();
-        GL11.glGetFloatv(2982, floatBuffer16);
-        floatBuffer16.get(floatArray16);
-        float[] floatArray16T = transposeMat4(floatArray16);
-        return getMatrix4(floatArray16T);
-    }
+    public static String getGlModelView() { return ShaderBackends.get().draw().debugMatrix(false); }
 
-    public static String getGlProjection() {
-        if (Config.isVulkan()) {
-            throw new UnsupportedOperationException("Vulkan projection matrices are held in explicit uniform buffers");
-        }
-        floatBuffer16.clear();
-        GL11.glGetFloatv(2983, floatBuffer16);
-        floatBuffer16.get(floatArray16);
-        float[] floatArray16T = transposeMat4(floatArray16);
-        return getMatrix4(floatArray16T);
-    }
+    public static String getGlProjection() { return ShaderBackends.get().draw().debugMatrix(true); }
 
     private static float[] transposeMat4(float[] arr) {
         float[] arrT = new float[16];

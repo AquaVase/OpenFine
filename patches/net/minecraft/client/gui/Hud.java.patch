@@ -1,73 +1,218 @@
 --- a/net/minecraft/client/gui/Hud.java
 +++ b/net/minecraft/client/gui/Hud.java
-@@ -2,6 +2,7 @@
- 
- import com.google.common.collect.ImmutableMap;
- import com.google.common.collect.Ordering;
-+import com.mojang.blaze3d.opengl.GlStateManager;
- import com.mojang.blaze3d.platform.Window;
- import com.mojang.datafixers.util.Pair;
- import java.util.Collection;
-@@ -74,17 +75,20 @@
+@@ -74,6 +74,7 @@
+ import net.minecraft.world.level.border.WorldBorder;
  import net.minecraft.world.phys.BlockHitResult;
  import net.minecraft.world.phys.EntityHitResult;
- import net.minecraft.world.phys.HitResult;
 +import net.minecraft.world.phys.HitResult.Type;
+ import net.minecraft.world.phys.HitResult;
  import net.minecraft.world.scores.DisplaySlot;
  import net.minecraft.world.scores.Objective;
- import net.minecraft.world.scores.PlayerScoreEntry;
- import net.minecraft.world.scores.PlayerTeam;
- import net.minecraft.world.scores.Scoreboard;
+@@ -83,104 +84,202 @@
  import net.minecraft.world.scores.TeamColor;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 +import net.minecraftforge.client.extensions.common.IClientMobEffectExtensions;
 +import net.optifine.Config;
 +import net.optifine.CustomItems;
 +import net.optifine.TextureAnimations;
 +import net.optifine.reflect.Reflector;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class Hud {
++
      private static final Identifier CROSSHAIR_SPRITE = Identifier.withDefaultNamespace("hud/crosshair");
++
      private static final Identifier CROSSHAIR_ATTACK_INDICATOR_FULL_SPRITE = Identifier.withDefaultNamespace("hud/crosshair_attack_indicator_full");
-@@ -150,20 +154,20 @@
++
+     private static final Identifier CROSSHAIR_ATTACK_INDICATOR_BACKGROUND_SPRITE = Identifier.withDefaultNamespace("hud/crosshair_attack_indicator_background");
++
+     private static final Identifier CROSSHAIR_ATTACK_INDICATOR_PROGRESS_SPRITE = Identifier.withDefaultNamespace("hud/crosshair_attack_indicator_progress");
++
+     private static final Identifier EFFECT_BACKGROUND_AMBIENT_SPRITE = Identifier.withDefaultNamespace("hud/effect_background_ambient");
++
+     private static final Identifier EFFECT_BACKGROUND_SPRITE = Identifier.withDefaultNamespace("hud/effect_background");
++
+     private static final Identifier HOTBAR_SPRITE = Identifier.withDefaultNamespace("hud/hotbar");
++
+     private static final Identifier HOTBAR_SELECTION_SPRITE = Identifier.withDefaultNamespace("hud/hotbar_selection");
++
+     private static final Identifier HOTBAR_OFFHAND_LEFT_SPRITE = Identifier.withDefaultNamespace("hud/hotbar_offhand_left");
++
+     private static final Identifier HOTBAR_OFFHAND_RIGHT_SPRITE = Identifier.withDefaultNamespace("hud/hotbar_offhand_right");
++
+     private static final Identifier HOTBAR_ATTACK_INDICATOR_BACKGROUND_SPRITE = Identifier.withDefaultNamespace("hud/hotbar_attack_indicator_background");
++
+     private static final Identifier HOTBAR_ATTACK_INDICATOR_PROGRESS_SPRITE = Identifier.withDefaultNamespace("hud/hotbar_attack_indicator_progress");
++
+     private static final Identifier ARMOR_EMPTY_SPRITE = Identifier.withDefaultNamespace("hud/armor_empty");
++
+     private static final Identifier ARMOR_HALF_SPRITE = Identifier.withDefaultNamespace("hud/armor_half");
++
+     private static final Identifier ARMOR_FULL_SPRITE = Identifier.withDefaultNamespace("hud/armor_full");
++
+     private static final Identifier FOOD_EMPTY_HUNGER_SPRITE = Identifier.withDefaultNamespace("hud/food_empty_hunger");
++
+     private static final Identifier FOOD_HALF_HUNGER_SPRITE = Identifier.withDefaultNamespace("hud/food_half_hunger");
++
+     private static final Identifier FOOD_FULL_HUNGER_SPRITE = Identifier.withDefaultNamespace("hud/food_full_hunger");
++
+     private static final Identifier FOOD_EMPTY_SPRITE = Identifier.withDefaultNamespace("hud/food_empty");
++
+     private static final Identifier FOOD_HALF_SPRITE = Identifier.withDefaultNamespace("hud/food_half");
++
+     private static final Identifier FOOD_FULL_SPRITE = Identifier.withDefaultNamespace("hud/food_full");
++
+     private static final Identifier AIR_SPRITE = Identifier.withDefaultNamespace("hud/air");
++
+     private static final Identifier AIR_POPPING_SPRITE = Identifier.withDefaultNamespace("hud/air_bursting");
++
+     private static final Identifier AIR_EMPTY_SPRITE = Identifier.withDefaultNamespace("hud/air_empty");
++
+     private static final Identifier HEART_VEHICLE_CONTAINER_SPRITE = Identifier.withDefaultNamespace("hud/heart/vehicle_container");
++
+     private static final Identifier HEART_VEHICLE_FULL_SPRITE = Identifier.withDefaultNamespace("hud/heart/vehicle_full");
++
+     private static final Identifier HEART_VEHICLE_HALF_SPRITE = Identifier.withDefaultNamespace("hud/heart/vehicle_half");
++
+     private static final Identifier VIGNETTE_LOCATION = Identifier.withDefaultNamespace("textures/misc/vignette.png");
++
+     public static final Identifier NAUSEA_LOCATION = Identifier.withDefaultNamespace("textures/misc/nausea.png");
++
+     private static final Identifier SPYGLASS_SCOPE_LOCATION = Identifier.withDefaultNamespace("textures/misc/spyglass_scope.png");
++
+     private static final Identifier POWDER_SNOW_OUTLINE_LOCATION = Identifier.withDefaultNamespace("textures/misc/powder_snow_outline.png");
+-    private static final Comparator<PlayerScoreEntry> SCORE_DISPLAY_ORDER = Comparator.comparing(PlayerScoreEntry::value)
+-        .reversed()
+-        .thenComparing(PlayerScoreEntry::owner, String.CASE_INSENSITIVE_ORDER);
++
++    private static final Comparator<PlayerScoreEntry> SCORE_DISPLAY_ORDER = Comparator.comparing(PlayerScoreEntry::value).reversed().thenComparing(PlayerScoreEntry::owner, String.CASE_INSENSITIVE_ORDER);
++
+     private static final Component DEMO_EXPIRED_TEXT = Component.translatable("demo.demoExpired");
++
+     private static final Component SAVING_TEXT = Component.translatable("menu.savingLevel");
++
+     private static final float MIN_CROSSHAIR_ATTACK_SPEED = 5.0F;
++
+     private static final int EXPERIENCE_BAR_DISPLAY_TICKS = 100;
++
+     private static final int NUM_HEARTS_PER_ROW = 10;
++
+     private static final int LINE_HEIGHT = 10;
++
+     private static final String SPACER = ": ";
++
+     private static final float PORTAL_OVERLAY_ALPHA_MIN = 0.2F;
++
+     private static final int HEART_SIZE = 9;
++
+     private static final int HEART_SEPARATION = 8;
++
+     private static final int NUM_AIR_BUBBLES = 10;
++
+     private static final int AIR_BUBBLE_SIZE = 9;
++
+     private static final int AIR_BUBBLE_SEPERATION = 8;
++
+     private static final int AIR_BUBBLE_POPPING_DURATION = 2;
++
+     private static final int EMPTY_AIR_BUBBLE_DELAY_DURATION = 1;
++
+     private static final float AIR_BUBBLE_POP_SOUND_VOLUME_BASE = 0.5F;
++
+     private static final float AIR_BUBBLE_POP_SOUND_VOLUME_INCREMENT = 0.1F;
++
+     private static final float AIR_BUBBLE_POP_SOUND_PITCH_BASE = 1.0F;
++
+     private static final float AIR_BUBBLE_POP_SOUND_PITCH_INCREMENT = 0.1F;
++
+     private static final int NUM_AIR_BUBBLE_POPPED_BEFORE_SOUND_VOLUME_INCREASE = 3;
++
+     private static final int NUM_AIR_BUBBLE_POPPED_BEFORE_SOUND_PITCH_INCREASE = 5;
++
+     private static final float AUTOSAVE_FADE_SPEED_FACTOR = 0.2F;
++
+     private static final int SAVING_INDICATOR_WIDTH_PADDING_RIGHT = 5;
++
+     private static final int SAVING_INDICATOR_HEIGHT_PADDING_BOTTOM = 5;
++
+     private final RandomSource random = RandomSource.create();
++
+     private final Minecraft minecraft;
++
+     private final ChatComponent chat;
++
      private final WaypointStyleManager waypointStyles = new WaypointStyleManager();
++
      private boolean isHidden;
++
      private int tickCount;
 -    private @Nullable Component overlayMessageString;
++
++    @Nullable
 +    private Component overlayMessageString;
++
      private int overlayMessageTime;
++
      private boolean animateOverlayMessageColor;
++
      public float vignetteBrightness = 1.0F;
++
      private int toolHighlightTimer;
++
      private ItemStack lastToolHighlight = ItemStack.EMPTY;
 -    private final DebugScreenOverlay debugOverlay;
++
 +    protected DebugScreenOverlay debugOverlay;
++
      private final SubtitleOverlay subtitleOverlay;
++
      private final SpectatorGui spectatorGui;
++
      private final PlayerTabOverlay tabList;
++
      private final BossHealthOverlay bossOverlay;
++
      private int titleTime;
 -    private @Nullable Component title;
 -    private @Nullable Component subtitle;
++
++    @Nullable
 +    private Component title;
++
++    @Nullable
 +    private Component subtitle;
++
      private int titleFadeInTime;
++
      private int titleStayTime;
++
      private int titleFadeOutTime;
-@@ -172,14 +176,14 @@
++
+     private int lastHealth;
++
+     private int displayHealth;
++
      private long lastHealthTime;
++
      private long healthBlinkTime;
++
      private int lastBubblePopSoundPlayed;
 -    private @Nullable Runnable deferredSubtitles;
++
++    @Nullable
 +    private Runnable deferredSubtitles;
++
      private float autosaveIndicatorValue;
++
      private float lastAutosaveIndicatorValue;
++
      private Pair<Hud.ContextualInfo, ContextualBar> contextualInfoBar = Pair.of(Hud.ContextualInfo.EMPTY, ContextualBar.EMPTY);
++
      private final Map<Hud.ContextualInfo, Supplier<ContextualBar>> contextualInfoBars;
++
      private float scopeScale;
  
 -    public Hud(final Minecraft minecraft) {
@@ -75,9 +220,21 @@
          this.minecraft = minecraft;
          this.debugOverlay = new DebugScreenOverlay(minecraft);
          this.spectatorGui = new SpectatorGui(minecraft);
-@@ -198,9 +202,10 @@
-             () -> new JumpableVehicleBar(minecraft)
-         );
+@@ -188,20 +287,12 @@
+         this.tabList = new PlayerTabOverlay(minecraft, this);
+         this.bossOverlay = new BossHealthOverlay(minecraft);
+         this.subtitleOverlay = new SubtitleOverlay(minecraft);
+-        this.contextualInfoBars = ImmutableMap.of(
+-            Hud.ContextualInfo.EMPTY,
+-            () -> ContextualBar.EMPTY,
+-            Hud.ContextualInfo.EXPERIENCE,
+-            () -> new ExperienceBar(minecraft),
+-            Hud.ContextualInfo.LOCATOR,
+-            () -> new LocatorBar(minecraft),
+-            Hud.ContextualInfo.JUMPABLE_VEHICLE,
+-            () -> new JumpableVehicleBar(minecraft)
+-        );
++        this.contextualInfoBars = ImmutableMap.of(Hud.ContextualInfo.EMPTY, () -> ContextualBar.EMPTY, Hud.ContextualInfo.EXPERIENCE, () -> new ExperienceBar(minecraft), Hud.ContextualInfo.LOCATOR, () -> new LocatorBar(minecraft), Hud.ContextualInfo.JUMPABLE_VEHICLE, () -> new JumpableVehicleBar(minecraft));
          this.resetTitleTimes();
 +        Reflector.ForgeLayeredDraw_init.call(this, minecraft);
      }
@@ -87,7 +244,7 @@
          resourceManager.registerReloadListener(this.waypointStyles);
      }
  
-@@ -218,9 +223,14 @@
+@@ -219,9 +310,13 @@
          this.titleFadeOutTime = 20;
      }
  
@@ -99,11 +256,18 @@
 +                Reflector.ForgeLayeredDraw_beginRender.call(graphics, deltaTracker);
 +                return;
 +            }
-+
              if (!this.isHidden) {
                  this.extractCameraOverlays(graphics, deltaTracker);
                  this.extractCrosshair(graphics, deltaTracker);
-@@ -245,15 +255,15 @@
+@@ -230,7 +325,6 @@
+                 this.extractEffects(graphics, deltaTracker);
+                 this.extractBossOverlay(graphics, deltaTracker);
+             }
+-
+             this.extractSleepOverlay(graphics, deltaTracker);
+             if (!this.isHidden) {
+                 this.extractDemoOverlay(graphics, deltaTracker);
+@@ -246,15 +340,15 @@
          }
      }
  
@@ -122,7 +286,7 @@
          if (deferRendering) {
              this.deferredSubtitles = () -> this.subtitleOverlay.extractRenderState(graphics);
          } else {
-@@ -269,8 +279,8 @@
+@@ -270,11 +364,10 @@
          }
      }
  
@@ -132,8 +296,31 @@
 +        if (Config.isVignetteEnabled()) {
              this.extractVignette(graphics, this.minecraft.getCameraEntity());
          }
- 
-@@ -311,7 +321,7 @@
+-
+         LocalPlayer player = this.minecraft.player;
+         float gameTimeDeltaTicks = deltaTracker.getGameTimeDeltaTicks();
+         this.scopeScale = Mth.lerp(0.5F * gameTimeDeltaTicks, this.scopeScale, 1.125F);
+@@ -283,7 +376,6 @@
+                 this.extractSpyglassOverlay(graphics, this.scopeScale);
+             } else {
+                 this.scopeScale = 0.5F;
+-
+                 for (EquipmentSlot slot : EquipmentSlot.values()) {
+                     ItemStack item = player.getItemBySlot(slot);
+                     Equippable equippable = item.get(DataComponents.EQUIPPABLE);
+@@ -293,11 +385,9 @@
+                 }
+             }
+         }
+-
+         if (player.getTicksFrozen() > 0) {
+             this.extractTextureOverlay(graphics, POWDER_SNOW_OUTLINE_LOCATION, player.getPercentFrozen());
+         }
+-
+         float partialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
+         float portalIntensity = Mth.lerp(partialTicks, player.oPortalEffectIntensity, player.portalEffectIntensity);
+         float nauseaIntensity = player.getEffectBlendFactor(MobEffects.NAUSEA, partialTicks);
+@@ -312,7 +402,7 @@
          }
      }
  
@@ -142,7 +329,15 @@
          if (this.minecraft.player.getSleepTimer() > 0) {
              Profiler.get().push("sleep");
              graphics.nextStratum();
-@@ -327,7 +337,7 @@
+@@ -321,23 +411,21 @@
+             if (amount > 1.0F) {
+                 amount = 1.0F - (sleepTimer - 100.0F) / 10.0F;
+             }
+-
+-            int color = (int)(220.0F * amount) << 24 | 1052704;
++            int color = (int) (220.0F * amount) << 24 | 1052704;
+             graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), color);
+             Profiler.get().pop();
          }
      }
  
@@ -151,7 +346,27 @@
          Font font = this.getFont();
          if (this.overlayMessageString != null && this.overlayMessageTime > 0) {
              Profiler.get().push("overlayMessage");
-@@ -357,7 +367,7 @@
+             float t = this.overlayMessageTime - deltaTracker.getGameTimeDeltaPartialTick(false);
+-            int alpha = (int)(t * 255.0F / 20.0F);
++            int alpha = (int) (t * 255.0F / 20.0F);
+             if (alpha > 255) {
+                 alpha = 255;
+             }
+-
+             if (alpha > 0) {
+                 graphics.nextStratum();
+                 graphics.pose().pushMatrix();
+@@ -348,17 +436,15 @@
+                 } else {
+                     color = ARGB.white(alpha);
+                 }
+-
+                 int width = font.width(this.overlayMessageString);
+                 graphics.textWithBackdrop(font, this.overlayMessageString, -width / 2, -4, width, color);
+                 graphics.pose().popMatrix();
+             }
+-
+             Profiler.get().pop();
          }
      }
  
@@ -160,7 +375,31 @@
          if (this.title != null && this.titleTime > 0) {
              Font font = this.getFont();
              Profiler.get().push("titleAndSubtitle");
-@@ -398,17 +408,21 @@
+@@ -366,13 +452,11 @@
+             int alpha = 255;
+             if (this.titleTime > this.titleFadeOutTime + this.titleStayTime) {
+                 float time = this.titleFadeInTime + this.titleStayTime + this.titleFadeOutTime - t;
+-                alpha = (int)(time * 255.0F / this.titleFadeInTime);
++                alpha = (int) (time * 255.0F / this.titleFadeInTime);
+             }
+-
+             if (this.titleTime <= this.titleFadeOutTime) {
+-                alpha = (int)(t * 255.0F / this.titleFadeOutTime);
++                alpha = (int) (t * 255.0F / this.titleFadeOutTime);
+             }
+-
+             alpha = Mth.clamp(alpha, 0, 255);
+             if (alpha > 0) {
+                 graphics.nextStratum();
+@@ -391,25 +475,27 @@
+                     graphics.textWithBackdrop(font, this.subtitle, -subtitleWidth / 2, 5, subtitleWidth, textColor);
+                     graphics.pose().popMatrix();
+                 }
+-
+                 graphics.pose().popMatrix();
+             }
+-
+             Profiler.get().pop();
          }
      }
  
@@ -184,7 +423,15 @@
          Scoreboard scoreboard = this.minecraft.level.getScoreboard();
          Objective teamObjective = null;
          PlayerTeam playerTeam = scoreboard.getPlayersTeam(this.minecraft.player.getScoreboardName());
-@@ -426,38 +440,35 @@
+@@ -419,7 +505,6 @@
+                 teamObjective = scoreboard.getDisplayObjective(teamColor.get().displaySlot());
+             }
+         }
+-
+         Objective displayObjective = teamObjective != null ? teamObjective : scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
+         if (displayObjective != null) {
+             graphics.nextStratum();
+@@ -427,62 +512,53 @@
          }
      }
  
@@ -196,8 +443,7 @@
 -            || this.minecraft.isLocalServer() && this.minecraft.player.connection.getListedOnlinePlayers().size() <= 1 && displayObjective == null) {
 -            this.tabList.setVisible(false);
 -        } else {
-+        if (this.minecraft.options.keyPlayerList.isDown()
-+            && (!this.minecraft.isLocalServer() || this.minecraft.player.connection.getListedOnlinePlayers().size() > 1 || displayObjective != null)) {
++        if (this.minecraft.options.keyPlayerList.isDown() && (!this.minecraft.isLocalServer() || this.minecraft.player.connection.getListedOnlinePlayers().size() > 1 || displayObjective != null)) {
              this.tabList.setVisible(true);
              graphics.nextStratum();
              this.tabList.extractRenderState(graphics, graphics.guiWidth(), scoreboard, displayObjective);
@@ -212,9 +458,7 @@
 -        if (options.getCameraType().isFirstPerson()) {
 -            if (this.minecraft.gameMode.getPlayerMode() != GameType.SPECTATOR || this.canRenderCrosshairForSpectator(this.minecraft.hitResult)) {
 -                if (!this.minecraft.debugEntries.isCurrentlyEnabled(DebugScreenEntries.THREE_DIMENSIONAL_CROSSHAIR)) {
-+        if (options.getCameraType().isFirstPerson()
-+            && (this.minecraft.gameMode.getPlayerMode() != GameType.SPECTATOR || this.canRenderCrosshairForSpectator(this.minecraft.hitResult))
-+            && !this.minecraft.debugEntries.isCurrentlyEnabled(DebugScreenEntries.THREE_DIMENSIONAL_CROSSHAIR)) {
++        if (options.getCameraType().isFirstPerson() && (this.minecraft.gameMode.getPlayerMode() != GameType.SPECTATOR || this.canRenderCrosshairForSpectator(this.minecraft.hitResult)) && !this.minecraft.debugEntries.isCurrentlyEnabled(DebugScreenEntries.THREE_DIMENSIONAL_CROSSHAIR)) {
                      graphics.nextStratum();
                      int size = 15;
                      graphics.blitSprite(RenderPipelines.CROSSHAIR, CROSSHAIR_SPRITE, (graphics.guiWidth() - 15) / 2, (graphics.guiHeight() - 15) / 2, 15, 15);
@@ -232,9 +476,17 @@
 -                                || attackRange.isInRange(this.minecraft.player, this.minecraft.hitResult.getLocation());
 +                    renderMaxAttackIndicator &= attackRange == null || attackRange.isInRange(this.minecraft.player, this.minecraft.hitResult.getLocation());
                          }
- 
+-
                          int y = graphics.guiHeight() / 2 - 7 + 16;
-@@ -472,15 +483,13 @@
+                         int x = graphics.guiWidth() / 2 - 8;
+                         if (renderMaxAttackIndicator) {
+                             graphics.blitSprite(RenderPipelines.CROSSHAIR, CROSSHAIR_ATTACK_INDICATOR_FULL_SPRITE, x, y, 16, 16);
+                         } else if (attackStrengthScale < 1.0F) {
+-                            int progress = (int)(attackStrengthScale * 17.0F);
++                    int progress = (int) (attackStrengthScale * 17.0F);
+                             graphics.blitSprite(RenderPipelines.CROSSHAIR, CROSSHAIR_ATTACK_INDICATOR_BACKGROUND_SPRITE, x, y, 16, 4);
+                             graphics.blitSprite(RenderPipelines.CROSSHAIR, CROSSHAIR_ATTACK_INDICATOR_PROGRESS_SPRITE, 16, 4, 0, 0, x, y, progress, 4);
+                         }
                      }
                  }
              }
@@ -242,18 +494,21 @@
 -    }
  
 -    private boolean canRenderCrosshairForSpectator(final @Nullable HitResult hitResult) {
-+    private boolean canRenderCrosshairForSpectator(HitResult hitResult) {
++    private boolean canRenderCrosshairForSpectator(@Nullable HitResult hitResult) {
          if (hitResult == null) {
              return false;
 -        } else if (hitResult.getType() == HitResult.Type.ENTITY) {
-+        } else if (hitResult.getType() == Type.ENTITY) {
-             return ((EntityHitResult)hitResult).getEntity() instanceof MenuProvider;
+-            return ((EntityHitResult)hitResult).getEntity() instanceof MenuProvider;
 -        } else if (hitResult.getType() == HitResult.Type.BLOCK) {
+-            BlockHitResult blockHitResult = (BlockHitResult)hitResult;
++        } else if (hitResult.getType() == Type.ENTITY) {
++            return ((EntityHitResult) hitResult).getEntity() instanceof MenuProvider;
 +        } else if (hitResult.getType() == Type.BLOCK) {
-             BlockPos pos = ((BlockHitResult)hitResult).getBlockPos();
++            BlockHitResult blockHitResult = (BlockHitResult) hitResult;
+             BlockPos pos = blockHitResult.getBlockPos();
              Level level = this.minecraft.level;
-             return level.getBlockState(pos).getMenuProvider(level, pos) != null;
-@@ -489,7 +498,7 @@
+             BlockState state = level.getBlockState(pos);
+@@ -492,21 +568,20 @@
          }
      }
  
@@ -262,8 +517,8 @@
          Collection<MobEffectInstance> activeEffects = this.minecraft.player.getActiveEffects();
          if (!activeEffects.isEmpty() && (this.minecraft.gui.screen() == null || !this.minecraft.gui.screen().showsActiveEffects())) {
              int beneficialCount = 0;
-@@ -497,7 +506,8 @@
- 
+             int harmfulCount = 0;
+-
              for (MobEffectInstance instance : Ordering.natural().reverse().sortedCopy(activeEffects)) {
                  Holder<MobEffect> effect = instance.getEffect();
 -                if (instance.showIcon()) {
@@ -272,10 +527,31 @@
                      int x = graphics.guiWidth();
                      int y = 1;
                      if (this.minecraft.isDemo()) {
-@@ -527,17 +537,19 @@
+                         y += 15;
+                     }
+-
+                     if (effect.value().isBeneficial()) {
+                         beneficialCount++;
+                         x -= 25 * beneficialCount;
+@@ -515,7 +590,6 @@
+                         x -= 25 * harmfulCount;
+                         y += 26;
+                     }
+-
+                     float alpha = 1.0F;
+                     if (instance.isAmbient()) {
+                         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, EFFECT_BACKGROUND_AMBIENT_SPRITE, x, y, 24, 24);
+@@ -524,44 +598,40 @@
+                         if (instance.endsWithin(200)) {
+                             int remainingDuration = instance.getDuration();
+                             int usedSeconds = 10 - remainingDuration / 20;
+-                            alpha = Mth.clamp(remainingDuration / 10.0F / 5.0F * 0.5F, 0.0F, 0.5F)
+-                                + Mth.cos(remainingDuration * (float) Math.PI / 5.0F) * Mth.clamp(usedSeconds / 10.0F * 0.25F, 0.0F, 0.25F);
++                            alpha = Mth.clamp(remainingDuration / 10.0F / 5.0F * 0.5F, 0.0F, 0.5F) + Mth.cos(remainingDuration * (float) Math.PI / 5.0F) * Mth.clamp(usedSeconds / 10.0F * 0.25F, 0.0F, 0.25F);
+                             alpha = Mth.clamp(alpha, 0.0F, 1.0F);
                          }
                      }
- 
+-
 +                    if (cmee == null || !cmee.extractGuiIcon(instance, this, graphics, x, y, 0.0F, alpha)) {
                      graphics.blitSprite(RenderPipelines.GUI_TEXTURED, getMobEffectSprite(effect), x + 3, y + 3, 18, 18, ARGB.white(alpha));
                  }
@@ -294,7 +570,28 @@
          if (this.minecraft.gameMode.getPlayerMode() == GameType.SPECTATOR) {
              this.spectatorGui.extractHotbar(graphics);
          } else {
-@@ -567,7 +579,7 @@
+             this.extractItemHotbar(graphics, deltaTracker);
+         }
+-
+         if (this.minecraft.gameMode.canHurtPlayer()) {
+             this.extractPlayerHealth(graphics);
+         }
+-
+         this.extractVehicleHealth(graphics);
+         Hud.ContextualInfo nextContextualInfo = this.nextContextualInfoState();
+         if (nextContextualInfo != this.contextualInfoBar.getFirst()) {
+             this.contextualInfoBar = Pair.of(nextContextualInfo, this.contextualInfoBars.get(nextContextualInfo).get());
+         }
+-
+         this.contextualInfoBar.getSecond().extractBackground(graphics, deltaTracker);
+         if (this.minecraft.gameMode.hasExperience() && this.minecraft.player.experienceLevel > 0) {
+             ContextualBar.extractExperienceLevel(graphics, this.minecraft.font, this.minecraft.player.experienceLevel);
+         }
+-
+         this.contextualInfoBar.getSecond().extractRenderState(graphics, deltaTracker);
+         if (this.minecraft.gameMode.getPlayerMode() != GameType.SPECTATOR) {
+             this.extractSelectedItemName(graphics);
+@@ -570,7 +640,7 @@
          }
      }
  
@@ -303,17 +600,36 @@
          Player player = this.getCameraPlayer();
          if (player != null) {
              ItemStack offhand = player.getOffhandItem();
-@@ -593,6 +605,7 @@
+@@ -579,14 +649,7 @@
+             int hotbarWidth = 182;
+             int halfHotbar = 91;
+             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SPRITE, screenCenter - 91, graphics.guiHeight() - 22, 182, 22);
+-            graphics.blitSprite(
+-                RenderPipelines.GUI_TEXTURED,
+-                HOTBAR_SELECTION_SPRITE,
+-                screenCenter - 91 - 1 + player.getInventory().getSelectedSlot() * 20,
+-                graphics.guiHeight() - 22 - 1,
+-                24,
+-                23
+-            );
++            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_SPRITE, screenCenter - 91 - 1 + player.getInventory().getSelectedSlot() * 20, graphics.guiHeight() - 22 - 1, 24, 23);
+             if (!offhand.isEmpty()) {
+                 if (offhandArm == HumanoidArm.LEFT) {
+                     graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_OFFHAND_LEFT_SPRITE, screenCenter - 91 - 29, graphics.guiHeight() - 23, 29, 24);
+@@ -594,24 +657,23 @@
+                     graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_OFFHAND_RIGHT_SPRITE, screenCenter + 91, graphics.guiHeight() - 23, 29, 24);
+                 }
              }
- 
+-
              int seed = 1;
+-
 +            CustomItems.setRenderOffHand(false);
- 
              for (int i = 0; i < 9; i++) {
                  int x = screenCenter - 90 + i * 20 + 2;
-@@ -601,12 +614,15 @@
+                 int y = graphics.guiHeight() - 16 - 3;
+                 this.extractSlot(graphics, x, y, deltaTracker, player, player.getInventory().getItem(i), seed++);
              }
- 
+-
              if (!offhand.isEmpty()) {
 +                CustomItems.setRenderOffHand(true);
                  int y = graphics.guiHeight() - 16 - 3;
@@ -322,12 +638,26 @@
                  } else {
                      this.extractSlot(graphics, screenCenter + 91 + 10, y, deltaTracker, player, offhand, seed++);
                  }
-+
 +                CustomItems.setRenderOffHand(false);
              }
- 
+-
              if (this.minecraft.options.attackIndicator().get() == AttackIndicatorStatus.HOTBAR) {
-@@ -628,16 +644,36 @@
+                 float attackStrengthScale = this.minecraft.player.getAttackStrengthScale(0.0F);
+                 if (attackStrengthScale < 1.0F) {
+@@ -620,43 +682,55 @@
+                     if (offhandArm == HumanoidArm.RIGHT) {
+                         x = screenCenter - 91 - 22;
+                     }
+-
+-                    int progress = (int)(attackStrengthScale * 19.0F);
++                    int progress = (int) (attackStrengthScale * 19.0F);
+                     graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_ATTACK_INDICATOR_BACKGROUND_SPRITE, x, y, 18, 18);
+-                    graphics.blitSprite(
+-                        RenderPipelines.GUI_TEXTURED, HOTBAR_ATTACK_INDICATOR_PROGRESS_SPRITE, 18, 18, 0, 18 - progress, x, y + 18 - progress, 18, progress
+-                    );
++                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_ATTACK_INDICATOR_PROGRESS_SPRITE, 18, 18, 0, 18 - progress, x, y + 18 - progress, 18, progress);
+                 }
+             }
          }
      }
  
@@ -343,23 +673,20 @@
              if (this.lastToolHighlight.has(DataComponents.CUSTOM_NAME)) {
                  str.withStyle(ChatFormatting.ITALIC);
              }
- 
+-
 -            int strWidth = this.getFont().width(str);
 +                Component highlightTip = str;
 +                if (Reflector.IForgeItemStack_getHighlightTip.exists()) {
-+                    highlightTip = (Component)Reflector.call(this.lastToolHighlight, Reflector.IForgeItemStack_getHighlightTip, highlightTip);
++                    highlightTip = (Component) Reflector.call(this.lastToolHighlight, Reflector.IForgeItemStack_getHighlightTip, highlightTip);
 +                }
-+
 +                Font font = null;
 +                IClientItemExtensions cmee = IClientItemExtensions.of(this.lastToolHighlight);
 +                if (cmee != null) {
 +                    font = cmee.getFont(this.lastToolHighlight, IClientItemExtensions.FontContext.SELECTED_ITEM_NAME);
 +                }
-+
 +                if (font == null) {
 +                    font = this.getFont();
 +                }
-+
 +                int strWidth = font.width(highlightTip);
              int x = (graphics.guiWidth() - strWidth) / 2;
 -            int y = graphics.guiHeight() - 59;
@@ -367,9 +694,13 @@
              if (!this.minecraft.gameMode.canHurtPlayer()) {
                  y += 14;
              }
-@@ -648,12 +684,13 @@
+-
+-            int alpha = (int)(this.toolHighlightTimer * 256.0F / 10.0F);
++                int alpha = (int) (this.toolHighlightTimer * 256.0F / 10.0F);
+             if (alpha > 255) {
+                 alpha = 255;
              }
- 
+-
              if (alpha > 0) {
 -                graphics.textWithBackdrop(this.getFont(), str, x, y, strWidth, ARGB.white(alpha));
 +                    graphics.textWithBackdrop(font, highlightTip, x, y, strWidth, ARGB.white(alpha));
@@ -383,7 +714,21 @@
          if (this.minecraft.isDemo()) {
              Profiler.get().push("demo");
              graphics.nextStratum();
-@@ -675,11 +712,10 @@
+@@ -664,12 +738,8 @@
+             if (this.minecraft.level.getGameTime() >= 120500L) {
+                 msg = DEMO_EXPIRED_TEXT;
+             } else {
+-                msg = Component.translatable(
+-                    "demo.remainingTime",
+-                    StringUtil.formatTickDuration((int)(120500L - this.minecraft.level.getGameTime()), this.minecraft.level.tickRateManager().tickrate())
+-                );
++                msg = Component.translatable("demo.remainingTime", StringUtil.formatTickDuration((int) (120500L - this.minecraft.level.getGameTime()), this.minecraft.level.tickRateManager().tickrate()));
+             }
+-
+             int width = this.getFont().width(msg);
+             int textX = graphics.guiWidth() - width - 10;
+             int textY = 5;
+@@ -678,37 +748,27 @@
          }
      }
  
@@ -391,41 +736,95 @@
 +    private void displayScoreboardSidebar(GuiGraphicsExtractor graphics, Objective objective) {
          Scoreboard scoreboard = objective.getScoreboard();
          NumberFormat objectiveScoreFormat = objective.numberFormatOrDefault(StyledFormat.SIDEBAR_DEFAULT);
- 
--        @OnlyIn(Dist.CLIENT)
+-
+         @OnlyIn(Dist.CLIENT)
          record DisplayEntry(Component name, Component score, int scoreWidth) {
          }
- 
-@@ -728,11 +764,11 @@
+-
+-        DisplayEntry[] entriesToDisplay = scoreboard.listPlayerScores(objective)
+-            .stream()
+-            .filter(input -> !input.isHidden())
+-            .sorted(SCORE_DISPLAY_ORDER)
+-            .limit(15L)
+-            .map(score -> {
++        DisplayEntry[] entriesToDisplay = scoreboard.listPlayerScores(objective).stream().filter(input -> !input.isHidden()).sorted(SCORE_DISPLAY_ORDER).limit(15L).map(score -> {
+                 PlayerTeam team = scoreboard.getPlayersTeam(score.owner());
+                 Component ownerName = score.ownerName();
+                 Component name = PlayerTeam.formatNameForTeam(team, ownerName);
+                 Component scoreString = score.formatValue(objectiveScoreFormat);
+                 int scoreWidth = this.getFont().width(scoreString);
+                 return new DisplayEntry(name, scoreString, scoreWidth);
+-            })
+-            .toArray(DisplayEntry[]::new);
++        }).toArray(DisplayEntry[]::new);
+         Component objectiveDisplayName = objective.getDisplayName();
+         int objectiveDisplayNameWidth = this.getFont().width(objectiveDisplayName);
+         int biggestWidth = objectiveDisplayNameWidth;
+         int spacerWidth = this.getFont().width(": ");
+-
+         for (DisplayEntry entry : entriesToDisplay) {
+             biggestWidth = Math.max(biggestWidth, this.getFont().width(entry.name) + (entry.scoreWidth > 0 ? spacerWidth + entry.scoreWidth : 0));
+         }
+-
+         int width = biggestWidth;
+         int entriesCount = entriesToDisplay.length;
+         int height = entriesCount * 9;
+@@ -722,7 +782,6 @@
+         graphics.fill(left - 2, headerY - 9 - 1, right, headerY - 1, headerBackgroundColor);
+         graphics.fill(left - 2, headerY - 1, right, bottom, backgroundColor);
+         graphics.text(this.getFont(), objectiveDisplayName, left + width / 2 - objectiveDisplayNameWidth / 2, headerY - 9, -1, false);
+-
+         for (int i = 0; i < entriesCount; i++) {
+             DisplayEntry e = entriesToDisplay[i];
+             int y = bottom - (entriesCount - i) * 9;
+@@ -731,45 +790,44 @@
          }
      }
  
 -    private @Nullable Player getCameraPlayer() {
++    @Nullable
 +    private Player getCameraPlayer() {
          return this.minecraft.getCameraEntity() instanceof Player player ? player : null;
      }
  
 -    private @Nullable LivingEntity getPlayerVehicleWithHealth() {
++    @Nullable
 +    private LivingEntity getPlayerVehicleWithHealth() {
          Player player = this.getCameraPlayer();
          if (player != null) {
              Entity vehicle = player.getVehicle();
-@@ -748,7 +784,7 @@
+             if (vehicle == null) {
+                 return null;
+             }
+-
+             if (vehicle instanceof LivingEntity livingEntity) {
+                 return livingEntity;
+             }
+         }
+-
          return null;
      }
  
 -    private int getVehicleMaxHearts(final @Nullable LivingEntity vehicle) {
-+    private int getVehicleMaxHearts(LivingEntity vehicle) {
++    private int getVehicleMaxHearts(@Nullable LivingEntity vehicle) {
          if (vehicle != null && vehicle.showVehicleHealth()) {
              float maxVehicleHealth = vehicle.getMaxHealth();
-             int hearts = (int)(maxVehicleHealth + 0.5F) / 2;
-@@ -762,11 +798,11 @@
+-            int hearts = (int)(maxVehicleHealth + 0.5F) / 2;
++            int hearts = (int) (maxVehicleHealth + 0.5F) / 2;
+             if (hearts > 30) {
+                 hearts = 30;
+             }
+-
+             return hearts;
+         } else {
+             return 0;
          }
      }
  
 -    private int getVisibleVehicleHeartRows(final int hearts) {
+-        return (int)Math.ceil(hearts / 10.0);
 +    private int getVisibleVehicleHeartRows(int hearts) {
-         return (int)Math.ceil(hearts / 10.0);
++        return (int) Math.ceil(hearts / 10.0);
      }
  
 -    private void extractPlayerHealth(final GuiGraphicsExtractor graphics) {
@@ -433,7 +832,32 @@
          Player player = this.getCameraPlayer();
          if (player != null) {
              int currentHealth = Mth.ceil(player.getHealth());
-@@ -804,9 +840,7 @@
+@@ -782,19 +840,17 @@
+                 this.lastHealthTime = timeMillis;
+                 this.healthBlinkTime = this.tickCount + 10;
+             }
+-
+             if (timeMillis - this.lastHealthTime > 1000L) {
+                 this.displayHealth = currentHealth;
+                 this.lastHealthTime = timeMillis;
+             }
+-
+             this.lastHealth = currentHealth;
+             int oldHealth = this.displayHealth;
+             this.random.setSeed(this.tickCount * 312871);
+             int xLeft = graphics.guiWidth() / 2 - 91;
+             int xRight = graphics.guiWidth() / 2 + 91;
+             int yLineBase = graphics.guiHeight() - 39;
+-            float maxHealth = Math.max((float)player.getAttributeValue(Attributes.MAX_HEALTH), Math.max(oldHealth, currentHealth));
++            float maxHealth = Math.max((float) player.getAttributeValue(Attributes.MAX_HEALTH), Math.max(oldHealth, currentHealth));
+             int totalAbsorption = Mth.ceil(player.getAbsorptionAmount());
+             int numHealthRows = Mth.ceil((maxHealth + totalAbsorption) / 2.0F / 10.0F);
+             int healthRowHeight = Math.max(10 - (numHealthRows - 2), 3);
+@@ -803,13 +859,10 @@
+             if (player.hasEffect(MobEffects.REGENERATION)) {
+                 heartOffsetIndex = this.tickCount % Mth.ceil(maxHealth + 5.0F);
+             }
+-
              Profiler.get().push("armor");
              extractArmor(graphics, player, yLineBase, numHealthRows, healthRowHeight, xLeft);
              Profiler.get().popPush("health");
@@ -444,7 +868,14 @@
              LivingEntity vehicleWithHearts = this.getPlayerVehicleWithHealth();
              int vehicleHearts = this.getVehicleMaxHearts(vehicleWithHearts);
              if (vehicleHearts == 0) {
-@@ -821,9 +855,7 @@
+@@ -817,30 +870,24 @@
+                 this.extractFood(graphics, player, yLineBase, xRight);
+                 yLineAir -= 10;
+             }
+-
+             Profiler.get().popPush("air");
+             this.extractAirBubbles(graphics, player, vehicleHearts, yLineAir, xRight);
+             Profiler.get().pop();
          }
      }
  
@@ -455,10 +886,25 @@
          int armor = player.getArmorValue();
          if (armor > 0) {
              int yLineArmor = yLineBase - (numHealthRows - 1) * healthRowHeight - 10;
-@@ -846,17 +878,17 @@
+-
+             for (int i = 0; i < 10; i++) {
+                 int xo = xLeft + i * 8;
+                 if (i * 2 + 1 < armor) {
+                     graphics.blitSprite(RenderPipelines.GUI_TEXTURED, ARMOR_FULL_SPRITE, xo, yLineArmor, 9, 9);
+                 }
+-
+                 if (i * 2 + 1 == armor) {
+                     graphics.blitSprite(RenderPipelines.GUI_TEXTURED, ARMOR_HALF_SPRITE, xo, yLineArmor, 9, 9);
+                 }
+-
+                 if (i * 2 + 1 > armor) {
+                     graphics.blitSprite(RenderPipelines.GUI_TEXTURED, ARMOR_EMPTY_SPRITE, xo, yLineArmor, 9, 9);
+                 }
+@@ -848,25 +895,12 @@
+         }
      }
  
-     private void extractHearts(
+-    private void extractHearts(
 -        final GuiGraphicsExtractor graphics,
 -        final Player player,
 -        final int xLeft,
@@ -470,21 +916,43 @@
 -        final int oldHealth,
 -        final int absorption,
 -        final boolean blink
-+        GuiGraphicsExtractor graphics,
-+        Player player,
-+        int xLeft,
-+        int yLineBase,
-+        int healthRowHeight,
-+        int heartOffsetIndex,
-+        float maxHealth,
-+        int currentHealth,
-+        int oldHealth,
-+        int absorption,
-+        boolean blink
-     ) {
+-    ) {
++    private void extractHearts(GuiGraphicsExtractor graphics, Player player, int xLeft, int yLineBase, int healthRowHeight, int heartOffsetIndex, float maxHealth, int currentHealth, int oldHealth, int absorption, boolean blink) {
          Hud.HeartType type = Hud.HeartType.forPlayer(player);
          boolean isHardcore = player.level().getLevelData().isHardcore();
-@@ -900,19 +932,11 @@
+         int healthContainerCount = Mth.ceil(maxHealth / 2.0);
+         int absorptionContainerCount = Mth.ceil(absorption / 2.0);
+         int maxHealthHalvesCount = healthContainerCount * 2;
+-
+         for (int containerIndex = healthContainerCount + absorptionContainerCount - 1; containerIndex >= 0; containerIndex--) {
+             int row = containerIndex / 10;
+             int column = containerIndex % 10;
+@@ -875,11 +909,9 @@
+             if (currentHealth + absorption <= 4) {
+                 yo += this.random.nextInt(2);
+             }
+-
+             if (containerIndex < healthContainerCount && containerIndex == heartOffsetIndex) {
+                 yo -= 2;
+             }
+-
+             this.extractHeart(graphics, Hud.HeartType.CONTAINER, xo, yo, isHardcore, blink, false);
+             int halves = containerIndex * 2;
+             boolean isAbsorptionHeart = containerIndex >= healthContainerCount;
+@@ -890,12 +922,10 @@
+                     this.extractHeart(graphics, type == Hud.HeartType.WITHERED ? type : Hud.HeartType.ABSORBING, xo, yo, isHardcore, false, halfHeart);
+                 }
+             }
+-
+             if (blink && halves < oldHealth) {
+                 boolean halfHeart = halves + 1 == oldHealth;
+                 this.extractHeart(graphics, type, xo, yo, isHardcore, true, halfHeart);
+             }
+-
+             if (halves < currentHealth) {
+                 boolean halfHeart = halves + 1 == currentHealth;
+                 this.extractHeart(graphics, type, xo, yo, isHardcore, false, halfHeart);
+@@ -903,19 +933,11 @@
          }
      }
  
@@ -506,7 +974,22 @@
          int maxAirSupplyTicks = player.getMaxAirSupply();
          int currentAirSupplyTicks = Math.clamp(player.getAirSupply(), 0, maxAirSupplyTicks);
          boolean isUnderWater = player.isEyeInFluid(FluidTags.WATER);
-@@ -942,20 +966,20 @@
+@@ -923,13 +945,11 @@
+             yLineAir = this.getAirBubbleYLine(vehicleHearts, yLineAir);
+             int fullAirBubbles = getCurrentAirSupplyBubble(currentAirSupplyTicks, maxAirSupplyTicks, -2);
+             int poppingAirBubblePosition = getCurrentAirSupplyBubble(currentAirSupplyTicks, maxAirSupplyTicks, 0);
+-            int emptyAirBubbles = 10
+-                - getCurrentAirSupplyBubble(currentAirSupplyTicks, maxAirSupplyTicks, getEmptyBubbleDelayDuration(currentAirSupplyTicks, isUnderWater));
++            int emptyAirBubbles = 10 - getCurrentAirSupplyBubble(currentAirSupplyTicks, maxAirSupplyTicks, getEmptyBubbleDelayDuration(currentAirSupplyTicks, isUnderWater));
+             boolean isPoppingBubble = fullAirBubbles != poppingAirBubblePosition;
+             if (!isUnderWater) {
+                 this.lastBubblePopSoundPlayed = 0;
+             }
+-
+             for (int airBubble = 1; airBubble <= 10; airBubble++) {
+                 int airBubbleXPos = xRight - (airBubble - 1) * 8 - 9;
+                 if (airBubble <= fullAirBubbles) {
+@@ -945,20 +965,20 @@
          }
      }
  
@@ -517,8 +1000,9 @@
      }
  
 -    private static int getCurrentAirSupplyBubble(final int currentAirSupplyTicks, final int maxAirSupplyTicks, final int tickOffset) {
+-        return Mth.ceil((float)((currentAirSupplyTicks + tickOffset) * 10) / maxAirSupplyTicks);
 +    private static int getCurrentAirSupplyBubble(int currentAirSupplyTicks, int maxAirSupplyTicks, int tickOffset) {
-         return Mth.ceil((float)((currentAirSupplyTicks + tickOffset) * 10) / maxAirSupplyTicks);
++        return Mth.ceil((float) ((currentAirSupplyTicks + tickOffset) * 10) / maxAirSupplyTicks);
      }
  
 -    private static int getEmptyBubbleDelayDuration(final int currentAirSupplyTicks, final boolean isUnderWater) {
@@ -531,7 +1015,7 @@
          if (this.lastBubblePopSoundPlayed != bubble) {
              float soundVolume = 0.5F + 0.1F * Math.max(0, emptyAirBubbles - 3 + 1);
              float soundPitch = 1.0F + 0.1F * Math.max(0, emptyAirBubbles - 5 + 1);
-@@ -964,7 +988,7 @@
+@@ -967,10 +987,9 @@
          }
      }
  
@@ -539,8 +1023,28 @@
 +    private void extractFood(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight) {
          FoodData foodData = player.getFoodData();
          int food = foodData.getFoodLevel();
- 
-@@ -999,7 +1023,7 @@
+-
+         for (int i = 0; i < 10; i++) {
+             int yo = yLineBase;
+             Identifier empty;
+@@ -985,74 +1004,55 @@
+                 half = FOOD_HALF_SPRITE;
+                 full = FOOD_FULL_SPRITE;
+             }
+-
+             if (player.getFoodData().getSaturationLevel() <= 0.0F && this.tickCount % (food * 3 + 1) == 0) {
+                 yo += this.random.nextInt(3) - 1;
+             }
+-
+             int xo = xRight - i * 8 - 9;
+             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, empty, xo, yo, 9, 9);
+             if (i * 2 + 1 < food) {
+                 graphics.blitSprite(RenderPipelines.GUI_TEXTURED, full, xo, yo, 9, 9);
+             }
+-
+             if (i * 2 + 1 == food) {
+                 graphics.blitSprite(RenderPipelines.GUI_TEXTURED, half, xo, yo, 9, 9);
+             }
          }
      }
  
@@ -549,14 +1053,40 @@
          LivingEntity vehicleWithHearts = this.getPlayerVehicleWithHealth();
          if (vehicleWithHearts != null) {
              int hearts = this.getVehicleMaxHearts(vehicleWithHearts);
-@@ -1032,24 +1056,14 @@
+             if (hearts != 0) {
+-                int currentHealth = (int)Math.ceil(vehicleWithHearts.getHealth());
++                int currentHealth = (int) Math.ceil(vehicleWithHearts.getHealth());
+                 Profiler.get().popPush("mountHealth");
+                 int yLine1 = graphics.guiHeight() - 39;
+                 int xRight = graphics.guiWidth() / 2 + 91;
+                 int yo = yLine1;
+-
+                 for (int baseHealth = 0; hearts > 0; baseHealth += 20) {
+                     int rowHearts = Math.min(hearts, 10);
+                     hearts -= rowHearts;
+-
+                     for (int i = 0; i < rowHearts; i++) {
+                         int xo = xRight - i * 8 - 9;
+                         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_VEHICLE_CONTAINER_SPRITE, xo, yo, 9, 9);
+                         if (i * 2 + 1 + baseHealth < currentHealth) {
+                             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_VEHICLE_FULL_SPRITE, xo, yo, 9, 9);
+                         }
+-
+                         if (i * 2 + 1 + baseHealth == currentHealth) {
+                             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_VEHICLE_HALF_SPRITE, xo, yo, 9, 9);
+                         }
+                     }
+-
+                     yo -= 10;
+                 }
+             }
          }
      }
  
 -    private void extractTextureOverlay(final GuiGraphicsExtractor graphics, final Identifier texture, final float alpha) {
 +    private void extractTextureOverlay(GuiGraphicsExtractor graphics, Identifier texture, float alpha) {
          int color = ARGB.white(alpha);
-         graphics.blit(
+-        graphics.blit(
 -            RenderPipelines.GUI_TEXTURED,
 -            texture,
 -            0,
@@ -568,8 +1098,8 @@
 -            graphics.guiWidth(),
 -            graphics.guiHeight(),
 -            color
-+            RenderPipelines.GUI_TEXTURED, texture, 0, 0, 0.0F, 0.0F, graphics.guiWidth(), graphics.guiHeight(), graphics.guiWidth(), graphics.guiHeight(), color
-         );
+-        );
++        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, 0.0F, 0.0F, graphics.guiWidth(), graphics.guiHeight(), graphics.guiWidth(), graphics.guiHeight(), color);
      }
  
 -    private void extractSpyglassOverlay(final GuiGraphicsExtractor graphics, final float scale) {
@@ -577,7 +1107,7 @@
          float srcWidth = Math.min(graphics.guiWidth(), graphics.guiHeight());
          float srcHeight = srcWidth;
          float ratio = Math.min(graphics.guiWidth() / srcWidth, graphics.guiHeight() / srcHeight) * scale;
-@@ -1066,14 +1080,18 @@
+@@ -1069,27 +1069,28 @@
          graphics.fill(RenderPipelines.GUI, right, top, graphics.guiWidth(), bottom, -16777216);
      }
  
@@ -590,17 +1120,49 @@
      }
  
 -    private void extractVignette(final GuiGraphicsExtractor graphics, final @Nullable Entity camera) {
-+    private void extractVignette(GuiGraphicsExtractor graphics, Entity camera) {
++    private void extractVignette(GuiGraphicsExtractor graphics, @Nullable Entity camera) {
 +        if (!Config.isVignetteEnabled()) {
-+            GlStateManager._enableDepthTest();
-+            GlStateManager._blendFuncSeparate(770, 771, 1, 0);
++            net.optifine.shaders.backend.ShaderRenderState._enableDepthTest();
++            net.optifine.shaders.backend.ShaderRenderState._blendFuncSeparate(770, 771, 1, 0);
 +        } else {
          WorldBorder worldBorder = this.minecraft.level.getWorldBorder();
          float borderWarningStrength = 0.0F;
          if (camera != null) {
-@@ -1112,8 +1130,9 @@
-             color
-         );
+-            float distToBorder = (float)worldBorder.getDistanceToBorder(camera);
+-            double movingBlocksThreshold = Math.min(
+-                worldBorder.getLerpSpeed() * worldBorder.getWarningTime(), Math.abs(worldBorder.getLerpTarget() - worldBorder.getSize())
+-            );
++                float distToBorder = (float) worldBorder.getDistanceToBorder(camera);
++                double movingBlocksThreshold = Math.min(worldBorder.getLerpSpeed() * worldBorder.getWarningTime(), Math.abs(worldBorder.getLerpTarget() - worldBorder.getSize()));
+             double warningDistance = Math.max(worldBorder.getWarningBlocks(), movingBlocksThreshold);
+             if (distToBorder < warningDistance) {
+-                borderWarningStrength = 1.0F - (float)(distToBorder / warningDistance);
++                    borderWarningStrength = 1.0F - (float) (distToBorder / warningDistance);
+             }
+         }
+-
+         float brightness = Mth.clamp(this.vignetteBrightness, 0.0F, 1.0F);
+         int color;
+         if (borderWarningStrength > 0.0F) {
+@@ -1100,39 +1101,22 @@
+         } else {
+             color = ARGB.colorFromFloat(1.0F, brightness, brightness, brightness);
+         }
+-
+-        graphics.blit(
+-            RenderPipelines.VIGNETTE,
+-            VIGNETTE_LOCATION,
+-            0,
+-            0,
+-            0.0F,
+-            0.0F,
+-            graphics.guiWidth(),
+-            graphics.guiHeight(),
+-            graphics.guiWidth(),
+-            graphics.guiHeight(),
+-            color
+-        );
++            graphics.blit(RenderPipelines.VIGNETTE, VIGNETTE_LOCATION, 0, 0, 0.0F, 0.0F, graphics.guiWidth(), graphics.guiHeight(), graphics.guiWidth(), graphics.guiHeight(), color);
      }
 +    }
  
@@ -609,9 +1171,9 @@
          if (alpha < 1.0F) {
              alpha *= alpha;
              alpha *= alpha;
-@@ -1121,15 +1140,11 @@
+             alpha = alpha * 0.8F + 0.2F;
          }
- 
+-
          int color = ARGB.white(alpha);
 -        TextureAtlasSprite slot = this.minecraft
 -            .getModelManager()
@@ -627,7 +1189,24 @@
          int screenWidth = graphics.guiWidth();
          int screenHeight = graphics.guiHeight();
          graphics.pose().pushMatrix();
-@@ -1156,15 +1171,7 @@
+@@ -1143,31 +1127,11 @@
+         float red = 0.2F * strength;
+         float green = 0.4F * strength;
+         float blue = 0.2F * strength;
+-        graphics.blit(
+-            RenderPipelines.GUI_NAUSEA_OVERLAY,
+-            NAUSEA_LOCATION,
+-            0,
+-            0,
+-            0.0F,
+-            0.0F,
+-            screenWidth,
+-            screenHeight,
+-            screenWidth,
+-            screenHeight,
+-            ARGB.colorFromFloat(1.0F, red, green, blue)
+-        );
++        graphics.blit(RenderPipelines.GUI_NAUSEA_OVERLAY, NAUSEA_LOCATION, 0, 0, 0.0F, 0.0F, screenWidth, screenHeight, screenWidth, screenHeight, ARGB.colorFromFloat(1.0F, red, green, blue));
          graphics.pose().popMatrix();
      }
  
@@ -644,7 +1223,17 @@
          if (!itemStack.isEmpty()) {
              float pop = itemStack.getPopTime() - deltaTracker.getGameTimeDeltaPartialTick(false);
              if (pop > 0.0F) {
-@@ -1184,7 +1191,7 @@
+@@ -1177,17 +1141,15 @@
+                 graphics.pose().scale(1.0F / squeeze, (squeeze + 1.0F) / 2.0F);
+                 graphics.pose().translate(-(x + 8), -(y + 12));
+             }
+-
+             graphics.item(player, itemStack, x, y, seed);
+             if (pop > 0.0F) {
+                 graphics.pose().popMatrix();
+             }
+-
+             graphics.itemDecorations(this.minecraft.font, itemStack, x, y);
          }
      }
  
@@ -653,41 +1242,58 @@
          this.tickAutosaveIndicator();
          if (!pause) {
              this.tick();
-@@ -1192,6 +1199,10 @@
+@@ -1195,10 +1157,12 @@
      }
  
      private void tick() {
 +        if (this.minecraft.level == null) {
 +            TextureAnimations.updateAnimations();
 +        }
-+
          if (this.overlayMessageTime > 0) {
              this.overlayMessageTime--;
          }
-@@ -1212,11 +1223,21 @@
- 
+-
+         if (this.titleTime > 0) {
+             this.titleTime--;
+             if (this.titleTime <= 0) {
+@@ -1206,28 +1170,28 @@
+                 this.subtitle = null;
+             }
+         }
+-
+         this.tickCount++;
+         Entity camera = this.minecraft.getCameraEntity();
+         if (camera != null) {
+             this.updateVignetteBrightness(camera);
+         }
+-
          if (this.minecraft.player != null) {
              ItemStack selected = this.minecraft.player.getInventory().getSelectedItem();
 +            boolean forgeEquals = true;
 +            if (Reflector.IForgeItemStack_getHighlightTip.exists()) {
-+                Component stackTip = (Component)Reflector.call(selected, Reflector.IForgeItemStack_getHighlightTip, selected.getDisplayName());
-+                Component highlightTip = (Component)Reflector.call(
-+                    this.lastToolHighlight, Reflector.IForgeItemStack_getHighlightTip, this.lastToolHighlight.getDisplayName()
-+                );
++                Component stackTip = (Component) Reflector.call(selected, Reflector.IForgeItemStack_getHighlightTip, selected.getDisplayName());
++                Component highlightTip = (Component) Reflector.call(this.lastToolHighlight, Reflector.IForgeItemStack_getHighlightTip, this.lastToolHighlight.getDisplayName());
 +                forgeEquals = Config.equals(stackTip, highlightTip);
 +            }
-+
              if (selected.isEmpty()) {
                  this.toolHighlightTimer = 0;
-             } else if (this.lastToolHighlight.isEmpty()
-                 || !selected.is(this.lastToolHighlight.getItem())
+-            } else if (this.lastToolHighlight.isEmpty()
+-                || !selected.is(this.lastToolHighlight.getItem())
 -                || !selected.getHoverName().equals(this.lastToolHighlight.getHoverName())) {
-+                || !selected.getHoverName().equals(this.lastToolHighlight.getHoverName())
-+                || !forgeEquals) {
-                 this.toolHighlightTimer = (int)(40.0 * this.minecraft.options.notificationDisplayTime().get());
+-                this.toolHighlightTimer = (int)(40.0 * this.minecraft.options.notificationDisplayTime().get());
++            } else if (this.lastToolHighlight.isEmpty() || !selected.is(this.lastToolHighlight.getItem()) || !selected.getHoverName().equals(this.lastToolHighlight.getHoverName()) || !forgeEquals) {
++                this.toolHighlightTimer = (int) (40.0 * this.minecraft.options.notificationDisplayTime().get());
              } else if (this.toolHighlightTimer > 0) {
                  this.toolHighlightTimer--;
-@@ -1235,19 +1256,19 @@
+             }
+-
+             this.lastToolHighlight = selected;
+         }
+-
+         this.chat.tick();
+     }
+ 
+@@ -1238,41 +1202,38 @@
          this.autosaveIndicatorValue = Mth.lerp(0.2F, this.autosaveIndicatorValue, isAutosaving ? 1.0F : 0.0F);
      }
  
@@ -710,7 +1316,17 @@
          if (fadeInTime >= 0) {
              this.titleFadeInTime = fadeInTime;
          }
-@@ -1265,11 +1286,11 @@
+-
+         if (stayTime >= 0) {
+             this.titleStayTime = stayTime;
+         }
+-
+         if (fadeOutTime >= 0) {
+             this.titleFadeOutTime = fadeOutTime;
+         }
+-
+         if (this.titleTime > 0) {
+             this.titleTime = this.titleFadeInTime + this.titleStayTime + this.titleFadeOutTime;
          }
      }
  
@@ -724,26 +1340,39 @@
          this.title = title;
          this.titleTime = this.titleFadeInTime + this.titleStayTime + this.titleFadeOutTime;
      }
-@@ -1326,7 +1347,7 @@
+@@ -1329,11 +1290,9 @@
          this.debugOverlay.clearChunkCache();
      }
  
 -    public void extractSavingIndicator(final GuiGraphicsExtractor graphics, final DeltaTracker deltaTracker) {
 +    public void extractSavingIndicator(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
          if (this.minecraft.options.showAutosaveIndicator().get() && (this.autosaveIndicatorValue > 0.0F || this.lastAutosaveIndicatorValue > 0.0F)) {
-             int alpha = Mth.floor(
-                 255.0F * Mth.clamp(Mth.lerp(deltaTracker.getRealtimeDeltaTicks(), this.lastAutosaveIndicatorValue, this.autosaveIndicatorValue), 0.0F, 1.0F)
-@@ -1369,7 +1390,19 @@
+-            int alpha = Mth.floor(
+-                255.0F * Mth.clamp(Mth.lerp(deltaTracker.getRealtimeDeltaTicks(), this.lastAutosaveIndicatorValue, this.autosaveIndicatorValue), 0.0F, 1.0F)
+-            );
++            int alpha = Mth.floor(255.0F * Mth.clamp(Mth.lerp(deltaTracker.getRealtimeDeltaTicks(), this.lastAutosaveIndicatorValue, this.autosaveIndicatorValue), 0.0F, 1.0F));
+             if (alpha > 0) {
+                 Font font = this.getFont();
+                 int width = font.width(SAVING_TEXT);
+@@ -1351,8 +1310,7 @@
+     }
+ 
+     private boolean willPrioritizeJumpInfo() {
+-        return this.minecraft.player.getJumpRidingScale() > 0.0F
+-            || Optionull.mapOrDefault(this.minecraft.player.jumpableVehicle(), PlayerRideableJumping::getJumpCooldown, 0) > 0;
++        return this.minecraft.player.getJumpRidingScale() > 0.0F || Optionull.mapOrDefault(this.minecraft.player.jumpableVehicle(), PlayerRideableJumping::getJumpCooldown, 0) > 0;
+     }
+ 
+     private Hud.ContextualInfo nextContextualInfoState() {
+@@ -1372,96 +1330,51 @@
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
 +    public final void updateContextualInfo(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
 +        Hud.ContextualInfo nextContextualInfo = this.nextContextualInfoState();
 +        if (nextContextualInfo != this.contextualInfoBar.getFirst()) {
 +            this.contextualInfoBar = Pair.of(nextContextualInfo, this.contextualInfoBars.get(nextContextualInfo).get());
 +        }
-+
 +        this.contextualInfoBar.getSecond().extractBackground(graphics, deltaTracker);
 +    }
 +
@@ -751,21 +1380,103 @@
 +        this.contextualInfoBar.getSecond().extractRenderState(graphics, deltaTracker);
 +    }
 +
+     @OnlyIn(Dist.CLIENT)
      private enum ContextualInfo {
-         EMPTY,
-         EXPERIENCE,
-@@ -1377,7 +1410,6 @@
-         JUMPABLE_VEHICLE;
+-        EMPTY,
+-        EXPERIENCE,
+-        LOCATOR,
+-        JUMPABLE_VEHICLE;
++
++        EMPTY, EXPERIENCE, LOCATOR, JUMPABLE_VEHICLE
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      private enum HeartType {
-         CONTAINER(
-             Identifier.withDefaultNamespace("hud/heart/container"),
-@@ -1450,14 +1482,14 @@
+-        CONTAINER(
+-            Identifier.withDefaultNamespace("hud/heart/container"),
+-            Identifier.withDefaultNamespace("hud/heart/container_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/container"),
+-            Identifier.withDefaultNamespace("hud/heart/container_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/container_hardcore"),
+-            Identifier.withDefaultNamespace("hud/heart/container_hardcore_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/container_hardcore"),
+-            Identifier.withDefaultNamespace("hud/heart/container_hardcore_blinking")
+-        ),
+-        NORMAL(
+-            Identifier.withDefaultNamespace("hud/heart/full"),
+-            Identifier.withDefaultNamespace("hud/heart/full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/half"),
+-            Identifier.withDefaultNamespace("hud/heart/half_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/hardcore_full"),
+-            Identifier.withDefaultNamespace("hud/heart/hardcore_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/hardcore_half"),
+-            Identifier.withDefaultNamespace("hud/heart/hardcore_half_blinking")
+-        ),
+-        POISIONED(
+-            Identifier.withDefaultNamespace("hud/heart/poisoned_full"),
+-            Identifier.withDefaultNamespace("hud/heart/poisoned_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/poisoned_half"),
+-            Identifier.withDefaultNamespace("hud/heart/poisoned_half_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/poisoned_hardcore_full"),
+-            Identifier.withDefaultNamespace("hud/heart/poisoned_hardcore_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/poisoned_hardcore_half"),
+-            Identifier.withDefaultNamespace("hud/heart/poisoned_hardcore_half_blinking")
+-        ),
+-        WITHERED(
+-            Identifier.withDefaultNamespace("hud/heart/withered_full"),
+-            Identifier.withDefaultNamespace("hud/heart/withered_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/withered_half"),
+-            Identifier.withDefaultNamespace("hud/heart/withered_half_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/withered_hardcore_full"),
+-            Identifier.withDefaultNamespace("hud/heart/withered_hardcore_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/withered_hardcore_half"),
+-            Identifier.withDefaultNamespace("hud/heart/withered_hardcore_half_blinking")
+-        ),
+-        ABSORBING(
+-            Identifier.withDefaultNamespace("hud/heart/absorbing_full"),
+-            Identifier.withDefaultNamespace("hud/heart/absorbing_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/absorbing_half"),
+-            Identifier.withDefaultNamespace("hud/heart/absorbing_half_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/absorbing_hardcore_full"),
+-            Identifier.withDefaultNamespace("hud/heart/absorbing_hardcore_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/absorbing_hardcore_half"),
+-            Identifier.withDefaultNamespace("hud/heart/absorbing_hardcore_half_blinking")
+-        ),
+-        FROZEN(
+-            Identifier.withDefaultNamespace("hud/heart/frozen_full"),
+-            Identifier.withDefaultNamespace("hud/heart/frozen_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/frozen_half"),
+-            Identifier.withDefaultNamespace("hud/heart/frozen_half_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/frozen_hardcore_full"),
+-            Identifier.withDefaultNamespace("hud/heart/frozen_hardcore_full_blinking"),
+-            Identifier.withDefaultNamespace("hud/heart/frozen_hardcore_half"),
+-            Identifier.withDefaultNamespace("hud/heart/frozen_hardcore_half_blinking")
+-        );
+ 
++        CONTAINER(Identifier.withDefaultNamespace("hud/heart/container"), Identifier.withDefaultNamespace("hud/heart/container_blinking"), Identifier.withDefaultNamespace("hud/heart/container"), Identifier.withDefaultNamespace("hud/heart/container_blinking"), Identifier.withDefaultNamespace("hud/heart/container_hardcore"), Identifier.withDefaultNamespace("hud/heart/container_hardcore_blinking"), Identifier.withDefaultNamespace("hud/heart/container_hardcore"), Identifier.withDefaultNamespace("hud/heart/container_hardcore_blinking")),
++        NORMAL(Identifier.withDefaultNamespace("hud/heart/full"), Identifier.withDefaultNamespace("hud/heart/full_blinking"), Identifier.withDefaultNamespace("hud/heart/half"), Identifier.withDefaultNamespace("hud/heart/half_blinking"), Identifier.withDefaultNamespace("hud/heart/hardcore_full"), Identifier.withDefaultNamespace("hud/heart/hardcore_full_blinking"), Identifier.withDefaultNamespace("hud/heart/hardcore_half"), Identifier.withDefaultNamespace("hud/heart/hardcore_half_blinking")),
++        POISIONED(Identifier.withDefaultNamespace("hud/heart/poisoned_full"), Identifier.withDefaultNamespace("hud/heart/poisoned_full_blinking"), Identifier.withDefaultNamespace("hud/heart/poisoned_half"), Identifier.withDefaultNamespace("hud/heart/poisoned_half_blinking"), Identifier.withDefaultNamespace("hud/heart/poisoned_hardcore_full"), Identifier.withDefaultNamespace("hud/heart/poisoned_hardcore_full_blinking"), Identifier.withDefaultNamespace("hud/heart/poisoned_hardcore_half"), Identifier.withDefaultNamespace("hud/heart/poisoned_hardcore_half_blinking")),
++        WITHERED(Identifier.withDefaultNamespace("hud/heart/withered_full"), Identifier.withDefaultNamespace("hud/heart/withered_full_blinking"), Identifier.withDefaultNamespace("hud/heart/withered_half"), Identifier.withDefaultNamespace("hud/heart/withered_half_blinking"), Identifier.withDefaultNamespace("hud/heart/withered_hardcore_full"), Identifier.withDefaultNamespace("hud/heart/withered_hardcore_full_blinking"), Identifier.withDefaultNamespace("hud/heart/withered_hardcore_half"), Identifier.withDefaultNamespace("hud/heart/withered_hardcore_half_blinking")),
++        ABSORBING(Identifier.withDefaultNamespace("hud/heart/absorbing_full"), Identifier.withDefaultNamespace("hud/heart/absorbing_full_blinking"), Identifier.withDefaultNamespace("hud/heart/absorbing_half"), Identifier.withDefaultNamespace("hud/heart/absorbing_half_blinking"), Identifier.withDefaultNamespace("hud/heart/absorbing_hardcore_full"), Identifier.withDefaultNamespace("hud/heart/absorbing_hardcore_full_blinking"), Identifier.withDefaultNamespace("hud/heart/absorbing_hardcore_half"), Identifier.withDefaultNamespace("hud/heart/absorbing_hardcore_half_blinking")),
++        FROZEN(Identifier.withDefaultNamespace("hud/heart/frozen_full"), Identifier.withDefaultNamespace("hud/heart/frozen_full_blinking"), Identifier.withDefaultNamespace("hud/heart/frozen_half"), Identifier.withDefaultNamespace("hud/heart/frozen_half_blinking"), Identifier.withDefaultNamespace("hud/heart/frozen_hardcore_full"), Identifier.withDefaultNamespace("hud/heart/frozen_hardcore_full_blinking"), Identifier.withDefaultNamespace("hud/heart/frozen_hardcore_half"), Identifier.withDefaultNamespace("hud/heart/frozen_hardcore_half_blinking"));
++
+         private final Identifier full;
++
+         private final Identifier fullBlinking;
++
+         private final Identifier half;
++
+         private final Identifier halfBlinking;
++
+         private final Identifier hardcoreFull;
++
+         private final Identifier hardcoreFullBlinking;
++
+         private final Identifier hardcoreHalf;
++
          private final Identifier hardcoreHalfBlinking;
  
-         HeartType(
+-        HeartType(
 -            final Identifier full,
 -            final Identifier fullBlinking,
 -            final Identifier half,
@@ -774,18 +1485,12 @@
 -            final Identifier hardcoreFullBlinking,
 -            final Identifier hardcoreHalf,
 -            final Identifier hardcoreHalfBlinking
-+            Identifier full,
-+            Identifier fullBlinking,
-+            Identifier half,
-+            Identifier halfBlinking,
-+            Identifier hardcoreFull,
-+            Identifier hardcoreFullBlinking,
-+            Identifier hardcoreHalf,
-+            Identifier hardcoreHalfBlinking
-         ) {
+-        ) {
++        HeartType(Identifier full, Identifier fullBlinking, Identifier half, Identifier halfBlinking, Identifier hardcoreFull, Identifier hardcoreFullBlinking, Identifier hardcoreHalf, Identifier hardcoreHalfBlinking) {
              this.full = full;
              this.fullBlinking = fullBlinking;
-@@ -1469,7 +1501,7 @@
+             this.half = half;
+@@ -1472,7 +1385,7 @@
              this.hardcoreHalfBlinking = hardcoreHalfBlinking;
          }
  
@@ -794,7 +1499,7 @@
              if (!isHardcore) {
                  if (isHalf) {
                      return isBlink ? this.halfBlinking : this.half;
-@@ -1483,7 +1515,7 @@
+@@ -1486,7 +1399,7 @@
              }
          }
  
@@ -803,7 +1508,11 @@
              Hud.HeartType type;
              if (player.hasEffect(MobEffects.POISON)) {
                  type = POISIONED;
-@@ -1498,4 +1530,4 @@
+@@ -1497,8 +1410,7 @@
+             } else {
+                 type = NORMAL;
+             }
+-
              return type;
          }
      }

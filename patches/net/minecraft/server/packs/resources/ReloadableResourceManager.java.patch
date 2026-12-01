@@ -1,7 +1,7 @@
 --- a/net/minecraft/server/packs/resources/ReloadableResourceManager.java
 +++ b/net/minecraft/server/packs/resources/ReloadableResourceManager.java
-@@ -11,10 +11,12 @@
- import java.util.function.Predicate;
+@@ -10,19 +10,25 @@
+ import java.util.concurrent.Executor;
  import java.util.stream.Collectors;
  import java.util.stream.Stream;
 +import net.minecraft.client.Minecraft;
@@ -13,8 +13,13 @@
  import org.slf4j.Logger;
  
  public class ReloadableResourceManager implements AutoCloseable, ResourceManager {
-@@ -23,7 +25,7 @@
++
+     private static final Logger LOGGER = LogUtils.getLogger();
++
+     private CloseableResourceManager resources;
++
      private final List<PreparableReloadListener> listeners = Lists.newArrayList();
++
      private final PackType type;
  
 -    public ReloadableResourceManager(final PackType type) {
@@ -22,7 +27,7 @@
          this.type = type;
          this.resources = new MultiPackResourceManager(type, List.of());
      }
-@@ -33,24 +35,25 @@
+@@ -32,24 +38,22 @@
          this.resources.close();
      }
  
@@ -31,20 +36,19 @@
          this.listeners.add(listener);
      }
  
-     public ReloadInstance createReload(
+-    public ReloadInstance createReload(
 -        final Executor backgroundExecutor,
 -        final Executor mainThreadExecutor,
 -        final CompletableFuture<Unit> initialTask,
 -        final List<PackResources> resourcePacks
-+        Executor backgroundExecutor, Executor mainThreadExecutor, CompletableFuture<Unit> initialTask, List<PackResources> resourcePacks
-     ) {
+-    ) {
++    public ReloadInstance createReload(Executor backgroundExecutor, Executor mainThreadExecutor, CompletableFuture<Unit> initialTask, List<PackResources> resourcePacks) {
          LOGGER.info("Reloading ResourceManager: {}", LogUtils.defer(() -> resourcePacks.stream().map(PackResources::packId).collect(Collectors.joining(", "))));
          this.resources.close();
          this.resources = new MultiPackResourceManager(this.type, resourcePacks);
 +        if (Minecraft.getInstance().getResourceManager() == this) {
 +            TextureUtils.resourcesPreReload(this);
 +        }
-+
          return SimpleReloadInstance.create(this.resources, this.listeners, backgroundExecutor, mainThreadExecutor, initialTask, LOGGER.isDebugEnabled());
      }
  
@@ -54,7 +58,7 @@
          return this.resources.getResource(location);
      }
  
-@@ -60,17 +63,17 @@
+@@ -59,17 +63,17 @@
      }
  
      @Override
@@ -64,18 +68,18 @@
      }
  
      @Override
--    public Map<Identifier, Resource> listResources(final String directory, final Predicate<Identifier> filenameFilter) {
-+    public Map<Identifier, Resource> listResources(String directory, Predicate<Identifier> filenameFilter) {
-         return this.resources.listResources(directory, filenameFilter);
+-    public Map<Identifier, Resource> listResources(final String directory, final ResourceManager.Selector selector) {
++    public Map<Identifier, Resource> listResources(String directory, ResourceManager.Selector selector) {
+         return this.resources.listResources(directory, selector);
      }
  
      @Override
--    public Map<Identifier, List<Resource>> listResourceStacks(final String directory, final Predicate<Identifier> filter) {
-+    public Map<Identifier, List<Resource>> listResourceStacks(String directory, Predicate<Identifier> filter) {
-         return this.resources.listResourceStacks(directory, filter);
+-    public Map<Identifier, List<Resource>> listResourceStacks(final String directory, final ResourceManager.Selector selector) {
++    public Map<Identifier, List<Resource>> listResourceStacks(String directory, ResourceManager.Selector selector) {
+         return this.resources.listResourceStacks(directory, selector);
      }
  
-@@ -78,4 +81,10 @@
+@@ -77,4 +81,10 @@
      public Stream<PackResources> listPacks() {
          return this.resources.listPacks();
      }

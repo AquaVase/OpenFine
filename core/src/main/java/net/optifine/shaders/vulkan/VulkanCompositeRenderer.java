@@ -1,12 +1,12 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.systems.RenderPassDescriptor;
-import com.mojang.blaze3d.vulkan.VulkanCommandEncoder;
-import com.mojang.blaze3d.vulkan.VulkanConst;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.vulkan.VulkanGpuBuffer;
-import com.mojang.blaze3d.vulkan.VulkanGpuTextureView;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -101,11 +101,11 @@ public class VulkanCompositeRenderer implements AutoCloseable {
         }
     }
 
-    public void draw(RenderPassDescriptor target, boolean writeDepth, List<VulkanBlendState> blends) {
+    public void draw(RenderPassDescriptor target, boolean writeDepth, List<VulkanColorState> blends) {
         if (this.closed) {
             throw new IllegalStateException("Composite renderer is closed");
         }
-        var area = target.renderArea;
+        var area = target.renderArea();
         if (area == null || area.width() <= 0 || area.height() <= 0 || writeDepth && target.depthAttachment() == null) {
             throw new IllegalArgumentException("Invalid composite render area or missing depth attachment");
         }
@@ -190,13 +190,11 @@ public class VulkanCompositeRenderer implements AutoCloseable {
                 .topology(VK12.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
             VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
             VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-                .polygonMode(VK12.VK_POLYGON_MODE_FILL).cullMode(VK12.VK_CULL_MODE_NONE).frontFace(VK12.VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1);
+                .polygonMode(VK12.VK_POLYGON_MODE_FILL).cullMode(VK12.VK_CULL_MODE_NONE).frontFace(VK12.VK_FRONT_FACE_CLOCKWISE).lineWidth(1);
             VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK12.VK_SAMPLE_COUNT_1_BIT);
             VkPipelineColorBlendAttachmentState.Buffer attachments = VkPipelineColorBlendAttachmentState.calloc(formats.colors().size(), stack);
             for (int i = 0; i < attachments.capacity(); i++) {
-                var attachment = attachments.get(i).colorWriteMask(formats.colors().get(i) == VK12.VK_FORMAT_UNDEFINED ? 0 : 15);
-                formats.blends().get(i).apply(attachment);
-                VulkanBlendState.finish(attachment, formats.colors().get(i));
+                formats.blends().get(i).apply(attachments.get(i), formats.colors().get(i));
             }
             VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(attachments);
             VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
@@ -229,6 +227,6 @@ public class VulkanCompositeRenderer implements AutoCloseable {
     private record VertexInput(String name, int location, int format, boolean floating) {
     }
 
-    private record TargetFormats(List<Integer> colors, int depth, boolean writeDepth, List<VulkanBlendState> blends) {
+    private record TargetFormats(List<Integer> colors, int depth, boolean writeDepth, List<VulkanColorState> blends) {
     }
 }

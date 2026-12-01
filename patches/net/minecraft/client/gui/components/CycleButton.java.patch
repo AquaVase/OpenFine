@@ -1,36 +1,49 @@
 --- a/net/minecraft/client/gui/components/CycleButton.java
 +++ b/net/minecraft/client/gui/components/CycleButton.java
-@@ -16,14 +16,13 @@
+@@ -16,46 +16,52 @@
  import net.minecraft.network.chat.CommonComponents;
  import net.minecraft.network.chat.Component;
  import net.minecraft.network.chat.MutableComponent;
 +import net.minecraft.network.chat.contents.TranslatableContents;
  import net.minecraft.resources.Identifier;
  import net.minecraft.util.Mth;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.config.IteratableOptionOF;
 +import net.optifine.gui.IOptionControl;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
 -public class CycleButton<T> extends AbstractButton implements ResettableOptionWidget {
 +public class CycleButton<T> extends AbstractButton implements ResettableOptionWidget, IOptionControl {
-     public static final BooleanSupplier DEFAULT_ALT_LIST_SELECTOR = () -> Minecraft.getInstance().hasAltDown();
-     private static final List<Boolean> BOOLEAN_OPTIONS = ImmutableList.of(Boolean.TRUE, Boolean.FALSE);
-     private final Supplier<T> defaultValueSupplier;
-@@ -37,24 +36,30 @@
-     private final CycleButton.DisplayState displayState;
-     private final OptionInstance.TooltipSupplier<T> tooltipSupplier;
-     private final CycleButton.SpriteSupplier<T> spriteSupplier;
-+    private OptionInstance option;
- 
-+    @Override
-+    public OptionInstance getControlOption() {
-+        return this.option;
-+    }
 +
-     private CycleButton(
+     public static final BooleanSupplier DEFAULT_ALT_LIST_SELECTOR = () -> Minecraft.getInstance().hasAltDown();
++
+     private static final List<Boolean> BOOLEAN_OPTIONS = ImmutableList.of(Boolean.TRUE, Boolean.FALSE);
++
+     private final Supplier<T> defaultValueSupplier;
++
+     private final Component name;
++
+     private int index;
++
+     private T value;
++
+     private final CycleButton.ValueListSupplier<T> values;
++
+     private final Function<T, Component> valueStringifier;
++
+     private final Function<CycleButton<T>, MutableComponent> narrationProvider;
++
+     private final CycleButton.OnValueChange<T> onValueChange;
++
+     private final CycleButton.DisplayState displayState;
++
+     private final OptionInstance.TooltipSupplier<T> tooltipSupplier;
++
+     private final CycleButton.SpriteSupplier<T> spriteSupplier;
+ 
+-    private CycleButton(
 -        final int x,
 -        final int y,
 -        final int width,
@@ -47,44 +60,43 @@
 -        final OptionInstance.TooltipSupplier<T> tooltipSupplier,
 -        final CycleButton.DisplayState displayState,
 -        final CycleButton.SpriteSupplier<T> spriteSupplier
-+        int x,
-+        int y,
-+        int width,
-+        int height,
-+        Component message,
-+        Component name,
-+        int index,
-+        T value,
-+        Supplier<T> defaultValueSupplier,
-+        CycleButton.ValueListSupplier<T> values,
-+        Function<T, Component> valueStringifier,
-+        Function<CycleButton<T>, MutableComponent> narrationProvider,
-+        CycleButton.OnValueChange<T> onValueChange,
-+        OptionInstance.TooltipSupplier<T> tooltipSupplier,
-+        CycleButton.DisplayState displayState,
-+        CycleButton.SpriteSupplier<T> spriteSupplier
-     ) {
+-    ) {
++    private OptionInstance option;
++
++    @Override
++    public OptionInstance getControlOption() {
++        return this.option;
++    }
++
++    private CycleButton(int x, int y, int width, int height, Component message, Component name, int index, T value, Supplier<T> defaultValueSupplier, CycleButton.ValueListSupplier<T> values, Function<T, Component> valueStringifier, Function<CycleButton<T>, MutableComponent> narrationProvider, CycleButton.OnValueChange<T> onValueChange, OptionInstance.TooltipSupplier<T> tooltipSupplier, CycleButton.DisplayState displayState, CycleButton.SpriteSupplier<T> spriteSupplier) {
          super(x, y, width, height, message);
          this.name = name;
-@@ -69,10 +74,16 @@
+         this.index = index;
+@@ -69,17 +75,21 @@
          this.tooltipSupplier = tooltipSupplier;
          this.spriteSupplier = spriteSupplier;
          this.updateTooltip();
 +        if (name != null && name.getContents() instanceof TranslatableContents) {
-+            TranslatableContents nameTrans = (TranslatableContents)name.getContents();
++            TranslatableContents nameTrans = (TranslatableContents) name.getContents();
 +            this.option = OptionInstance.OPTIONS_BY_KEY.get(nameTrans.getKey());
      }
- 
 +        this.updateValue(value);
 +    }
-+
+ 
      @Override
 -    protected void extractContents(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
 +    protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
          Identifier sprite = this.spriteSupplier.apply(this, this.getValue());
          if (sprite != null) {
              graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, this.getX(), this.getY(), this.getWidth(), this.getHeight());
-@@ -90,7 +101,7 @@
+         } else {
+             this.extractDefaultSprite(graphics);
+         }
+-
+         if (this.displayState != CycleButton.DisplayState.HIDE) {
+             this.extractDefaultLabel(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
+         }
+@@ -90,7 +100,7 @@
      }
  
      @Override
@@ -93,7 +105,7 @@
          if (input.hasShiftDown()) {
              this.cycleValue(-1);
          } else {
-@@ -98,7 +109,11 @@
+@@ -98,7 +108,10 @@
          }
      }
  
@@ -102,11 +114,10 @@
 +        if (this.option instanceof IteratableOptionOF iopt) {
 +            iopt.nextOptionValue(delta);
 +        }
-+
          List<T> list = this.values.getSelectedList();
          this.index = Mth.positiveModulo(this.index + delta, list.size());
          T newValue = list.get(this.index);
-@@ -106,13 +121,13 @@
+@@ -106,29 +119,27 @@
          this.onValueChange.onValueChange(this, newValue);
      }
  
@@ -122,7 +133,9 @@
          if (scrollY > 0.0) {
              this.cycleValue(-1);
          } else if (scrollY < 0.0) {
-@@ -122,7 +137,7 @@
+             this.cycleValue(1);
+         }
+-
          return true;
      }
  
@@ -131,7 +144,13 @@
          List<T> list = this.values.getSelectedList();
          int newIndex = list.indexOf(newValue);
          if (newIndex != -1) {
-@@ -137,18 +152,25 @@
+             this.index = newIndex;
+         }
+-
+         this.updateValue(newValue);
+     }
+ 
+@@ -137,18 +148,24 @@
          this.setValue(this.defaultValueSupplier.get());
      }
  
@@ -151,7 +170,6 @@
 +                return comp;
 +            }
 +        }
-+
          return this.displayState == CycleButton.DisplayState.VALUE ? this.valueStringifier.apply(newValue) : this.createFullName(newValue);
      }
  
@@ -160,7 +178,7 @@
          return CommonComponents.optionNameValue(this.name, this.valueStringifier.apply(newValue));
      }
  
-@@ -162,7 +184,7 @@
+@@ -162,7 +179,7 @@
      }
  
      @Override
@@ -169,7 +187,7 @@
          output.add(NarratedElementType.TITLE, this.createNarrationMessage());
          if (this.active) {
              T nextValue = this.getCycledValue(1);
-@@ -179,24 +201,23 @@
+@@ -179,76 +196,81 @@
          return wrapDefaultNarrationMessage(this.displayState == CycleButton.DisplayState.VALUE ? this.createFullName(this.value) : this.getMessage());
      }
  
@@ -189,17 +207,27 @@
      }
  
 -    public static CycleButton.Builder<Boolean> onOffBuilder(final boolean initialValue) {
+-        return new CycleButton.Builder<>(b -> b == Boolean.TRUE ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF, () -> initialValue)
+-            .withValues(BOOLEAN_OPTIONS);
 +    public static CycleButton.Builder<Boolean> onOffBuilder(boolean initialValue) {
-         return new CycleButton.Builder<>(b -> b == Boolean.TRUE ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF, () -> initialValue)
-             .withValues(BOOLEAN_OPTIONS);
++        return new CycleButton.Builder<>(b -> b == Boolean.TRUE ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF, () -> initialValue).withValues(BOOLEAN_OPTIONS);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public static class Builder<T> {
++
          private final Supplier<T> defaultValueSupplier;
++
          private final Function<T, Component> valueStringifier;
-@@ -206,49 +227,48 @@
++
+         private OptionInstance.TooltipSupplier<T> tooltipSupplier = value -> null;
++
+         private CycleButton.SpriteSupplier<T> spriteSupplier = (button, value) -> null;
++
+         private Function<CycleButton<T>, MutableComponent> narrationProvider = CycleButton::createDefaultNarrationMessage;
++
          private CycleButton.ValueListSupplier<T> values = CycleButton.ValueListSupplier.create(ImmutableList.of());
++
          private CycleButton.DisplayState displayState = CycleButton.DisplayState.NAME_AND_VALUE;
  
 -        public Builder(final Function<T, Component> valueStringifier, final Supplier<T> defaultValueSupplier) {
@@ -258,7 +286,7 @@
              this.displayState = state;
              return this;
          }
-@@ -257,17 +277,15 @@
+@@ -257,75 +279,60 @@
              return this.displayState(CycleButton.DisplayState.VALUE);
          }
  
@@ -268,8 +296,10 @@
          }
  
 -        public CycleButton<T> create(final int x, final int y, final int width, final int height, final Component name) {
+-            return this.create(x, y, width, height, name, (button, value) -> {});
 +        public CycleButton<T> create(int x, int y, int width, int height, Component name) {
-             return this.create(x, y, width, height, name, (button, value) -> {});
++            return this.create(x, y, width, height, name, (button, value) -> {
++            });
          }
  
 -        public CycleButton<T> create(
@@ -279,33 +309,63 @@
              List<T> values = this.values.getDefaultList();
              if (values.isEmpty()) {
                  throw new IllegalStateException("No values for cycle button");
-@@ -298,7 +316,6 @@
+             }
+-
+             T initialValue = this.defaultValueSupplier.get();
+             int initialIndex = values.indexOf(initialValue);
+             Component valueText = this.valueStringifier.apply(initialValue);
+             Component initialTitle = this.displayState == CycleButton.DisplayState.VALUE ? valueText : CommonComponents.optionNameValue(name, valueText);
+-            return new CycleButton<>(
+-                x,
+-                y,
+-                width,
+-                height,
+-                initialTitle,
+-                name,
+-                initialIndex,
+-                initialValue,
+-                this.defaultValueSupplier,
+-                this.values,
+-                this.valueStringifier,
+-                this.narrationProvider,
+-                valueChangeListener,
+-                this.tooltipSupplier,
+-                this.displayState,
+-                this.spriteSupplier
+-            );
++            return new CycleButton<>(x, y, width, height, initialTitle, name, initialIndex, initialValue, this.defaultValueSupplier, this.values, this.valueStringifier, this.narrationProvider, valueChangeListener, this.tooltipSupplier, this.displayState, this.spriteSupplier);
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public enum DisplayState {
-         NAME_AND_VALUE,
-         VALUE,
-@@ -306,24 +323,21 @@
+-        NAME_AND_VALUE,
+-        VALUE,
+-        HIDE;
++
++        NAME_AND_VALUE, VALUE, HIDE
      }
  
      @FunctionalInterface
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface OnValueChange<T> {
 -        void onValueChange(CycleButton<T> button, T value);
++
 +        void onValueChange(CycleButton<T> var1, T var2);
      }
  
      @FunctionalInterface
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface SpriteSupplier<T> {
 -        @Nullable Identifier apply(CycleButton<T> button, T value);
++
++        @Nullable
 +        Identifier apply(CycleButton<T> var1, T var2);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface ValueListSupplier<T> {
++
          List<T> getSelectedList();
  
          List<T> getDefaultList();
@@ -314,17 +374,24 @@
 +        static <T> CycleButton.ValueListSupplier<T> create(Collection<T> values) {
              final List<T> copy = ImmutableList.copyOf(values);
              return new CycleButton.ValueListSupplier<T>() {
++
                  @Override
-@@ -338,7 +352,7 @@
+                 public List<T> getSelectedList() {
+                     return copy;
+@@ -338,10 +345,11 @@
              };
          }
  
 -        static <T> CycleButton.ValueListSupplier<T> create(final BooleanSupplier altSelector, final List<T> defaultList, final List<T> altList) {
-+        static <T> CycleButton.ValueListSupplier<T> create(final BooleanSupplier altSelector, List<T> defaultList, List<T> altList) {
++        static <T> CycleButton.ValueListSupplier<T> create(BooleanSupplier altSelector, List<T> defaultList, List<T> altList) {
              final List<T> defaultCopy = ImmutableList.copyOf(defaultList);
              final List<T> altCopy = ImmutableList.copyOf(altList);
              return new CycleButton.ValueListSupplier<T>() {
-@@ -354,4 +368,4 @@
++
+                 @Override
+                 public List<T> getSelectedList() {
+                     return altSelector.getAsBoolean() ? altCopy : defaultCopy;
+@@ -354,4 +362,4 @@
              };
          }
      }

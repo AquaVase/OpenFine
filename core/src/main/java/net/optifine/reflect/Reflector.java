@@ -3,7 +3,6 @@ package net.optifine.reflect;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.File;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -679,8 +678,8 @@ public class Reflector {
 
     public static Object getFieldValue(Object obj, ReflectorField refField) {
         try {
-            Field field = refField.getTargetField();
-            return field == null ? null : field.get(obj);
+            ReflectorField.Access access = refField.getAccess();
+            return access.field() == null ? null : access.get(obj);
         } catch (Throwable e) {
             Log.error("", e);
             return null;
@@ -689,8 +688,8 @@ public class Reflector {
 
     public static boolean getFieldValueBoolean(Object obj, ReflectorField refField, boolean def) {
         try {
-            Field field = refField.getTargetField();
-            return field == null ? def : field.getBoolean(obj);
+            ReflectorField.Access access = refField.getAccess();
+            return access.field() == null ? def : access.getBoolean(obj);
         } catch (Throwable e) {
             Log.error("", e);
             return def;
@@ -709,8 +708,8 @@ public class Reflector {
 
     public static float getFieldValueFloat(Object obj, ReflectorField refField, float def) {
         try {
-            Field field = refField.getTargetField();
-            return field == null ? def : field.getFloat(obj);
+            ReflectorField.Access access = refField.getAccess();
+            return access.field() == null ? def : access.getFloat(obj);
         } catch (Throwable e) {
             Log.error("", e);
             return def;
@@ -723,8 +722,8 @@ public class Reflector {
 
     public static int getFieldValueInt(Object obj, ReflectorField refField, int def) {
         try {
-            Field field = refField.getTargetField();
-            return field == null ? def : field.getInt(obj);
+            ReflectorField.Access access = refField.getAccess();
+            return access.field() == null ? def : access.getInt(obj);
         } catch (Throwable e) {
             Log.error("", e);
             return def;
@@ -737,8 +736,8 @@ public class Reflector {
 
     public static long getFieldValueLong(Object obj, ReflectorField refField, long def) {
         try {
-            Field field = refField.getTargetField();
-            return field == null ? def : field.getLong(obj);
+            ReflectorField.Access access = refField.getAccess();
+            return access.field() == null ? def : access.getLong(obj);
         } catch (Throwable e) {
             Log.error("", e);
             return def;
@@ -761,12 +760,12 @@ public class Reflector {
 
     public static boolean setFieldValue(Object obj, ReflectorField refField, Object value) {
         try {
-            Field field = refField.getTargetField();
-            if (field == null) {
+            ReflectorField.Access access = refField.getAccess();
+            if (access.field() == null) {
                 return false;
             }
 
-            field.set(obj, value);
+            access.set(obj, value);
             return true;
         } catch (Throwable e) {
             handleException(e, obj, refField, value);
@@ -780,12 +779,12 @@ public class Reflector {
 
     public static boolean setFieldValueInt(Object obj, ReflectorField refField, int value) {
         try {
-            Field field = refField.getTargetField();
-            if (field == null) {
+            ReflectorField.Access access = refField.getAccess();
+            if (access.field() == null) {
                 return false;
             }
 
-            field.setInt(obj, value);
+            access.setInt(obj, value);
             return true;
         } catch (Throwable e) {
             handleException(e, obj, refField, value);

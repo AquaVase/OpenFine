@@ -37,13 +37,14 @@ public class ShaderOptionSwitchConst extends ShaderOptionSwitch {
 
     @Override
     public boolean matchesLine(String line) {
+        if (!line.contains(this.getName())) return false;
         Matcher m = PATTERN_CONST.matcher(line);
         if (!m.matches()) {
             return false;
         }
 
         String defName = m.group(1);
-        return defName.matches(this.getName());
+        return defName.equals(this.getName());
     }
 
     @Override

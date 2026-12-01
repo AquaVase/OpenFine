@@ -1,19 +1,23 @@
 --- a/net/minecraft/world/level/ChunkPos.java
 +++ b/net/minecraft/world/level/ChunkPos.java
-@@ -14,18 +14,18 @@
+@@ -14,47 +14,65 @@
  import net.minecraft.util.Mth;
  import net.minecraft.util.Util;
  import net.minecraft.world.level.chunk.status.ChunkPyramid;
--import org.jspecify.annotations.Nullable;
 +import net.optifine.util.MutableInt;
+ import org.jspecify.annotations.Nullable;
  
 -public record ChunkPos(int x, int z) {
+-    public static final Codec<ChunkPos> CODEC = Codec.INT_STREAM
+-        .<ChunkPos>comapFlatMap(input -> Util.fixedSize(input, 2).map(ints -> new ChunkPos(ints[0], ints[1])), pos -> IntStream.of(pos.x, pos.z))
+-        .stable();
 +public record ChunkPos(int x, int z, MutableInt cachedHashCode) {
-     public static final Codec<ChunkPos> CODEC = Codec.INT_STREAM
-         .<ChunkPos>comapFlatMap(input -> Util.fixedSize(input, 2).map(ints -> new ChunkPos(ints[0], ints[1])), pos -> IntStream.of(pos.x, pos.z))
-         .stable();
++
++    public static final Codec<ChunkPos> CODEC = Codec.INT_STREAM.<ChunkPos>comapFlatMap(input -> Util.fixedSize(input, 2).map(ints -> new ChunkPos(ints[0], ints[1])), pos -> IntStream.of(pos.x, pos.z)).stable();
++
      public static final StreamCodec<ByteBuf, ChunkPos> STREAM_CODEC = new StreamCodec<ByteBuf, ChunkPos>() {
 -        public ChunkPos decode(final ByteBuf input) {
++
 +        public ChunkPos decode(ByteBuf input) {
              return FriendlyByteBuf.readChunkPos(input);
          }
@@ -23,8 +27,29 @@
              FriendlyByteBuf.writeChunkPos(output, value);
          }
      };
-@@ -42,19 +42,23 @@
++
+     private static final int SAFETY_MARGIN = 1056;
++
+     public static final long INVALID_CHUNK_POS = pack(1875066, 1875066);
++
+     public static final ChunkPos ZERO = new ChunkPos(0, 0);
++
+     private static final long COORD_BITS = 32L;
++
+     private static final long COORD_MASK = 4294967295L;
++
+     private static final int REGION_BITS = 5;
++
+     public static final int REGION_SIZE = 32;
++
+     private static final int REGION_MASK = 31;
++
+     public static final int REGION_MAX_INDEX = 31;
++
+     private static final int HASH_A = 1664525;
++
      private static final int HASH_C = 1013904223;
++
      private static final int HASH_Z_XOR = -559038737;
  
 -    public static ChunkPos containing(final BlockPos pos) {
@@ -37,8 +62,9 @@
      }
  
 -    public static ChunkPos unpack(final long key) {
+-        return new ChunkPos((int)key, (int)(key >> 32));
 +    public static ChunkPos unpack(long key) {
-         return new ChunkPos((int)key, (int)(key >> 32));
++        return new ChunkPos((int) key, (int) (key >> 32));
      }
  
 -    public static ChunkPos minFromRegion(final int regionX, final int regionZ) {
@@ -51,7 +77,7 @@
          return new ChunkPos((regionX << 5) + 31, (regionZ << 5) + 31);
      }
  
-@@ -62,7 +66,7 @@
+@@ -62,7 +80,7 @@
          return isValid(this.x, this.z);
      }
  
@@ -60,7 +86,7 @@
          return Mth.absMax(x, z) <= ChunkPyramid.MAX_CHUNK_COORDINATE_VALUE;
      }
  
-@@ -70,32 +74,41 @@
+@@ -70,32 +88,40 @@
          return pack(this.x, this.z);
      }
  
@@ -80,13 +106,15 @@
      }
  
 -    public static int getX(final long pos) {
+-        return (int)(pos & 4294967295L);
 +    public static int getX(long pos) {
-         return (int)(pos & 4294967295L);
++        return (int) (pos & 4294967295L);
      }
  
 -    public static int getZ(final long pos) {
+-        return (int)(pos >>> 32 & 4294967295L);
 +    public static int getZ(long pos) {
-         return (int)(pos >>> 32 & 4294967295L);
++        return (int) (pos >>> 32 & 4294967295L);
      }
  
      @Override
@@ -95,11 +123,10 @@
 +        if (this.cachedHashCode.get() == 0) {
 +            this.cachedHashCode.set(hash(this.x, this.z));
      }
- 
--    public static int hash(final int x, final int z) {
 +        return this.cachedHashCode.get();
 +    }
-+
+ 
+-    public static int hash(final int x, final int z) {
 +    @Override
 +    public final boolean equals(Object obj) {
 +        return !(obj instanceof ChunkPos cp) ? false : this.x == cp.x && this.z == cp.z;
@@ -109,7 +136,7 @@
          int xTransform = 1664525 * x + 1013904223;
          int zTransform = 1664525 * (z ^ -559038737) + 1013904223;
          return xTransform ^ zTransform;
-@@ -133,11 +146,11 @@
+@@ -133,11 +159,11 @@
          return this.z >> 5;
      }
  
@@ -123,7 +150,7 @@
          return getZ(pos) >> 5;
      }
  
-@@ -149,23 +162,23 @@
+@@ -149,23 +175,23 @@
          return this.z & 31;
      }
  
@@ -152,7 +179,7 @@
          return pos.getX() >= this.getMinBlockX() && pos.getZ() >= this.getMinBlockZ() && pos.getX() <= this.getMaxBlockX() && pos.getZ() <= this.getMaxBlockZ();
      }
  
-@@ -178,29 +191,29 @@
+@@ -178,42 +204,44 @@
          return new BlockPos(this.getMinBlockX(), 0, this.getMinBlockZ());
      }
  
@@ -188,20 +215,37 @@
          return rangeClosed(new ChunkPos(center.x - radius, center.z - radius), new ChunkPos(center.x + radius, center.z + radius));
      }
  
-@@ -210,10 +223,10 @@
+-    public static Stream<ChunkPos> rangeClosed(final ChunkPos from, final ChunkPos to) {
++    public static Stream<ChunkPos> rangeClosed(ChunkPos from, ChunkPos to) {
+         int xSize = Math.abs(from.x - to.x) + 1;
+         int zSize = Math.abs(from.z - to.z) + 1;
          final int xDiff = from.x < to.x ? 1 : -1;
          final int zDiff = from.z < to.z ? 1 : -1;
          return StreamSupport.stream(new AbstractSpliterator<ChunkPos>(xSize * zSize, 64) {
 -            private @Nullable ChunkPos pos;
-+            private ChunkPos pos;
  
++            @Nullable
++            private ChunkPos pos;
++
              @Override
 -            public boolean tryAdvance(final Consumer<? super ChunkPos> action) {
 +            public boolean tryAdvance(Consumer<? super ChunkPos> action) {
                  if (this.pos == null) {
                      this.pos = from;
                  } else {
-@@ -235,4 +248,4 @@
+@@ -223,16 +251,14 @@
+                         if (z == to.z) {
+                             return false;
+                         }
+-
+                         this.pos = new ChunkPos(from.x, z + zDiff);
+                     } else {
+                         this.pos = new ChunkPos(x + xDiff, z);
+                     }
+                 }
+-
+                 action.accept(this.pos);
+                 return true;
              }
          }, false);
      }

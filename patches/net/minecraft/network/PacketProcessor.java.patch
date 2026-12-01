@@ -1,6 +1,6 @@
 --- a/net/minecraft/network/PacketProcessor.java
 +++ b/net/minecraft/network/PacketProcessor.java
-@@ -5,8 +5,14 @@
+@@ -5,17 +5,42 @@
  import java.util.Queue;
  import java.util.concurrent.RejectedExecutionException;
  import net.minecraft.ReportedException;
@@ -15,18 +15,22 @@
  import org.slf4j.Logger;
  
  public class PacketProcessor implements AutoCloseable {
-@@ -14,8 +20,23 @@
++
+     private static final Logger LOGGER = LogUtils.getLogger();
++
      private final Queue<PacketProcessor.ListenerAndPacket<?>> packetsToBeHandled = Queues.newConcurrentLinkedQueue();
++
      private final Thread runningThread;
++
      private boolean closed;
-+    public static ResourceKey<Level> lastDimensionType = null;
  
 -    public PacketProcessor(final Thread runningThread) {
++    public static ResourceKey<Level> lastDimensionType = null;
++
 +    protected static void clientPreProcessPacket(Packet packetIn) {
 +        if (packetIn instanceof ClientboundPlayerPositionPacket) {
 +            Minecraft.getInstance().levelRenderer.onPlayerPositionSet();
 +        }
-+
 +        if (packetIn instanceof ClientboundRespawnPacket respawn) {
 +            lastDimensionType = respawn.commonPlayerSpawnInfo().dimension();
 +        } else if (packetIn instanceof ClientboundLoginPacket joinGame) {
@@ -40,7 +44,7 @@
          this.runningThread = runningThread;
      }
  
-@@ -23,7 +44,7 @@
+@@ -23,11 +48,10 @@
          return Thread.currentThread() == this.runningThread;
      }
  
@@ -49,15 +53,29 @@
          if (this.closed) {
              throw new RejectedExecutionException("Server already shutting down");
          }
-@@ -46,6 +67,7 @@
+-
+         this.packetsToBeHandled.add(new PacketProcessor.ListenerAndPacket<>(listener, packet));
+     }
+ 
+@@ -45,7 +69,9 @@
+     }
  
      private record ListenerAndPacket<T extends PacketListener>(T listener, Packet<T> packet) {
++
          public void handle() {
 +            PacketProcessor.clientPreProcessPacket(this.packet);
              if (this.listener.shouldHandleMessage(this.packet)) {
                  try {
                      this.packet.handle(this.listener);
-@@ -61,4 +83,4 @@
+@@ -53,7 +79,6 @@
+                     if (e instanceof ReportedException re && re.getCause() instanceof OutOfMemoryError) {
+                         throw PacketUtils.makeReportedException(e, this.packet, this.listener);
+                     }
+-
+                     this.listener.onPacketError(this.packet, e);
+                 }
+             } else {
+@@ -61,4 +86,4 @@
              }
          }
      }

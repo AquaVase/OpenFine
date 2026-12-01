@@ -1,10 +1,7 @@
 package net.optifine.shaders;
 
-import com.mojang.blaze3d.vulkan.VulkanGpuSampler;
 import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.optifine.Config;
-import net.optifine.shaders.vulkan.VulkanShaderRuntime;
-import net.optifine.util.TextureUtils;
+import net.optifine.shaders.backend.ShaderBackends;
 
 public class CustomTexture implements ICustomTexture {
     private int textureUnit = -1;
@@ -31,10 +28,8 @@ public class CustomTexture implements ICustomTexture {
     }
 
     @Override
-    public void bindVulkan() {
-        VulkanShaderRuntime.getInstance().bindTexture(
-            this.textureUnit, this.texture.getTextureView(), ((VulkanGpuSampler)this.texture.getSampler()).vkSampler()
-        );
+    public void bind() {
+        ShaderBackends.get().textures().bindTextureUnit(this.textureUnit, this.texture.getTexture(), this.texture.getSampler());
     }
 
     @Override
@@ -43,13 +38,7 @@ public class CustomTexture implements ICustomTexture {
     }
 
     @Override
-    public void deleteTexture() {
-        if (Config.isVulkan()) {
-            this.texture.close();
-        } else {
-            TextureUtils.releaseTextureId(this.texture.getGlTextureId());
-        }
-    }
+    public void deleteTexture() { ShaderBackends.get().textures().releaseCustomTexture(this.texture); }
 
     @Override
     public String toString() {

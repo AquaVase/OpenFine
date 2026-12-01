@@ -1,44 +1,50 @@
 --- a/net/minecraft/client/resources/model/cuboid/ItemModelGenerator.java
 +++ b/net/minecraft/client/resources/model/cuboid/ItemModelGenerator.java
-@@ -10,27 +10,26 @@
+@@ -9,10 +9,13 @@
+ import net.minecraft.client.renderer.texture.SpriteContents;
  import net.minecraft.client.resources.model.ModelBaker;
  import net.minecraft.client.resources.model.ModelDebugName;
- import net.minecraft.client.resources.model.UnbakedModel;
 +import net.minecraft.client.resources.model.UnbakedModel.GuiLight;
+ import net.minecraft.client.resources.model.UnbakedModel;
 +import net.minecraft.client.resources.model.cuboid.CuboidFace.UVs;
  import net.minecraft.client.resources.model.geometry.BakedQuad;
  import net.minecraft.client.resources.model.geometry.QuadCollection;
  import net.minecraft.client.resources.model.geometry.UnbakedGeometry;
++import net.minecraft.client.resources.model.sprite.Material.Baked;
  import net.minecraft.client.resources.model.sprite.Material;
  import net.minecraft.client.resources.model.sprite.TextureSlots;
-+import net.minecraft.client.resources.model.sprite.Material.Baked;
  import net.minecraft.core.Direction;
- import net.minecraft.resources.Identifier;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
- import org.joml.Vector3f;
--import org.jspecify.annotations.Nullable;
+@@ -24,13 +27,21 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ItemModelGenerator implements UnbakedModel {
++
      public static final Identifier GENERATED_ITEM_MODEL_ID = Identifier.withDefaultNamespace("builtin/generated");
++
      public static final List<String> LAYERS = List.of("layer0", "layer1", "layer2", "layer3", "layer4");
++
      private static final float MIN_Z = 7.5F;
++
      private static final float MAX_Z = 8.5F;
++
      private static final TextureSlots.Data TEXTURE_SLOTS = new TextureSlots.Data.Builder().addReference("particle", "layer0").build();
 -    private static final CuboidFace.UVs SOUTH_FACE_UVS = new CuboidFace.UVs(0.0F, 0.0F, 16.0F, 16.0F);
 -    private static final CuboidFace.UVs NORTH_FACE_UVS = new CuboidFace.UVs(16.0F, 0.0F, 0.0F, 16.0F);
-+    private static final UVs SOUTH_FACE_UVS = new UVs(0.0F, 0.0F, 16.0F, 16.0F);
-+    private static final UVs NORTH_FACE_UVS = new UVs(16.0F, 0.0F, 0.0F, 16.0F);
++
++    private static UVs SOUTH_FACE_UVS = new UVs(0.0F, 0.0F, 16.0F, 16.0F);
++
++    private static UVs NORTH_FACE_UVS = new UVs(16.0F, 0.0F, 0.0F, 16.0F);
++
      private static final float UV_SHRINK = 0.1F;
  
      @Override
-@@ -44,11 +43,11 @@
+@@ -44,23 +55,23 @@
      }
  
      @Override
 -    public UnbakedModel.@Nullable GuiLight guiLight() {
 -        return UnbakedModel.GuiLight.FRONT;
++    @Nullable
 +    public GuiLight guiLight() {
 +        return GuiLight.FRONT;
      }
@@ -47,11 +53,14 @@
 +    public static QuadCollection bake(TextureSlots textureSlots, ModelBaker modelBaker, ModelState modelState, ModelDebugName name) {
          QuadCollection singleResult = null;
          QuadCollection.Builder builder = null;
- 
-@@ -59,8 +58,9 @@
+-
+         for (int layerIndex = 0; layerIndex < LAYERS.size(); layerIndex++) {
+             String textureReference = LAYERS.get(layerIndex);
+             Material material = textureSlots.getMaterial(textureReference);
+             if (material == null) {
                  break;
              }
- 
+-
 -            Material.Baked bakedMaterial = modelBaker.materials().get(material, name);
 +            Baked bakedMaterial = modelBaker.materials().get(material, name);
              QuadCollection bakedLayer = modelBaker.compute(new ItemModelGenerator.ItemLayerKey(bakedMaterial, modelState, layerIndex));
@@ -59,9 +68,11 @@
              if (builder != null) {
                  builder.addAll(bakedLayer);
              } else if (singleResult != null) {
-@@ -74,14 +74,16 @@
+@@ -72,17 +83,16 @@
+                 singleResult = bakedLayer;
+             }
          }
- 
+-
          if (builder != null) {
 -            return builder.build();
 +            QuadCollection qc = builder.build();
@@ -72,13 +83,14 @@
          }
      }
  
-     private static void bakeExtrudedSprite(
+-    private static void bakeExtrudedSprite(
 -        final QuadCollection.Builder builder, final ModelBaker.Interner interner, final ModelState modelState, final BakedQuad.MaterialInfo materialInfo
-+        QuadCollection.Builder builder, ModelBaker.Interner interner, ModelState modelState, BakedQuad.MaterialInfo materialInfo
-     ) {
+-    ) {
++    private static void bakeExtrudedSprite(QuadCollection.Builder builder, ModelBaker.Interner interner, ModelState modelState, BakedQuad.MaterialInfo materialInfo) {
          Vector3f from = new Vector3f(0.0F, 0.0F, 7.5F);
          Vector3f to = new Vector3f(16.0F, 16.0F, 8.5F);
-@@ -90,9 +92,7 @@
+         builder.addUnculledFace(FaceBakery.bakeQuad(interner, from, to, SOUTH_FACE_UVS, Quadrant.R0, materialInfo, Direction.SOUTH, modelState, null));
+@@ -90,15 +100,12 @@
          bakeSideFaces(builder, interner, modelState, materialInfo);
      }
  
@@ -89,10 +101,47 @@
          SpriteContents sprite = materialInfo.sprite().contents();
          float xScale = 16.0F / sprite.width();
          float yScale = 16.0F / sprite.height();
-@@ -164,12 +164,12 @@
+         Vector3f from = new Vector3f();
+         Vector3f to = new Vector3f();
+-
+         for (ItemModelGenerator.SideFace sideFace : getSideFaces(sprite)) {
+             float x = sideFace.x();
+             float y = sideFace.y();
+@@ -114,12 +121,11 @@
+                 v0 = y + 1.0F - 0.1F;
+                 v1 = y + 0.1F;
+             }
+-
+             float startX = x;
+             float startY = y;
+             float endX = x;
+             float endY = y;
+-            switch (sideDirection) {
++            switch(sideDirection) {
+                 case UP:
+                     endX++;
+                     break;
+@@ -136,14 +142,13 @@
+                     endX++;
+                     endY++;
+             }
+-
+             startX *= xScale;
+             endX *= xScale;
+             startY *= yScale;
+             endY *= yScale;
+             startY = 16.0F - startY;
+             endY = 16.0F - endY;
+-            switch (sideDirection) {
++            switch(sideDirection) {
+                 case UP:
+                     from.set(startX, startY, 7.5F);
+                     to.set(endX, startY, 8.5F);
+@@ -163,13 +168,12 @@
+                 default:
                      throw new UnsupportedOperationException();
              }
- 
+-
 -            CuboidFace.UVs uvs = new CuboidFace.UVs(u0 * xScale, v0 * yScale, u1 * xScale, v1 * yScale);
 +            UVs uvs = new UVs(u0 * xScale, v0 * yScale, u1 * xScale, v1 * yScale);
              builder.addUnculledFace(FaceBakery.bakeQuad(interner, from, to, uvs, Quadrant.R0, materialInfo, sideDirection.getDirection(), modelState, null));
@@ -104,10 +153,11 @@
          int width = sprite.width();
          int height = sprite.height();
          Set<ItemModelGenerator.SideFace> sideFaces = new HashSet<>();
-@@ -190,27 +190,26 @@
+@@ -189,31 +193,22 @@
+         return sideFaces;
      }
  
-     private static void checkTransition(
+-    private static void checkTransition(
 -        final ItemModelGenerator.SideDirection facing,
 -        final Set<ItemModelGenerator.SideFace> sideFaces,
 -        final SpriteContents sprite,
@@ -116,15 +166,8 @@
 -        final int y,
 -        final int width,
 -        final int height
-+        ItemModelGenerator.SideDirection facing,
-+        Set<ItemModelGenerator.SideFace> sideFaces,
-+        SpriteContents sprite,
-+        int frame,
-+        int x,
-+        int y,
-+        int width,
-+        int height
-     ) {
+-    ) {
++    private static void checkTransition(ItemModelGenerator.SideDirection facing, Set<ItemModelGenerator.SideFace> sideFaces, SpriteContents sprite, int frame, int x, int y, int width, int height) {
          if (isTransparent(sprite, frame, x - facing.direction.getStepX(), y - facing.direction.getStepY(), width, height)) {
              sideFaces.add(new ItemModelGenerator.SideFace(facing, x, y));
          }
@@ -135,24 +178,30 @@
          return x >= 0 && y >= 0 && x < width && y < height ? sprite.isTransparent(frame, x, y) : true;
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
 -    private record ItemLayerKey(Material.Baked material, ModelState modelState, int layerIndex) implements ModelBaker.SharedOperationKey<QuadCollection> {
 -        public QuadCollection compute(final ModelBaker modelBakery) {
 +    private record ItemLayerKey(Baked material, ModelState modelState, int layerIndex) implements ModelBaker.SharedOperationKey<QuadCollection> {
++
 +        public QuadCollection compute(ModelBaker modelBakery) {
              QuadCollection.Builder builder = new QuadCollection.Builder();
-             BakedQuad.MaterialInfo materialInfo = modelBakery.interner()
-                 .materialInfo(BakedQuad.MaterialInfo.of(this.material, this.material.sprite().transparency(), this.layerIndex, true, 0));
-@@ -219,7 +218,6 @@
+-            BakedQuad.MaterialInfo materialInfo = modelBakery.interner()
+-                .materialInfo(BakedQuad.MaterialInfo.of(this.material, this.material.sprite().transparency(), this.layerIndex, null, 0));
++            BakedQuad.MaterialInfo materialInfo = modelBakery.interner().materialInfo(BakedQuad.MaterialInfo.of(this.material, this.material.sprite().transparency(), this.layerIndex, null, 0));
+             ItemModelGenerator.bakeExtrudedSprite(builder, modelBakery.interner(), this.modelState, materialInfo);
+             return builder.build();
          }
-     }
+@@ -221,14 +216,12 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      private enum SideDirection {
-         UP(Direction.UP),
-         DOWN(Direction.DOWN),
-@@ -228,7 +226,7 @@
+-        UP(Direction.UP),
+-        DOWN(Direction.DOWN),
+-        LEFT(Direction.EAST),
+-        RIGHT(Direction.WEST);
  
++        UP(Direction.UP), DOWN(Direction.DOWN), LEFT(Direction.EAST), RIGHT(Direction.WEST);
++
          private final Direction direction;
  
 -        SideDirection(final Direction direction) {
@@ -160,11 +209,8 @@
              this.direction = direction;
          }
  
-@@ -241,7 +239,6 @@
-         }
-     }
- 
--    @OnlyIn(Dist.CLIENT)
+@@ -244,4 +237,4 @@
+     @OnlyIn(Dist.CLIENT)
      private record SideFace(ItemModelGenerator.SideDirection facing, int x, int y) {
      }
 -}

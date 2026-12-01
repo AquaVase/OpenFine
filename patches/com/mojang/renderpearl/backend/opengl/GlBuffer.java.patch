@@ -1,0 +1,221 @@
+--- a/com/mojang/renderpearl/backend/opengl/GlBuffer.java
++++ b/com/mojang/renderpearl/backend/opengl/GlBuffer.java
+@@ -6,19 +6,27 @@
+ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+ import com.mojang.renderpearl.backend.common.BaseGpuBuffer;
+ import java.nio.ByteBuffer;
++import java.util.function.Supplier;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
++import net.optifine.util.GpuMemory;
+ import org.jspecify.annotations.Nullable;
+ import org.lwjgl.system.MemoryUtil;
+ 
+ @OnlyIn(Dist.CLIENT)
+ public abstract class GlBuffer extends BaseGpuBuffer {
++
+     protected static final MemoryPool MEMORY_POOL = TracyClient.createMemoryPool("GPU Buffers");
++
+     private final int handle;
++
+     protected final boolean canPersistentMap;
++
+     protected int mappingRefCount = 0;
+ 
+-    protected GlBuffer(final @GpuBuffer.Usage int usage, final long size, final int handle, final boolean canPersistentMap) {
++    public Supplier<String> label = () -> "";
++
++    protected GlBuffer(@GpuBuffer.Usage int usage, long size, int handle, boolean canPersistentMap) {
+         super(usage, size);
+         this.handle = handle;
+         this.canPersistentMap = canPersistentMap;
+@@ -30,47 +38,89 @@
+ 
+     @Override
+     public void checkCanBeUsed() {
+-        if (!this.canPersistentMap) {
+-            if (this.mappingRefCount != 0) {
++        if (!this.canPersistentMap && this.mappingRefCount != 0) {
+                 throw new IllegalStateException("Attempt to use buffer while mapped without persistent mapping capability");
+             }
+         }
++
++    public int getHandle() {
++        return this.handle;
+     }
+ 
++    public static String usageToString(int usageIn) {
++        StringBuilder sb = new StringBuilder();
++        if ((usageIn & 1) != 0) {
++            sb.append("R");
++        }
++        if ((usageIn & 2) != 0) {
++            sb.append("W");
++        }
++        if ((usageIn & 4) != 0) {
++            sb.append("C");
++        }
++        if ((usageIn & 16) != 0) {
++            sb.append("S");
++        }
++        if ((usageIn & 8) != 0) {
++            sb.append("D");
++        }
++        if ((usageIn & 32) != 0) {
++            sb.append("V");
++        }
++        if ((usageIn & 64) != 0) {
++            sb.append("I");
++        }
++        if ((usageIn & 128) != 0) {
++            sb.append("U");
++        }
++        if ((usageIn & 256) != 0) {
++            sb.append("T");
++        }
++        if (sb.isEmpty()) {
++            sb.append("0x" + Integer.toHexString(usageIn));
++        }
++        return sb.toString();
++    }
++
++    @Override
++    public String toString() {
++        String usageStr = usageToString(this.usage());
++        return this.label.get() + ", " + usageStr + ", " + this.size();
++    }
++
+     @OnlyIn(Dist.CLIENT)
+     public static class Direct extends GlBuffer {
++
+         private boolean closed;
++
+         private final DirectStateAccess dsa;
++
+         protected final int mappingFlags;
+-        protected @Nullable ByteBuffer mappedBuffer;
+ 
+-        protected Direct(
+-            final GlHeuristics heuristics,
+-            final DirectStateAccess dsa,
+-            final @GpuBuffer.Usage int usage,
+-            final long size,
+-            final int handle,
+-            final boolean canPersistentMap
+-        ) {
++        @Nullable
++        protected ByteBuffer mappedBuffer;
++
++        private long allocatedSize;
++
++        protected Direct(GlHeuristics heuristics, DirectStateAccess dsa, @GpuBuffer.Usage int usage, long size, int handle, boolean canPersistentMap) {
+             this.dsa = dsa;
+-            int clampedSize = (int)Math.min(size, 2147483647L);
++            int clampedSize = (int) Math.min(size, 2147483647L);
+             MEMORY_POOL.malloc(handle, clampedSize);
++            GpuMemory.bufferAllocated(clampedSize);
++            this.allocatedSize = clampedSize;
+             int mappingFlags = 0;
+             if ((usage & 1) != 0) {
+                 mappingFlags |= 1;
+             }
+-
+             if ((usage & 2) != 0) {
+                 mappingFlags |= 2;
+                 if (!heuristics.isGlOnDx12()) {
+                     mappingFlags |= 32;
+                 }
+             }
+-
+             if (canPersistentMap) {
+                 mappingFlags |= 192;
+             }
+-
+             this.mappingFlags = mappingFlags;
+             super(usage, size, handle, canPersistentMap);
+             if (canPersistentMap && (usage & 3) != 0) {
+@@ -90,62 +140,45 @@
+                 if (this.canPersistentMap && (this.usage() & 3) != 0) {
+                     this.unmap();
+                 }
+-
+                 if (this.mappingRefCount != 0) {
+                     throw new IllegalStateException("Attempt to close a mapped buffer");
+                 }
+-
+                 GlStateManager._glDeleteBuffers(this.handle());
+                 MEMORY_POOL.free(this.handle());
++                GpuMemory.bufferFreed(this.allocatedSize);
+             }
+         }
+ 
+         @Override
+-        public GpuBufferSlice.MappedView map(final long offset, final long length, final boolean read, final boolean write) {
++        public GpuBufferSlice.MappedView map(long offset, long length, boolean read, boolean write) {
+             if (this.isClosed()) {
+                 throw new IllegalStateException("Buffer already closed");
+             }
+-
+             if (!read && !write) {
+                 throw new IllegalArgumentException("At least read or write must be true");
+             }
+-
+             if (read && (this.usage() & 1) == 0) {
+                 throw new IllegalStateException("Buffer is not readable");
+             }
+-
+             if (write && (this.usage() & 2) == 0) {
+                 throw new IllegalStateException("Buffer is not writable");
+             }
+-
+             if (offset + length > this.size()) {
+-                throw new IllegalArgumentException(
+-                    "Cannot map more data than this buffer can hold (attempting to map "
+-                        + length
+-                        + " bytes at offset "
+-                        + offset
+-                        + " from "
+-                        + this.size()
+-                        + " size buffer)"
+-                );
++                throw new IllegalArgumentException("Cannot map more data than this buffer can hold (attempting to map " + length + " bytes at offset " + offset + " from " + this.size() + " size buffer)");
+             }
+-
+             if (offset > 2147483647L || length > 2147483647L) {
+                 throw new IllegalArgumentException("Mapping buffers larger than 2GB is not supported");
+             }
+-
+             if (offset >= 0L && length >= 0L) {
+                 this.mappingRefCount++;
+                 if (this.mappedBuffer == null) {
+-                    GlStateManager.clearGlErrors();
+                     this.mappedBuffer = this.dsa.mapBufferRange(this.handle(), 0L, this.size(), this.mappingFlags, this.usage());
+                     if (this.mappedBuffer == null) {
+-                        throw new IllegalStateException("Failed to map buffer");
++                        throw new IllegalStateException("Failed to map buffer, OpenGL error " + GlStateManager._getError());
+                     }
+                 }
++                return new GpuBufferSlice.MappedView(this.slice(offset, length), MemoryUtil.memSlice(this.mappedBuffer, (int) offset, (int) length), new Runnable() {
+ 
+-                return new GpuBufferSlice.MappedView(
+-                    this.slice(offset, length), MemoryUtil.memSlice(this.mappedBuffer, (int)offset, (int)length), new Runnable() {
+                         private boolean closed = false;
+ 
+                         @Override
+@@ -155,8 +188,7 @@
+                                 Direct.this.unmap();
+                             }
+                         }
+-                    }
+-                );
++                });
+             } else {
+                 throw new IllegalArgumentException("Offset or length must be positive integer values");
+             }
+@@ -170,4 +202,4 @@
+             }
+         }
+     }
+-}
+\ No newline at end of file
++}

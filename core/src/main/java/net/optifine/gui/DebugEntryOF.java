@@ -17,7 +17,7 @@ public class DebugEntryOF implements DebugScreenEntry {
     @Override
     public void display(DebugScreenDisplayer displayerIn, Level worldIn, LevelChunk chunkIn, LevelChunk serverChunkIn) {
         StringBuilder sb = new StringBuilder(32);
-        sb.append("OptiFine_26.2_HD_U_K2_pre5");
+        sb.append(Config.VERSION);
         if (Config.isDynamicLights()) {
             sb.append(", DL: ");
             sb.append(String.valueOf(DynamicLights.getCount()));

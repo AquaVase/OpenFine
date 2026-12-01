@@ -1,7 +1,5 @@
 package net.optifine.shaders.uniform;
 
-import org.lwjgl.opengl.GL20;
-
 public class ShaderUniform2f extends ShaderUniformBase {
     private float[][] programValues;
     private static final float VALUE_UNKNOWN = -Float.MAX_VALUE;
@@ -20,9 +18,7 @@ public class ShaderUniform2f extends ShaderUniformBase {
             int location = this.getLocation();
             if (location >= 0) {
                 flushRenderBuffers();
-                if (!this.setVulkanFloat(valueOld)) {
-                    GL20.glUniform2f(location, v0, v1);
-                }
+                this.uploadFloat(location, valueOld);
                 this.checkGLError();
             }
         }

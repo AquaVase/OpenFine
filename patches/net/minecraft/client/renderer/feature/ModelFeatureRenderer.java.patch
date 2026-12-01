@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/feature/ModelFeatureRenderer.java
 +++ b/net/minecraft/client/renderer/feature/ModelFeatureRenderer.java
-@@ -5,45 +5,117 @@
+@@ -5,56 +5,127 @@
  import com.mojang.blaze3d.vertex.VertexConsumer;
  import java.util.List;
  import net.minecraft.client.model.Model;
@@ -14,27 +14,29 @@
  import net.minecraft.client.renderer.feature.submit.TranslucentSubmit;
  import net.minecraft.client.renderer.rendertype.RenderType;
 +import net.minecraft.client.renderer.rendertype.RenderTypes;
- import net.minecraft.client.renderer.texture.TextureAtlasSprite;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraft.client.renderer.texture.UvMapping;
 +import net.minecraft.resources.Identifier;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.EmissiveTextures;
 +import net.optifine.render.RenderState;
 +import net.optifine.util.TextureUtils;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ModelFeatureRenderer extends RenderTypeFeatureRenderer<ModelFeatureRenderer.Submit<?>> {
++
      public static final FeatureRendererType<ModelFeatureRenderer.Submit<?>> TYPE = FeatureRendererType.create("Entity Model");
++
      private final PoseStack poseStack = new PoseStack();
-+    private boolean isShaders;
  
++    private boolean isShaders;
++
      @Override
 -    protected void buildGroup(final FeatureFrameContext context, final List<ModelFeatureRenderer.Submit<?>> submits) {
 +    protected void buildGroup(FeatureFrameContext context, List<ModelFeatureRenderer.Submit<?>> submits) {
 +        this.isShaders = Config.isShaders();
-+
          for (ModelFeatureRenderer.Submit<?> submit : submits) {
 +            RenderType renderType = submit.renderType();
 +            if (EmissiveTextures.isActive()) {
@@ -44,14 +46,12 @@
 +                    EmissiveTextures.getEmissiveTexture(textureLoc);
 +                }
 +            }
-+
              this.prepareModel(submit);
 +            if (EmissiveTextures.isActive()) {
 +                if (EmissiveTextures.hasEmissive()) {
 +                    if (renderType.isEntitySolid()) {
 +                        renderType = RenderTypes.entityCutout(renderType.getTextureLocation());
          }
-+
 +                    EmissiveTextures.beginRenderEmissive();
 +                    Identifier textureLoc = renderType.getTextureLocation();
 +                    if (textureLoc != null) {
@@ -60,18 +60,16 @@
 +                            renderType = renderType.getTextured(textureLocEmissive);
      }
 +                    }
- 
--    private <S> void prepareModel(final ModelFeatureRenderer.Submit<S> submit) {
 +                    VertexConsumer bufferEmissive = this.getVertexBuilder(renderType);
 +                    this.prepareModel(submit);
 +                    EmissiveTextures.endRenderEmissive();
 +                }
-+
 +                EmissiveTextures.endRender();
 +            }
 +        }
 +    }
-+
+ 
+-    private <S> void prepareModel(final ModelFeatureRenderer.Submit<S> submit) {
 +    private <S> void prepareModel(ModelFeatureRenderer.Submit<S> submit) {
          this.poseStack.last().set(submit.pose());
          VertexConsumer buffer = this.getVertexBuilder(submit.renderType());
@@ -89,16 +87,17 @@
 +                this.currentGroup().getLastDraw().setBlockEntityRenderState(bers);
 +            }
 +        }
-+
-+        TextureAtlasSprite sprite = TextureUtils.getCustomSprite(submit.sprite());
++        UvMapping mapping = submit.uvMapping();
++        if (mapping instanceof net.minecraft.client.renderer.texture.TextureAtlasSprite sprite)
++            mapping = TextureUtils.getCustomSprite(sprite);
          if (submit.sheetedDecalPose() != null) {
              buffer = new SheetedDecalTextureGenerator(buffer, submit.sheetedDecalPose(), 1.0F);
--        } else if (submit.sprite() != null) {
--            buffer = submit.sprite().wrap(buffer);
-+        } else if (sprite != null) {
-+            buffer = sprite.wrap(buffer);
+-        } else if (submit.uvMapping() != null) {
+-            buffer = submit.uvMapping().wrap(buffer);
++        } else if (mapping != null) {
++            buffer = mapping.wrap(buffer);
          }
- 
+-
          Model<? super S> model = submit.model();
          model.setupAnim(submit.state());
 +        if (EmissiveTextures.isRenderEmissive()) {
@@ -108,7 +107,6 @@
      }
 +    }
  
--    @OnlyIn(Dist.CLIENT)
 +    private boolean isRenderOverlayEyes(EntityRenderState ers, RenderType renderTypeIn) {
 +        if (ers.renderLayer instanceof EyesLayer) {
 +            return true;
@@ -121,46 +119,37 @@
 +        return ers.renderLayer instanceof CustomHeadLayer;
 +    }
 +
+     @OnlyIn(Dist.CLIENT)
      public record CrumblingOverlay(int progress, PoseStack.Pose cameraPose) {
      }
  
--    @OnlyIn(Dist.CLIENT)
-     public record Submit<S>(
-         RenderType renderType,
-         PoseStack.Pose pose,
-@@ -52,9 +124,24 @@
-         int lightCoords,
-         int overlayCoords,
-         int tintedColor,
--        @Nullable TextureAtlasSprite sprite,
+     @OnlyIn(Dist.CLIENT)
+-    public record Submit<S>(
+-        RenderType renderType,
+-        PoseStack.Pose pose,
+-        Model<? super S> model,
+-        S state,
+-        int lightCoords,
+-        int overlayCoords,
+-        int tintedColor,
+-        @Nullable UvMapping uvMapping,
 -        PoseStack.@Nullable Pose sheetedDecalPose
-+        TextureAtlasSprite sprite,
-+        PoseStack.Pose sheetedDecalPose,
-+        Object renderState
-     ) implements BatchableSubmit, TranslucentSubmit {
-+        public Submit(
-+            RenderType renderType,
-+            PoseStack.Pose pose,
-+            Model<? super S> model,
-+            S state,
-+            int lightCoords,
-+            int overlayCoords,
-+            int tintedColor,
-+            TextureAtlasSprite sprite,
-+            PoseStack.Pose sheetedDecalPose
-+        ) {
-+            this(renderType, pose, model, state, lightCoords, overlayCoords, tintedColor, sprite, sheetedDecalPose, RenderState.getRenderState());
+-    ) implements BatchableSubmit, TranslucentSubmit {
++    public record Submit<S>(RenderType renderType, PoseStack.Pose pose, Model<? super S> model, S state, int lightCoords, int overlayCoords, int tintedColor, @Nullable UvMapping uvMapping, PoseStack.@Nullable Pose sheetedDecalPose, Object renderState) implements BatchableSubmit, TranslucentSubmit {
++
++        public Submit(RenderType renderType, PoseStack.Pose pose, Model<? super S> model, S state, int lightCoords, int overlayCoords, int tintedColor, UvMapping mapping, PoseStack.Pose sheetedDecalPose) {
++            this(renderType, pose, model, state, lightCoords, overlayCoords, tintedColor, mapping, sheetedDecalPose, RenderState.getRenderState());
 +        }
 +
          @Override
          public Object batchKey() {
              return this.renderType;
-@@ -67,7 +154,7 @@
+@@ -67,7 +138,7 @@
  
          @Override
          public FeatureRendererType<ModelFeatureRenderer.Submit<S>> featureType() {
 -            return (FeatureRendererType<ModelFeatureRenderer.Submit<S>>)(FeatureRendererType)ModelFeatureRenderer.TYPE;
-+            return (FeatureRendererType<ModelFeatureRenderer.Submit<S>>)(FeatureRendererType<?>)ModelFeatureRenderer.TYPE;
++            return (FeatureRendererType<ModelFeatureRenderer.Submit<S>>) (FeatureRendererType<?>) ModelFeatureRenderer.TYPE;
          }
      }
  }

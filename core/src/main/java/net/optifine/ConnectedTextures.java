@@ -1790,7 +1790,7 @@ public class ConnectedTextures {
                 String defPathPa = defPath + "programmer_art/";
                 list.add(defPathPa + pathSuffix);
             } else {
-                if (rp == Config.getDefaultResourcePack()) {
+                if (rp.packId().equals(Config.getDefaultResourcePack().packId())) {
                     list.add(defPath + pathSuffix);
                 }
             }

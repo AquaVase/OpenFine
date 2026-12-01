@@ -1,13 +1,14 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.systems.RenderPass;
-import com.mojang.blaze3d.systems.RenderPassDescriptor;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vulkan.VulkanCommandEncoder;
-import com.mojang.blaze3d.vulkan.VulkanConst;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.vulkan.VulkanGpuTexture;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -16,32 +17,71 @@ import org.lwjgl.vulkan.VkImageBlit;
 
 public class VulkanMipmaps {
     public static void generateDepth(VulkanDevice device, GpuTexture texture) {
-        if (texture.isClosed() || !texture.getFormat().hasDepthAspect()) {
-            throw new IllegalArgumentException("Depth mipmap generation requires an open depth texture");
+        try (DepthChain chain = new DepthChain(device, texture)) {
+            chain.generate();
         }
-        if (texture.getMipLevels() == 1) {
-            return;
+    }
+
+    /** Framebuffer-owned views and sampler; the depth contents are regenerated on every call. */
+    public static final class DepthChain implements AutoCloseable {
+        private final GpuTexture texture;
+        private final GpuTextureView[] views;
+        private final RenderPassDescriptor[] targets;
+        private VulkanTextureSampler sampler;
+        private boolean closed;
+
+        public DepthChain(VulkanDevice device, GpuTexture texture) {
+            if (texture.isClosed() || !texture.getFormat().hasDepthAspect()) {
+                throw new IllegalArgumentException("Depth mipmap generation requires an open depth texture");
+            }
+            this.texture = texture;
+            this.views = new GpuTextureView[texture.getMipLevels()];
+            this.targets = new RenderPassDescriptor[texture.getMipLevels()];
+            if (this.views.length == 1) return;
+            try {
+                this.sampler = new VulkanTextureSampler(device, 9729, 9729, false);
+                for (int level = 0; level < this.views.length; level++) {
+                    this.views[level] = RenderSystem.getDevice().createTextureView(texture, level, 1);
+                    if (level > 0) {
+                        this.targets[level] = RenderPassDescriptor.builder(() -> "OptiFine depth mipmap").withDepthAttachment(this.views[level])
+                            .withRenderArea(new RenderPass.RenderArea(0, 0, texture.getWidth(level), texture.getHeight(level))).build();
+                    }
+                }
+            } catch (RuntimeException | Error e) {
+                this.close();
+                throw e;
+            }
         }
-        VulkanShaderRuntime runtime = VulkanShaderRuntime.getInstance();
-        int program = runtime.getDepthMipmapProgram();
-        VulkanShaderRuntime.TextureBinding previous = runtime.getTexture(0);
-        try (VulkanTextureSampler sampler = new VulkanTextureSampler(device, 9729, 9729, false)) {
-            runtime.getProgram(program).uniforms().setInt("sourceDepth", 0);
-            for (int level = 1; level < texture.getMipLevels(); level++) {
-                try (var source = RenderSystem.getDevice().createTextureView(texture, level - 1, 1);
-                     var target = RenderSystem.getDevice().createTextureView(texture, level, 1)) {
-                    runtime.bindTexture(0, source, sampler.getHandle());
-                    var descriptor = RenderPassDescriptor.create(() -> "OptiFine depth mipmap").withDepthAttachment(target)
-                        .withRenderArea(new RenderPass.RenderArea(0, 0, texture.getWidth(level), texture.getHeight(level)));
-                    runtime.drawComposite(program, descriptor, true);
+
+        public void generate() {
+            if (this.closed || this.texture.isClosed()) throw new IllegalStateException("Depth mipmap chain is closed");
+            if (this.views.length == 1) return;
+            VulkanShaderRuntime runtime = VulkanShaderRuntime.getInstance();
+            int program = runtime.getDepthMipmapProgram();
+            VulkanShaderRuntime.TextureBinding previous = runtime.getTexture(0);
+            try {
+                runtime.getProgram(program).uniforms().setInt("sourceDepth", 0);
+                for (int level = 1; level < this.views.length; level++) {
+                    runtime.bindTexture(0, this.views[level - 1], this.sampler.getHandle());
+                    runtime.drawComposite(program, this.targets[level], true);
+                }
+            } finally {
+                if (previous == null) {
+                    runtime.unbindTexture(0);
+                } else {
+                    runtime.bindTexture(0, previous.view(), previous.sampler());
                 }
             }
-        } finally {
-            if (previous == null) {
-                runtime.unbindTexture(0);
-            } else {
-                runtime.bindTexture(0, previous.view(), previous.sampler());
+        }
+
+        @Override
+        public void close() {
+            if (this.closed) return;
+            this.closed = true;
+            for (var view : this.views) {
+                if (view != null) view.close();
             }
+            if (this.sampler != null) this.sampler.close();
         }
     }
 

@@ -20,13 +20,15 @@ public class VulkanShaderModule implements AutoCloseable {
     private final ShaderType type;
     private final String infoLog;
     private final Map<String, VulkanUniformInitializers.Value> initializers;
+    private final Map<String, Integer> textureBindings;
     private ByteBuffer spirv;
     private final Map<Integer, Integer> arrayElements = new HashMap<>();
     private final List<Resource> resources = new ArrayList<>();
     private final List<Variable> inputs = new ArrayList<>();
     private final List<Variable> outputs = new ArrayList<>();
 
-    VulkanShaderModule(String name, ShaderType type, ByteBuffer bytes, String infoLog, Map<String, VulkanUniformInitializers.Value> initializers) {
+    VulkanShaderModule(String name, ShaderType type, ByteBuffer bytes, String infoLog, Map<String, VulkanUniformInitializers.Value> initializers,
+                       java.util.Set<String> explicitTextures) {
         this.name = name;
         this.type = type;
         this.infoLog = infoLog;
@@ -46,6 +48,13 @@ public class VulkanShaderModule implements AutoCloseable {
             i += count;
         }
         this.reflect();
+        Map<String, Integer> bindings = new HashMap<>();
+        for (Resource resource : this.resources) {
+            if (explicitTextures.contains(VulkanTextureBindings.baseName(resource.name()))) {
+                bindings.put(resource.name(), resource.originalBinding());
+            }
+        }
+        this.textureBindings = Map.copyOf(bindings);
     }
 
     public String getName() {
@@ -63,6 +72,8 @@ public class VulkanShaderModule implements AutoCloseable {
     public Map<String, VulkanUniformInitializers.Value> getInitializers() {
         return this.initializers;
     }
+
+    public Map<String, Integer> getTextureBindings() { return this.textureBindings; }
 
     public ByteBuffer getSpirv() {
         if (this.spirv == null) {

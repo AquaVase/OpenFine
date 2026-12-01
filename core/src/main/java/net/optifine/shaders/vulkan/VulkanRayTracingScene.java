@@ -1,6 +1,6 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,7 +35,6 @@ import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
 // Experimental block broad phase. Sundial still resolves texture alpha and exact voxel shapes.
 public class VulkanRayTracingScene implements AutoCloseable {
     public static final int DIAMETER = 64;
-    private static volatile long worldRevision;
     private final VulkanDevice device;
     private Snapshot snapshot;
     private ClientLevel world;
@@ -56,7 +55,7 @@ public class VulkanRayTracingScene implements AutoCloseable {
     }
 
     public static void invalidate() {
-        worldRevision++;
+        net.optifine.shaders.backend.ShaderWorldState.invalidate();
     }
 
     public void prepare() {
@@ -69,7 +68,7 @@ public class VulkanRayTracingScene implements AutoCloseable {
         int x = Math.floorDiv((int)Math.floor(camera.x()), 16) * 16 - 24;
         int y = Math.floorDiv((int)Math.floor(camera.y()), 16) * 16 - 24;
         int z = Math.floorDiv((int)Math.floor(camera.z()), 16) * 16 - 24;
-        long currentRevision = worldRevision;
+        long currentRevision = net.optifine.shaders.backend.ShaderWorldState.revision();
         long now = System.nanoTime();
         boolean sameWorld = this.world == mc.level;
         boolean sameOrigin = this.originX == x && this.originY == y && this.originZ == z;

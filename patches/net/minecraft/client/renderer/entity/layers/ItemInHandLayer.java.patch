@@ -11,18 +11,17 @@
  import net.minecraft.client.renderer.SubmitNodeCollector;
  import net.minecraft.client.renderer.entity.RenderLayerParent;
  import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
-@@ -14,34 +17,28 @@
- import net.minecraft.world.entity.HumanoidArm;
- import net.minecraft.world.item.ItemStack;
+@@ -16,32 +19,27 @@
  import net.minecraft.world.item.SwingAnimationType;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.entity.model.CustomEntityModels;
 +import net.optifine.model.AttachmentType;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ItemInHandLayer<S extends ArmedEntityRenderState, M extends EntityModel<S> & ArmedModel<S>> extends RenderLayer<S, M> {
 -    public ItemInHandLayer(final RenderLayerParent<S, M> renderer) {
++
 +    public ItemInHandLayer(RenderLayerParent<S, M> renderer) {
          super(renderer);
      }
@@ -35,7 +34,7 @@
          this.submitArmWithItem(state, state.leftHandItemState, state.leftHandItemStack, HumanoidArm.LEFT, poseStack, submitNodeCollector, lightCoords);
      }
  
-     protected void submitArmWithItem(
+-    protected void submitArmWithItem(
 -        final S state,
 -        final ItemStackRenderState item,
 -        final ItemStack itemStack,
@@ -43,18 +42,34 @@
 -        final PoseStack poseStack,
 -        final SubmitNodeCollector submitNodeCollector,
 -        final int lightCoords
-+        S state, ItemStackRenderState item, ItemStack itemStack, HumanoidArm arm, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords
-     ) {
+-    ) {
++    protected void submitArmWithItem(S state, ItemStackRenderState item, ItemStack itemStack, HumanoidArm arm, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords) {
          if (!item.isEmpty()) {
              poseStack.pushPose();
 +            if (!this.applyAttachmentTransform(arm, poseStack)) {
              this.getParentModel().translateToHand(state, arm, poseStack);
 +            }
-+
-             poseStack.mulPose(Axis.XP.rotationDegrees(-90.0F));
-             poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
+             poseStack.rotateDegrees(Axis.XP, -90.0F);
+             poseStack.rotateDegrees(Axis.YP, 180.0F);
              boolean isLeftHand = arm == HumanoidArm.LEFT;
-@@ -63,7 +60,30 @@
+@@ -49,23 +47,40 @@
+             float offsetY = this.useBabyOffset(state) ? 1.0F : 2.0F;
+             float offsetZ = this.useBabyOffset(state) ? -4.5F : -10.0F;
+             poseStack.translate((isLeftHand ? -1 : 1) * offsetX / 16.0F, offsetY / 16.0F, offsetZ / 16.0F);
+-            if (state.currentSwing != null
+-                && state.currentSwing.hand().asArm(state.mainArm) == arm
+-                && state.currentSwing.animation().type() == SwingAnimationType.STAB) {
++            if (state.currentSwing != null && state.currentSwing.hand().asArm(state.mainArm) == arm && state.currentSwing.animation().type() == SwingAnimationType.STAB) {
+                 SpearAnimations.thirdPersonAttackItem(state, poseStack);
+             }
+-
+             float ticksUsingItem = state.ticksUsingItem(arm);
+             if (ticksUsingItem != 0.0F) {
+                 (arm == HumanoidArm.RIGHT ? state.rightArmPose : state.leftArmPose).animateUseItem(state, poseStack, ticksUsingItem, arm, itemStack);
+             }
+-
+             item.submit(poseStack, submitNodeCollector, lightCoords, OverlayTexture.NO_OVERLAY, state.outlineColor);
+             poseStack.popPose();
          }
      }
  
@@ -69,12 +84,10 @@
 +        if (!CustomEntityModels.isActive()) {
 +            return false;
 +        }
-+
 +        ModelPart root = this.getRoot();
 +        if (root == null) {
 +            return false;
 +        }
-+
 +        AttachmentType type = armIn == HumanoidArm.LEFT ? AttachmentType.LEFT_HANDHELD_ITEM : AttachmentType.RIGHT_HANDHELD_ITEM;
 +        return root.applyAttachmentTransform(type, matrixStackIn);
 +    }

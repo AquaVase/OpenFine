@@ -1,23 +1,25 @@
 --- a/net/minecraft/client/gui/components/debug/DebugEntryFps.java
 +++ b/net/minecraft/client/gui/components/debug/DebugEntryFps.java
-@@ -1,44 +1,37 @@
+@@ -1,7 +1,8 @@
  package net.minecraft.client.gui.components.debug;
  
--import com.mojang.blaze3d.systems.GpuSurface;
-+import com.mojang.blaze3d.systems.GpuSurface.Configuration;
-+import com.mojang.blaze3d.systems.GpuSurface.PresentMode;
+ import com.mojang.blaze3d.platform.VideoMode;
+-import com.mojang.renderpearl.api.device.GpuSurface;
++import com.mojang.renderpearl.api.device.GpuSurface.Configuration;
++import com.mojang.renderpearl.api.device.GpuSurface.PresentMode;
  import java.util.Locale;
  import java.util.Optional;
  import net.minecraft.client.Minecraft;
- import net.minecraft.world.level.Level;
+@@ -9,45 +10,38 @@
  import net.minecraft.world.level.chunk.LevelChunk;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class DebugEntryFps implements DebugScreenEntry {
++
      @Override
 -    public void display(
 -        final DebugScreenDisplayer displayer,
@@ -25,23 +27,23 @@
 -        final @Nullable LevelChunk clientChunk,
 -        final @Nullable LevelChunk serverChunk
 -    ) {
-+    public void display(DebugScreenDisplayer displayer, Level serverOrClientLevel, LevelChunk clientChunk, LevelChunk serverChunk) {
++    public void display(DebugScreenDisplayer displayer, @Nullable Level serverOrClientLevel, @Nullable LevelChunk clientChunk, @Nullable LevelChunk serverChunk) {
          Minecraft minecraft = Minecraft.getInstance();
          int framerateLimit = minecraft.getFramerateLimitTracker().getFramerateLimit();
 -        Optional<GpuSurface.Configuration> surfaceConfiguration = minecraft.windowSurface().currentConfiguration();
 +        Optional<Configuration> surfaceConfiguration = minecraft.windowSurface().currentConfiguration();
-         displayer.addPriorityLine(
-             String.format(
-                 Locale.ROOT,
--                "%d fps T: %s%s",
+         VideoMode activeMode = minecraft.getWindow().getActiveVideoMode();
+-        displayer.addPriorityLine(
+-            String.format(
+-                Locale.ROOT,
+-                "%d fps T: %s%s @%sHz",
 -                minecraft.getFps(),
-+                "%s T: %s%s",
-+                Config.getFpsString(),
-                 framerateLimit == 260 ? "inf" : framerateLimit,
--                presentModeName(surfaceConfiguration.map(GpuSurface.Configuration::presentMode).orElse(null))
-+                presentModeName(surfaceConfiguration.map(Configuration::presentMode).orElse(null))
-             )
-         );
+-                framerateLimit == 260 ? "inf" : framerateLimit,
+-                presentModeName(surfaceConfiguration.map(GpuSurface.Configuration::presentMode).orElse(null)),
+-                activeMode == null ? "0" : activeMode.refreshRateLabel()
+-            )
+-        );
++        displayer.addPriorityLine(String.format(Locale.ROOT, "%s T: %s%s @%sHz", Config.getFpsString(), framerateLimit == 260 ? "inf" : framerateLimit, presentModeName(surfaceConfiguration.map(Configuration::presentMode).orElse(null)), activeMode == null ? "0" : activeMode.refreshRateLabel()));
      }
  
      @Override
@@ -51,12 +53,24 @@
      }
  
 -    private static String presentModeName(final GpuSurface.@Nullable PresentMode mode) {
-+    private static String presentModeName(PresentMode mode) {
-         return switch (mode) {
-             case null -> "";
-             case IMMEDIATE -> " (immediate)";
-@@ -47,4 +40,4 @@
-             case FIFO_RELAXED -> " (fifo relaxed)";
+-        return switch (mode) {
+-            case null -> "";
+-            case IMMEDIATE -> " (immediate)";
+-            case MAILBOX -> " (mailbox)";
+-            case FIFO -> " (fifo)";
+-            case FIFO_RELAXED -> " (fifo relaxed)";
++    private static String presentModeName(@Nullable PresentMode mode) {
++        return switch(mode) {
++            case null ->
++                "";
++            case IMMEDIATE ->
++                " (immediate)";
++            case MAILBOX ->
++                " (mailbox)";
++            case FIFO ->
++                " (fifo)";
++            case FIFO_RELAXED ->
++                " (fifo relaxed)";
          };
      }
 -}

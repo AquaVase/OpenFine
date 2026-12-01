@@ -13,7 +13,6 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
 import net.optifine.Config;
 import net.optifine.Lang;
 import net.optifine.gui.GuiButtonOF;
@@ -81,7 +80,6 @@ public class GuiShaders extends GuiScreenOF {
             HAND_DEPTH_VALUES, Shaders.configHandDepthMul, value -> this.applySliderValue(EnumShaderOption.HAND_DEPTH_MUL, value)));
         this.addButton(new GuiButtonEnumShaderOption(EnumShaderOption.OLD_HAND_LIGHT, btnX, 6 * stepY + baseY, btnWidth, btnHeight));
         this.addButton(new GuiButtonEnumShaderOption(EnumShaderOption.OLD_LIGHTING, btnX, 7 * stepY + baseY, btnWidth, btnHeight));
-        this.addButton(new GuiButtonEnumShaderOption(EnumShaderOption.LAYERED_TRANSPARENCY, btnX, 8 * stepY + baseY, btnWidth, btnHeight));
         int btnFolderWidth = Math.min(150, (shaderListWidth - 10) / 2);
         int xFolder = shaderListLeft + (shaderListWidth - 10) / 4 - btnFolderWidth / 2;
         int yFolder = this.height - 25;
@@ -144,14 +142,6 @@ public class GuiShaders extends GuiScreenOF {
             if (guiElement instanceof GuiButtonEnumShaderOption gbeso) {
                 EnumShaderOption eso = gbeso.getEnumShaderOption();
                 switch (eso) {
-                    case LAYERED_TRANSPARENCY:
-                        Shaders.configLayeredTransparency = !Shaders.configLayeredTransparency;
-                        if (hasShiftDown()) {
-                            Shaders.configLayeredTransparency = true;
-                        }
-                        Shaders.uninit();
-                        Shaders.loadShaderPack();
-                        break;
                     case ANTIALIASING:
                         Shaders.nextAntialiasingLevel(!rightClick);
                         if (hasShiftDown()) {
@@ -253,7 +243,7 @@ public class GuiShaders extends GuiScreenOF {
 
                             try {
                                 URI uri = new File(this.minecraft.gameDirectory, "shaderpacks").toURI();
-                                Util.getPlatform().openUri(uri);
+                                com.mojang.blaze3d.Blaze3D.openUri(uri);
                             } catch (Throwable var5) {
                                 var5.printStackTrace();
                                 var8 = true;
@@ -261,7 +251,7 @@ public class GuiShaders extends GuiScreenOF {
 
                             if (var8) {
                                 Config.dbg("Opening via system class!");
-                                Util.getPlatform().openUri("file://" + Shaders.shaderPacksDir.getAbsolutePath());
+                                com.mojang.blaze3d.Blaze3D.openPath(Shaders.shaderPacksDir.toPath());
                             }
                             break;
                         case 202:
@@ -283,7 +273,7 @@ public class GuiShaders extends GuiScreenOF {
                         case 210:
                             try {
                                 URI uri = new URI("http://optifine.net/shaderPacks");
-                                Util.getPlatform().openUri(uri);
+                                com.mojang.blaze3d.Blaze3D.openUri(uri);
                             } catch (Throwable throwable) {
                                 throwable.printStackTrace();
                             }

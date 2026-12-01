@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/SubmitNodeStorage.java
 +++ b/net/minecraft/client/renderer/SubmitNodeStorage.java
-@@ -6,12 +6,13 @@
+@@ -6,13 +6,14 @@
  import java.util.function.Consumer;
  import net.minecraft.client.gui.Font;
  import net.minecraft.client.model.Model;
@@ -10,27 +10,44 @@
  import net.minecraft.client.renderer.entity.state.EntityRenderState;
  import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
  import net.minecraft.client.renderer.feature.phase.FeatureRenderPhase;
+ import net.minecraft.client.renderer.feature.phase.TranslucentFeatureRenderPhase;
 -import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives;
 +import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives.Group;
  import net.minecraft.client.renderer.item.ItemStackRenderState;
  import net.minecraft.client.renderer.rendertype.RenderType;
  import net.minecraft.client.renderer.state.level.CameraRenderState;
-@@ -23,137 +24,117 @@
- import net.minecraft.world.item.ItemDisplayContext;
- import net.minecraft.world.phys.Vec3;
- import net.minecraft.world.phys.shapes.VoxelShape;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
- import org.joml.Quaternionf;
--import org.jspecify.annotations.Nullable;
+@@ -31,11 +32,14 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class SubmitNodeStorage implements SubmitNodeCollector {
++
      private final Int2ObjectAVLTreeMap<SubmitNodeCollection> submitsPerOrder = new Int2ObjectAVLTreeMap<>();
++
+     private final TranslucentFeatureRenderPhase seeThrough = new TranslucentFeatureRenderPhase();
++
+     private boolean useImprovedTransparency;
+ 
+-    public void setUseImprovedTransparency(final boolean useImprovedTransparency) {
++    public void setUseImprovedTransparency(boolean useImprovedTransparency) {
+         if (this.useImprovedTransparency != useImprovedTransparency) {
+             for (SubmitNodeCollection collection : this.submitsPerOrder.values()) {
+                 for (FeatureRenderPhase<?> phase : collection.allPhases()) {
+@@ -44,13 +48,12 @@
+                     }
+                 }
+             }
+-
+             this.submitsPerOrder.clear();
+             this.useImprovedTransparency = useImprovedTransparency;
+         }
+     }
  
 -    public SubmitNodeCollection order(final int order) {
 +    public SubmitNodeCollection order(int order) {
-         return this.submitsPerOrder.computeIfAbsent(order, var0 -> new SubmitNodeCollection());
+         return this.submitsPerOrder.computeIfAbsent(order, var1 -> new SubmitNodeCollection(this.useImprovedTransparency, this.seeThrough));
+     }
+ 
+@@ -59,150 +62,82 @@
      }
  
      @Override
@@ -40,7 +57,7 @@
      }
  
      @Override
-     public void submitNameTag(
+-    public void submitNameTag(
 -        final PoseStack poseStack,
 -        final @Nullable Vec3 nameTagAttachment,
 -        final int offset,
@@ -48,13 +65,13 @@
 -        final boolean seeThrough,
 -        final int lightCoords,
 -        final CameraRenderState camera
-+        PoseStack poseStack, Vec3 nameTagAttachment, int offset, Component name, boolean seeThrough, int lightCoords, CameraRenderState camera
-     ) {
+-    ) {
++    public void submitNameTag(PoseStack poseStack, @Nullable Vec3 nameTagAttachment, int offset, Component name, boolean seeThrough, int lightCoords, CameraRenderState camera) {
          this.order(0).submitNameTag(poseStack, nameTagAttachment, offset, name, seeThrough, lightCoords, camera);
      }
  
      @Override
-     public void submitText(
+-    public void submitText(
 -        final PoseStack poseStack,
 -        final float x,
 -        final float y,
@@ -65,18 +82,24 @@
 -        final int color,
 -        final int backgroundColor,
 -        final int outlineColor
-+        PoseStack poseStack,
-+        float x,
-+        float y,
-+        FormattedCharSequence string,
-+        boolean dropShadow,
-+        Font.DisplayMode displayMode,
-+        int lightCoords,
-+        int color,
-+        int backgroundColor,
-+        int outlineColor
-     ) {
+-    ) {
++    public void submitText(PoseStack poseStack, float x, float y, FormattedCharSequence string, boolean dropShadow, Font.DisplayMode displayMode, int lightCoords, int color, int backgroundColor, int outlineColor) {
          this.order(0).submitText(poseStack, x, y, string, dropShadow, displayMode, lightCoords, color, backgroundColor, outlineColor);
+     }
+ 
+     @Override
+-    public void submitTextBackground(
+-        final PoseStack poseStack,
+-        final float x0,
+-        final float y0,
+-        final float x1,
+-        final float y1,
+-        final int color,
+-        final Font.DisplayMode displayMode,
+-        final int lightCoords
+-    ) {
++    public void submitTextBackground(PoseStack poseStack, float x0, float y0, float x1, float y1, int color, Font.DisplayMode displayMode, int lightCoords) {
+         this.order(0).submitTextBackground(poseStack, x0, y0, x1, y1, color, displayMode, lightCoords);
      }
  
      @Override
@@ -92,7 +115,7 @@
      }
  
      @Override
-     public <S> void submitModel(
+-    public <S> void submitModel(
 -        final Model<? super S> model,
 -        final S state,
 -        final PoseStack poseStack,
@@ -100,21 +123,26 @@
 -        final int lightCoords,
 -        final int overlayCoords,
 -        final int tintedColor,
--        final @Nullable TextureAtlasSprite sprite,
--        final int outlineColor,
--        final ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay
-+        Model<? super S> model,
-+        S state,
-+        PoseStack poseStack,
-+        RenderType renderType,
-+        int lightCoords,
-+        int overlayCoords,
-+        int tintedColor,
-+        TextureAtlasSprite sprite,
-+        int outlineColor,
-+        ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
-     ) {
-         this.order(0).submitModel(model, state, poseStack, renderType, lightCoords, overlayCoords, tintedColor, sprite, outlineColor, crumblingOverlay);
+-        final @Nullable UvMapping uvMapping,
+-        final int outlineColor
+-    ) {
++    public <S> void submitModel(Model<? super S> model, S state, PoseStack poseStack, RenderType renderType, int lightCoords, int overlayCoords, int tintedColor, @Nullable UvMapping uvMapping, int outlineColor) {
+         this.order(0).submitModel(model, state, poseStack, renderType, lightCoords, overlayCoords, tintedColor, uvMapping, outlineColor);
+     }
+ 
+     @Override
+-    public <S> void submitCrumblingOverlay(
+-        final Model<? super S> model,
+-        final S state,
+-        final PoseStack poseStack,
+-        final RenderType renderType,
+-        final int lightCoords,
+-        final int overlayCoords,
+-        final int tintedColor,
+-        final ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+-    ) {
++    public <S> void submitCrumblingOverlay(Model<? super S> model, S state, PoseStack poseStack, RenderType renderType, int lightCoords, int overlayCoords, int tintedColor, ModelFeatureRenderer.CrumblingOverlay crumblingOverlay) {
+         this.order(0).submitCrumblingOverlay(model, state, poseStack, renderType, lightCoords, overlayCoords, tintedColor, crumblingOverlay);
      }
  
      @Override
@@ -124,7 +152,7 @@
      }
  
      @Override
-     public void submitBlockModel(
+-    public void submitBlockModel(
 -        final PoseStack poseStack,
 -        final RenderType renderType,
 -        final List<BlockStateModelPart> modelParts,
@@ -132,15 +160,15 @@
 -        final int lightCoords,
 -        final int overlayCoords,
 -        final int outlineColor
-+        PoseStack poseStack, RenderType renderType, List<BlockStateModelPart> modelParts, int[] tintLayers, int lightCoords, int overlayCoords, int outlineColor
-     ) {
+-    ) {
++    public void submitBlockModel(PoseStack poseStack, RenderType renderType, List<BlockStateModelPart> modelParts, int[] tintLayers, int lightCoords, int overlayCoords, int outlineColor) {
          this.order(0).submitBlockModel(poseStack, renderType, modelParts, tintLayers, lightCoords, overlayCoords, outlineColor);
      }
  
      @Override
--    public void submitBreakingBlockModel(final PoseStack poseStack, final List<BlockStateModelPart> parts, final int progress) {
-+    public void submitBreakingBlockModel(PoseStack poseStack, List<BlockStateModelPart> parts, int progress) {
-         this.order(0).submitBreakingBlockModel(poseStack, parts, progress);
+-    public void submitBreakingBlockModel(final PoseStack poseStack, final List<BlockStateModelPart> parts, final int progress, final boolean isBlockTranslucent) {
++    public void submitBreakingBlockModel(PoseStack poseStack, List<BlockStateModelPart> parts, int progress, boolean isBlockTranslucent) {
+         this.order(0).submitBreakingBlockModel(poseStack, parts, progress, isBlockTranslucent);
      }
  
      @Override
@@ -152,24 +180,17 @@
      }
  
      @Override
-     public void submitItem(
+-    public void submitItem(
 -        final PoseStack poseStack,
 -        final ItemDisplayContext displayContext,
 -        final int lightCoords,
 -        final int overlayCoords,
 -        final int outlineColor,
 -        final int[] tintLayers,
--        final List<BakedQuad> quads,
+-        final ItemQuads quads,
 -        final ItemStackRenderState.FoilType foilType
-+        PoseStack poseStack,
-+        ItemDisplayContext displayContext,
-+        int lightCoords,
-+        int overlayCoords,
-+        int outlineColor,
-+        int[] tintLayers,
-+        List<BakedQuad> quads,
-+        ItemStackRenderState.FoilType foilType
-     ) {
+-    ) {
++    public void submitItem(PoseStack poseStack, ItemDisplayContext displayContext, int lightCoords, int overlayCoords, int outlineColor, int[] tintLayers, ItemQuads quads, ItemStackRenderState.FoilType foilType) {
          this.order(0).submitItem(poseStack, displayContext, lightCoords, overlayCoords, outlineColor, tintLayers, quads, foilType);
      }
  
@@ -193,7 +214,7 @@
          this.order(0).submitGizmoPrimitives(group, camera, onTop);
      }
  
-@@ -161,7 +142,12 @@
+@@ -210,21 +145,24 @@
          return this.submitsPerOrder;
      }
  
@@ -206,10 +227,19 @@
 +    public void drainPhases(Consumer<FeatureRenderPhase<?>> consumer) {
          this.submitsPerOrder.values().removeIf(collection -> {
              boolean empty = true;
- 
-@@ -175,4 +161,4 @@
+-
+             for (FeatureRenderPhase<?> phase : collection.allPhases()) {
+                 if (!phase.isEmpty()) {
+                     consumer.accept(phase);
+                     empty = false;
+                 }
+             }
+-
              return empty;
          });
+         if (!this.seeThrough.isEmpty()) {
+             consumer.accept(this.seeThrough);
+         }
      }
 -}
 \ No newline at end of file

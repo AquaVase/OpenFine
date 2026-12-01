@@ -1,35 +1,62 @@
 --- a/net/minecraft/client/renderer/state/gui/GuiRenderState.java
 +++ b/net/minecraft/client/renderer/state/gui/GuiRenderState.java
-@@ -12,23 +12,22 @@
- import net.minecraft.client.gui.render.TextureSetup;
- import net.minecraft.client.renderer.RenderPipelines;
+@@ -16,23 +16,40 @@
  import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.render.GuiRenderListener;
 +import net.optifine.util.StrUtils;
  import org.joml.Matrix3x2f;
  import org.joml.Vector4f;
--import org.jspecify.annotations.Nullable;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class GuiRenderState {
++
      private static final int DEBUG_RECTANGLE_COLOR = 2000962815;
++
      private final List<GuiRenderState.Node> strata = new ArrayList<>();
++
      private int firstStratumAfterBlur = Integer.MAX_VALUE;
++
      private GuiRenderState.Node current;
++
      private final Set<Object> itemModelIdentities = new HashSet<>();
 -    private @Nullable ScreenRectangle lastElementBounds;
 -    public @Nullable PanoramaRenderState panoramaRenderState;
++
++    @Nullable
 +    private ScreenRectangle lastElementBounds;
++
++    @Nullable
 +    public PanoramaRenderState panoramaRenderState;
++
      public Vector4f clearColorOverride = new Vector4f(0.0F);
++
      public boolean isHudHidden;
-+    public final List<GuiRenderListener> frameListeners = new ArrayList<>();
+-    private @Nullable ScreenRectangle windowRectangleForDebug;
  
++    public final List<GuiRenderListener> frameListeners = new ArrayList<>();
++
++    @Nullable
++    private ScreenRectangle windowRectangleForDebug;
++
      public GuiRenderState() {
          this.nextStratum();
-@@ -55,7 +54,7 @@
+     }
+@@ -46,7 +63,6 @@
+         if (this.firstStratumAfterBlur != Integer.MAX_VALUE) {
+             throw new IllegalStateException("Can only blur once per frame");
+         }
+-
+         this.firstStratumAfterBlur = this.strata.size() - 1;
+     }
+ 
+@@ -54,11 +70,10 @@
+         if (this.current.up == null) {
+             this.current.up = new GuiRenderState.Node(this.current);
+         }
+-
          this.current = this.current.up;
      }
  
@@ -38,7 +65,7 @@
          if (this.findAppropriateNode(itemState)) {
              this.itemModelIdentities.add(itemState.itemStackRenderState().getModelIdentity());
              this.current.addItem(itemState);
-@@ -63,28 +62,28 @@
+@@ -66,93 +81,77 @@
          }
      }
  
@@ -67,11 +94,24 @@
      }
  
 -    private void addDebugRectangleIfEnabled(final @Nullable ScreenRectangle bounds) {
-+    private void addDebugRectangleIfEnabled(ScreenRectangle bounds) {
++    private void addDebugRectangleIfEnabled(@Nullable ScreenRectangle bounds) {
          if (SharedConstants.DEBUG_RENDER_UI_LAYERING_RECTANGLES && bounds != null) {
              this.up();
-             this.current
-@@ -96,7 +95,7 @@
+             if (this.windowRectangleForDebug == null) {
+                 Window window = Minecraft.getInstance().getWindow();
+                 this.windowRectangleForDebug = new ScreenRectangle(0, 0, window.getGuiScaledWidth(), window.getGuiScaledHeight());
+             }
+-
+             ScreenRectangle clippedBounds = this.windowRectangleForDebug.intersection(bounds);
+             if (clippedBounds != null) {
+-                this.current
+-                    .addGuiElement(
+-                        new ColoredRectangleRenderState(
+-                            RenderPipelines.GUI, TextureSetup.noTexture(), new Matrix3x2f(), 0, 0, 10000, 10000, 2000962815, 2000962815, clippedBounds
+-                        )
+-                    );
++                this.current.addGuiElement(new ColoredRectangleRenderState(RenderPipelines.GUI, TextureSetup.noTexture(), new Matrix3x2f(), 0, 0, 10000, 10000, 2000962815, 2000962815, clippedBounds));
+             }
          }
      }
  
@@ -80,25 +120,59 @@
          ScreenRectangle bounds = screenArea.bounds();
          if (bounds == null) {
              return false;
-@@ -112,7 +111,7 @@
+         }
+-
+         if (this.lastElementBounds != null && this.lastElementBounds.encompasses(bounds)) {
+             this.up();
+         } else {
+             this.navigateToAboveHighestElementWithIntersectingBounds(bounds);
+         }
+-
+         this.lastElementBounds = bounds;
          return true;
      }
  
 -    private void navigateToAboveHighestElementWithIntersectingBounds(final ScreenRectangle bounds) {
 +    private void navigateToAboveHighestElementWithIntersectingBounds(ScreenRectangle bounds) {
          GuiRenderState.Node node = this.strata.getLast();
- 
+-
          while (node.up != null) {
-@@ -141,7 +140,7 @@
+             node = node.up;
+         }
+-
+         boolean found = false;
+-
+         while (!found) {
+-            found = this.hasIntersection(bounds, node.elementStates)
+-                || this.hasIntersection(bounds, node.itemStates)
+-                || this.hasIntersection(bounds, node.textStates)
+-                || this.hasIntersection(bounds, node.picturesInPictureStates);
++            found = this.hasIntersection(bounds, node.elementStates) || this.hasIntersection(bounds, node.itemStates) || this.hasIntersection(bounds, node.textStates) || this.hasIntersection(bounds, node.picturesInPictureStates);
+             if (node.parent == null) {
+                 break;
+             }
+-
+             if (!found) {
+                 node = node.parent;
+             }
+         }
+-
+         this.current = node;
+         if (found) {
+             this.up();
          }
      }
  
 -    private boolean hasIntersection(final ScreenRectangle bounds, final @Nullable List<? extends ScreenArea> states) {
-+    private boolean hasIntersection(ScreenRectangle bounds, List<? extends ScreenArea> states) {
++    private boolean hasIntersection(ScreenRectangle bounds, @Nullable List<? extends ScreenArea> states) {
          if (states != null) {
              for (ScreenArea area : states) {
                  ScreenRectangle existingBounds = area.bounds();
-@@ -154,11 +153,11 @@
+@@ -161,15 +160,14 @@
+                 }
+             }
+         }
+-
          return false;
      }
  
@@ -112,7 +186,7 @@
          this.current.addGlyph(glyphState);
      }
  
-@@ -166,9 +165,8 @@
+@@ -177,30 +175,26 @@
          return this.itemModelIdentities;
      }
  
@@ -123,7 +197,11 @@
                  if (node.elementStates != null) {
                      for (GuiElementRenderState elementState : node.elementStates) {
                          consumer.accept(elementState);
-@@ -180,11 +178,10 @@
+                     }
+                 }
+-
+                 if (node.glyphStates != null) {
+                     for (GuiElementRenderState glyphState : node.glyphStates) {
                          consumer.accept(glyphState);
                      }
                  }
@@ -136,7 +214,12 @@
          GuiRenderState.Node currentBackup = this.current;
          this.traverse(node -> {
              if (node.itemStates != null) {
-@@ -198,7 +195,7 @@
+                 this.current = node;
+-
+                 for (GuiItemRenderState itemState : node.itemStates) {
+                     consumer.accept(itemState);
+                 }
+@@ -209,7 +203,7 @@
          this.current = currentBackup;
      }
  
@@ -145,7 +228,7 @@
          GuiRenderState.Node currentBackup = this.current;
          this.traverse(node -> {
              if (node.textStates != null) {
-@@ -211,7 +208,7 @@
+@@ -222,12 +216,11 @@
          this.current = currentBackup;
      }
  
@@ -154,7 +237,12 @@
          GuiRenderState.Node currentBackup = this.current;
          this.traverse(node -> {
              if (node.picturesInPictureStates != null) {
-@@ -225,7 +222,7 @@
+                 this.current = node;
+-
+                 for (PictureInPictureRenderState pictureInPictureState : node.picturesInPictureStates) {
+                     consumer.accept(pictureInPictureState);
+                 }
+@@ -236,19 +229,18 @@
          this.current = currentBackup;
      }
  
@@ -163,7 +251,11 @@
          this.traverse(node -> {
              if (node.elementStates != null) {
                  if (SharedConstants.DEBUG_SHUFFLE_UI_RENDERING_ORDER) {
-@@ -237,7 +234,7 @@
+                     Collections.shuffle(node.elementStates);
+                 }
+-
+                 node.elementStates.sort(comparator);
+             }
          }, GuiRenderState.TraverseRange.ALL);
      }
  
@@ -172,17 +264,17 @@
          int startIndex = 0;
          int endIndex = this.strata.size();
          if (range == GuiRenderState.TraverseRange.BEFORE_BLUR) {
-@@ -247,12 +244,20 @@
+@@ -256,14 +248,19 @@
+         } else if (range == GuiRenderState.TraverseRange.AFTER_BLUR) {
+             startIndex = this.firstStratumAfterBlur;
          }
- 
+-
          for (int i = startIndex; i < endIndex; i++) {
 +            for (int ix = 0; ix < this.frameListeners.size(); ix++) {
 +                this.frameListeners.get(ix).traverseStratumBegin(i);
 +            }
-+
              GuiRenderState.Node stratum = this.strata.get(i);
              this.traverse(stratum, consumer);
-+
 +            for (int ix = 0; ix < this.frameListeners.size(); ix++) {
 +                this.frameListeners.get(i).traverseStratumEnd(i);
          }
@@ -194,11 +286,10 @@
          consumer.accept(node);
          if (node.up != null) {
              this.traverse(node.up, consumer);
-@@ -268,21 +273,38 @@
-         this.clearColorOverride.set(0.0F);
+@@ -280,65 +277,113 @@
+         this.windowRectangleForDebug = null;
      }
  
--    @OnlyIn(Dist.CLIENT)
 +    public int getStratum() {
 +        return this.strata.size() - 1;
 +    }
@@ -217,24 +308,35 @@
 +        return "strata: " + this.strata.size() + ", preBlur: " + preBlur + ", postBlur: " + (this.strata.size() - preBlur);
 +    }
 +
+     @OnlyIn(Dist.CLIENT)
      private static class Node {
--        public final GuiRenderState.@Nullable Node parent;
--        public GuiRenderState.@Nullable Node up;
++
+         public final GuiRenderState.@Nullable Node parent;
++
+         public GuiRenderState.@Nullable Node up;
 -        public @Nullable List<GuiElementRenderState> elementStates;
 -        public @Nullable List<GuiElementRenderState> glyphStates;
 -        public @Nullable List<GuiItemRenderState> itemStates;
 -        public @Nullable List<GuiTextRenderState> textStates;
 -        public @Nullable List<PictureInPictureRenderState> picturesInPictureStates;
-+        public final GuiRenderState.Node parent;
-+        public GuiRenderState.Node up;
-+        public List<GuiElementRenderState> elementStates;
-+        public List<GuiElementRenderState> glyphStates;
-+        public List<GuiItemRenderState> itemStates;
-+        public List<GuiTextRenderState> textStates;
-+        public List<PictureInPictureRenderState> picturesInPictureStates;
  
 -        private Node(final GuiRenderState.@Nullable Node parent) {
-+        private Node(GuiRenderState.Node parent) {
++        @Nullable
++        public List<GuiElementRenderState> elementStates;
++
++        @Nullable
++        public List<GuiElementRenderState> glyphStates;
++
++        @Nullable
++        public List<GuiItemRenderState> itemStates;
++
++        @Nullable
++        public List<GuiTextRenderState> textStates;
++
++        @Nullable
++        public List<PictureInPictureRenderState> picturesInPictureStates;
++
++        private Node(GuiRenderState.@Nullable Node parent) {
              this.parent = parent;
          }
  
@@ -243,7 +345,7 @@
              if (this.itemStates == null) {
                  this.itemStates = new ArrayList<>();
              }
-@@ -290,7 +312,7 @@
+-
              this.itemStates.add(itemState);
          }
  
@@ -252,7 +354,7 @@
              if (this.textStates == null) {
                  this.textStates = new ArrayList<>();
              }
-@@ -298,7 +320,7 @@
+-
              this.textStates.add(textState);
          }
  
@@ -261,7 +363,7 @@
              if (this.picturesInPictureStates == null) {
                  this.picturesInPictureStates = new ArrayList<>();
              }
-@@ -306,7 +328,7 @@
+-
              this.picturesInPictureStates.add(picturesInPictureState);
          }
  
@@ -270,7 +372,7 @@
              if (this.elementStates == null) {
                  this.elementStates = new ArrayList<>();
              }
-@@ -314,19 +336,48 @@
+-
              this.elementStates.add(blitState);
          }
  
@@ -279,7 +381,7 @@
              if (this.glyphStates == null) {
                  this.glyphStates = new ArrayList<>();
              }
- 
+-
              this.glyphStates.add(glyphState);
          }
 +
@@ -289,36 +391,32 @@
 +            if (this.elementStates != null) {
 +                sb.append("elems: " + this.elementStates.size() + ", ");
      }
- 
--    @OnlyIn(Dist.CLIENT)
 +            if (this.glyphStates != null) {
 +                sb.append("glyphs: " + this.glyphStates.size() + ", ");
 +            }
-+
 +            if (this.itemStates != null) {
 +                sb.append("items: " + this.itemStates.size() + ", ");
 +            }
-+
 +            if (this.textStates != null) {
 +                sb.append("texts: " + this.textStates.size() + ", ");
 +            }
-+
 +            if (this.picturesInPictureStates != null) {
 +                sb.append("pips: " + this.picturesInPictureStates.size() + ", ");
 +            }
-+
 +            if (this.up != null) {
 +                sb.append("up: (" + this.up + "), ");
 +            }
-+
 +            return StrUtils.removeSuffix(sb.toString(), ", ");
 +        }
 +    }
-+
+ 
+     @OnlyIn(Dist.CLIENT)
      public enum TraverseRange {
-         ALL,
-         BEFORE_BLUR,
-         AFTER_BLUR;
+-        ALL,
+-        BEFORE_BLUR,
+-        AFTER_BLUR;
++
++        ALL, BEFORE_BLUR, AFTER_BLUR
      }
 -}
 \ No newline at end of file

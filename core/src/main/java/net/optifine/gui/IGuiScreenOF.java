@@ -3,6 +3,7 @@ package net.optifine.gui;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -38,13 +39,14 @@ public interface IGuiScreenOF extends ContainerEventHandler {
         boolean ret = ContainerEventHandler.super.mouseClicked(eventIn, doubleIn);
         this.setMousePressed(true);
         if (btn != null && btn.active) {
-            if (eventIn.button() == 1 && btn instanceof IOptionControl ioc && ioc.getControlOption() == Config.getGameSettings().GUI_SCALE) {
+            if (eventIn.button() == org.lwjgl.sdl.SDLMouse.SDL_BUTTON_RIGHT && !(btn instanceof AbstractSliderButton)
+                && btn instanceof IOptionControl ioc && ioc.getControlOption() == Config.getGameSettings().GUI_SCALE) {
                 btn.playDownSound(Config.getMinecraft().getSoundManager());
             }
 
-            if (eventIn.button() == 0) {
+            if (eventIn.button() == org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LEFT) {
                 this.actionPerformed(btn);
-            } else if (eventIn.button() == 1) {
+            } else if (eventIn.button() == org.lwjgl.sdl.SDLMouse.SDL_BUTTON_RIGHT) {
                 this.actionPerformedRightClick(btn);
             }
 

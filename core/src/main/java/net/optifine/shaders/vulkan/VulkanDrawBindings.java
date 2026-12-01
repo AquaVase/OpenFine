@@ -1,10 +1,10 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.vulkan.VulkanGpuBuffer;
-import com.mojang.blaze3d.vulkan.VulkanGpuTextureView;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import java.nio.LongBuffer;
 import java.util.Map;
 import org.lwjgl.system.MemoryStack;
@@ -60,7 +60,9 @@ public class VulkanDrawBindings implements AutoCloseable {
             if (program.uniforms().getUniformSize() > 0) {
                 try (var mapping = this.device.createCommandEncoder().transientMemory().allocateGpuMapped(program.uniforms().getUniformSize(),
                          this.device.getDeviceInfo().limits().minUniformOffsetAlignment(), GpuBuffer.USAGE_UNIFORM)) {
-                    for (var resolved : program.uniforms().getDrawBindings()) {
+                    var bindings = program.uniforms().getDrawBindings();
+                    for (int i = 0; i < bindings.size(); i++) {
+                        var resolved = bindings.get(i);
                         if (resolved.uniform() != null) {
                             resolved.uniform().copyTo(mapping.data(), resolved.uniformOffset());
                         }
@@ -69,7 +71,9 @@ public class VulkanDrawBindings implements AutoCloseable {
                 }
             }
             VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(program.source().getBindings().size(), stack);
-            for (var resolved : program.uniforms().getDrawBindings()) {
+            var bindings = program.uniforms().getDrawBindings();
+            for (int i = 0; i < bindings.size(); i++) {
+                var resolved = bindings.get(i);
                 VulkanShaderProgram.Binding binding = resolved.source();
                 VkWriteDescriptorSet write = writes.get().sType$Default().dstSet(this.set).dstBinding(binding.binding())
                     .descriptorType(binding.descriptorType()).descriptorCount(binding.count());

@@ -1,7 +1,6 @@
 package net.optifine.shaders.uniform;
 
 import org.joml.Vector3f;
-import org.lwjgl.opengl.GL20;
 
 public class ShaderUniform3f extends ShaderUniformBase {
     private float[][] programValues;
@@ -26,9 +25,7 @@ public class ShaderUniform3f extends ShaderUniformBase {
             int location = this.getLocation();
             if (location >= 0) {
                 flushRenderBuffers();
-                if (!this.setVulkanFloat(valueOld)) {
-                    GL20.glUniform3f(location, v0, v1, v2);
-                }
+                this.uploadFloat(location, valueOld);
                 this.checkGLError();
             }
         }

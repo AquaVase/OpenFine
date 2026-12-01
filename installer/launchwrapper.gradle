@@ -1,0 +1,107 @@
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Label
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath 'org.ow2.asm:asm:9.10.1' }
+}
+
+// LaunchWrapper 2.3 already treats transformed Minecraft and Blaze3D packages as
+// mutable. RenderPearl was split out of Blaze3D in 26.3 and needs the same rule.
+def generated = layout.buildDirectory.dir('generated/launchwrapper')
+def launcherFile = generated.map { it.file('launchwrapper-of-2.4.jar') }
+def prepareLauncher = tasks.register('generateLaunchwrapper') {
+    inputs.file('src/main/resources/launchwrapper-of-2.3.jar')
+    outputs.dir(generated)
+    doLast {
+        def output = launcherFile.get().asFile
+        output.parentFile.mkdirs()
+        int replacements = 0
+        new ZipFile(file('src/main/resources/launchwrapper-of-2.3.jar')).withCloseable { base ->
+            new ZipOutputStream(new FileOutputStream(output)).withCloseable { archive ->
+                base.entries().each { entry ->
+                    byte[] bytes = base.getInputStream(entry).withCloseable { it.bytes }
+                    if (entry.name == 'net/minecraft/launchwrapper/LaunchClassLoader.class') {
+                        def writer = new ClassWriter(ClassWriter.COMPUTE_MAXS)
+                        def owner = 'net/minecraft/launchwrapper/LaunchClassLoader'
+                        def helper = 'openfineMutableGamePackage'
+                        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9, writer) {
+                            @Override
+                            MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                                def method = super.visitMethod(access, name, descriptor, signature, exceptions)
+                                if (name != 'findClass') return method
+                                return new MethodVisitor(Opcodes.ASM9, method) {
+                                    boolean blaze3dPrefix
+                                    @Override
+                                    void visitLdcInsn(Object value) {
+                                        blaze3dPrefix = value == 'com.mojang.blaze3d.'
+                                        super.visitLdcInsn(value)
+                                    }
+                                    @Override
+                                    void visitMethodInsn(int opcode, String methodOwner, String methodName, String methodDescriptor, boolean isInterface) {
+                                        if (blaze3dPrefix && methodOwner == 'java/lang/String' && methodName == 'startsWith') {
+                                            super.visitMethodInsn(Opcodes.INVOKESTATIC, owner, helper,
+                                                '(Ljava/lang/String;Ljava/lang/String;)Z', false)
+                                            replacements++
+                                        } else super.visitMethodInsn(opcode, methodOwner, methodName, methodDescriptor, isInterface)
+                                        blaze3dPrefix = false
+                                    }
+                                }
+                            }
+                            @Override
+                            void visitEnd() {
+                                def method = super.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, helper,
+                                    '(Ljava/lang/String;Ljava/lang/String;)Z', null, null)
+                                def renderpearl = new Label()
+                                method.visitCode()
+                                method.visitVarInsn(Opcodes.ALOAD, 0)
+                                method.visitVarInsn(Opcodes.ALOAD, 1)
+                                method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, 'java/lang/String', 'startsWith', '(Ljava/lang/String;)Z', false)
+                                method.visitJumpInsn(Opcodes.IFEQ, renderpearl)
+                                method.visitInsn(Opcodes.ICONST_1)
+                                method.visitInsn(Opcodes.IRETURN)
+                                method.visitLabel(renderpearl)
+                                method.visitFrame(Opcodes.F_SAME, 0, null, 0, null)
+                                method.visitVarInsn(Opcodes.ALOAD, 0)
+                                method.visitLdcInsn('com.mojang.renderpearl.')
+                                method.visitMethodInsn(Opcodes.INVOKEVIRTUAL, 'java/lang/String', 'startsWith', '(Ljava/lang/String;)Z', false)
+                                method.visitInsn(Opcodes.IRETURN)
+                                method.visitMaxs(2, 2)
+                                method.visitEnd()
+                                super.visitEnd()
+                            }
+                        }, 0)
+                        bytes = writer.toByteArray()
+                    }
+                    def target = new ZipEntry(entry.name)
+                    target.time = 0
+                    archive.putNextEntry(target)
+                    archive.write(bytes)
+                    archive.closeEntry()
+                }
+            }
+        }
+        if (replacements != 1) throw new GradleException("Expected one Blaze3D signer rule; found ${replacements}")
+        new File(output.parentFile, 'launchwrapper-of.txt').setText('2.4\n', 'US-ASCII')
+    }
+}
+ext.launchwrapperArchive = files(launcherFile).builtBy(prepareLauncher)
+sourceSets.main.resources.srcDir(generated)
+tasks.named('processResources') {
+    dependsOn prepareLauncher
+    exclude 'launchwrapper-of-2.3.jar'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+// The source 2.3 descriptor is replaced by the generated 2.4 descriptor.
+tasks.named('processResources') {
+    eachFile { details ->
+        if (details.name == 'launchwrapper-of.txt' && details.file.parentFile.name == 'resources') details.exclude()
+    }
+}

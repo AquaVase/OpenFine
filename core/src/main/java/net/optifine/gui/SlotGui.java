@@ -193,7 +193,7 @@ public abstract class SlotGui extends AbstractContainerEventHandler implements N
         this.updateScrollingState(mouseX, mouseY, button);
         if (this.isVisible() && this.isMouseInList(mouseX, mouseY)) {
             int i = this.getItemAtPosition(mouseX, mouseY);
-            if (i == -1 && button == 0) {
+            if (i == -1 && button == org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LEFT) {
                 this.clickedHeader((int)(mouseX - (this.x0 + this.width / 2 - this.getRowWidth() / 2)), (int)(mouseY - this.y0) + (int)this.yScroll - 4);
                 return true;
             }
@@ -277,10 +277,10 @@ public abstract class SlotGui extends AbstractContainerEventHandler implements N
             return false;
         } else if (super.keyPressed(eventIn)) {
             return true;
-        } else if (eventIn.key() == 264) {
+        } else if (eventIn.key() == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_DOWN) {
             this.moveSelection(1);
             return true;
-        } else if (eventIn.key() == 265) {
+        } else if (eventIn.key() == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_UP) {
             this.moveSelection(-1);
             return true;
         } else {

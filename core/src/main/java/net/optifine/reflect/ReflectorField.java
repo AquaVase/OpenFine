@@ -1,13 +1,18 @@
 package net.optifine.reflect;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import net.optifine.util.UnsafeUtils;
 
 public class ReflectorField implements IResolvable {
-    private IFieldLocator fieldLocator = null;
-    private boolean checked = false;
-    private Field targetField = null;
+    private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
+    private static final Access MISSING = new Access(null, null, null);
+    private static final Access DEACTIVATED = new Access(null, null, null);
+    private final IFieldLocator fieldLocator;
+    private volatile Access access;
 
     public ReflectorField(ReflectorClass reflectorClass, String targetFieldName) {
         this(new FieldLocatorName(reflectorClass, targetFieldName));
@@ -31,22 +36,62 @@ public class ReflectorField implements IResolvable {
     }
 
     public Field getTargetField() {
-        if (this.checked) {
-            return this.targetField;
-        }
-
-        this.checked = true;
-        this.targetField = this.fieldLocator.getField();
-        if (this.targetField != null) {
-            this.targetField.setAccessible(true);
-        }
-
-        return this.targetField;
+        return this.getAccess().field();
     }
 
-    public void deactivate() {
-        this.checked = true;
-        this.targetField = null;
+    Access getAccess() {
+        Access current = this.access;
+        return current == null ? this.resolveAccess() : current;
+    }
+
+    private Access resolveAccess() {
+        Access resolved = MISSING;
+        try {
+            Field field = this.fieldLocator.getField();
+            if (field != null) {
+                field.trySetAccessible();
+                resolved = new Access(field, makeGetter(field), makeSetter(field));
+            }
+        } finally {
+            synchronized (this) {
+                if (this.access == null || (this.access == MISSING && resolved != MISSING)) {
+                    this.access = resolved;
+                }
+            }
+        }
+
+        return this.access;
+    }
+
+    private static MethodHandle makeGetter(Field field) {
+        try {
+            MethodHandle getter = withReceiver(LOOKUP.unreflectGetter(field), field);
+            Class<?> fieldType = field.getType();
+            return getter.asType(MethodType.methodType(fieldType.isPrimitive() ? fieldType : Object.class, Object.class));
+        } catch (IllegalAccessException | RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    private static MethodHandle makeSetter(Field field) {
+        if (Modifier.isFinal(field.getModifiers())) {
+            return null;
+        }
+
+        try {
+            MethodHandle setter = withReceiver(LOOKUP.unreflectSetter(field), field);
+            return setter.asType(MethodType.methodType(void.class, Object.class, field.getType()));
+        } catch (IllegalAccessException | RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    private static MethodHandle withReceiver(MethodHandle handle, Field field) {
+        return Modifier.isStatic(field.getModifiers()) ? MethodHandles.dropArguments(handle, 0, Object.class) : handle;
+    }
+
+    public synchronized void deactivate() {
+        this.access = DEACTIVATED;
     }
 
     public Object getValue() {
@@ -66,12 +111,52 @@ public class ReflectorField implements IResolvable {
     }
 
     public void setStaticIntUnsafe(int value) {
-        if (this.exists()) {
-            if (this.targetField.getType() == int.class) {
-                if (Modifier.isStatic(this.targetField.getModifiers())) {
-                    UnsafeUtils.setStaticInt(this.targetField, value);
-                }
+        Field field = this.getTargetField();
+        if (field != null && field.getType() == int.class && Modifier.isStatic(field.getModifiers())) {
+            UnsafeUtils.setStaticInt(field, value);
+        }
+    }
+
+    record Access(Field field, MethodHandle getter, MethodHandle setter) {
+        Object get(Object receiver) throws Throwable {
+            return this.getter == null ? this.field.get(receiver) : (Object)this.getter.invoke(receiver);
+        }
+
+        boolean getBoolean(Object receiver) throws Throwable {
+            return this.getter == null || this.field.getType() != boolean.class
+                ? this.field.getBoolean(receiver) : (boolean)this.getter.invokeExact(receiver);
+        }
+
+        float getFloat(Object receiver) throws Throwable {
+            return this.hasPrimitiveGetter() ? (float)this.getter.invoke(receiver) : this.field.getFloat(receiver);
+        }
+
+        int getInt(Object receiver) throws Throwable {
+            return this.hasPrimitiveGetter() ? (int)this.getter.invoke(receiver) : this.field.getInt(receiver);
+        }
+
+        long getLong(Object receiver) throws Throwable {
+            return this.hasPrimitiveGetter() ? (long)this.getter.invoke(receiver) : this.field.getLong(receiver);
+        }
+
+        void set(Object receiver, Object value) throws Throwable {
+            if (this.setter == null) {
+                this.field.set(receiver, value);
+            } else {
+                this.setter.invoke(receiver, value);
             }
+        }
+
+        void setInt(Object receiver, int value) throws Throwable {
+            if (this.setter == null || !this.field.getType().isPrimitive()) {
+                this.field.setInt(receiver, value);
+            } else {
+                this.setter.invoke(receiver, value);
+            }
+        }
+
+        private boolean hasPrimitiveGetter() {
+            return this.getter != null && this.field.getType().isPrimitive();
         }
     }
 

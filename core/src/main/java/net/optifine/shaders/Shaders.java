@@ -1,20 +1,14 @@
 package net.optifine.shaders;
 
-import com.mojang.blaze3d.PrimitiveTopology;
+import net.optifine.shaders.backend.ShaderRenderState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.opengl.GlDebugLabel;
-import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.RenderPass;
-import com.mojang.blaze3d.systems.RenderPassDescriptor;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormatElement;
 import com.mojang.math.Axis;
-import java.awt.Dimension;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -27,7 +21,6 @@ import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -52,7 +45,6 @@ import net.minecraft.client.Options;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DynamicUniforms;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.Lightmap;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
@@ -64,7 +56,6 @@ import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.MipmapStrategy;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
 import net.minecraft.core.BlockPos;
@@ -106,7 +97,6 @@ import net.optifine.shaders.config.MacroProcessor;
 import net.optifine.shaders.config.MacroState;
 import net.optifine.shaders.config.PropertyDefaultFastFancyOff;
 import net.optifine.shaders.config.PropertyDefaultTrueFalse;
-import net.optifine.shaders.config.RenderScale;
 import net.optifine.shaders.config.ScreenShaderOptions;
 import net.optifine.shaders.config.ShaderLine;
 import net.optifine.shaders.config.ShaderOption;
@@ -127,9 +117,7 @@ import net.optifine.shaders.uniform.ShaderUniformM3;
 import net.optifine.shaders.uniform.ShaderUniformM4;
 import net.optifine.shaders.uniform.ShaderUniforms;
 import net.optifine.shaders.uniform.Smoother;
-import net.optifine.shaders.vulkan.VulkanProgramUniforms;
-import net.optifine.shaders.vulkan.VulkanShaderRuntime;
-import net.optifine.shaders.vulkan.VulkanTransparency;
+import net.optifine.shaders.backend.*;
 import net.optifine.texture.InternalFormat;
 import net.optifine.texture.PixelFormat;
 import net.optifine.texture.PixelType;
@@ -153,26 +141,13 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.opengl.ARBGeometryShader4;
-import org.lwjgl.opengl.EXTGeometryShader4;
-import org.lwjgl.opengl.GL;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GL43;
-import org.lwjgl.opengl.GLCapabilities;
-import org.lwjgl.opengl.KHRDebug;
-import org.lwjgl.system.APIUtil;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 
 public class Shaders {
     static Minecraft mc;
     static GameRenderer entityRenderer;
-    static GlDebugLabel debugLabels;
+    static ShaderDebugLabels debugLabels;
     static boolean isZZeroOne;
     public static boolean isShaderPackInitialized = false;
-    public static GLCapabilities capabilities;
     public static String glVersionString;
     public static String glVendorString;
     public static String glRendererString;
@@ -445,6 +420,9 @@ public class Shaders {
     public static final Program ProgramShadow = programs.makeShadow("shadow", ProgramNone);
     public static final Program ProgramShadowSolid = programs.makeShadow("shadow_solid", ProgramShadow);
     public static final Program ProgramShadowCutout = programs.makeShadow("shadow_cutout", ProgramShadow);
+    public static final Program ProgramShadowWater = programs.makeShadow("shadow_water", ProgramShadow);
+    public static final Program ProgramShadowEntities = programs.makeShadow("shadow_entities", ProgramShadow);
+    public static final Program ProgramShadowBlock = programs.makeShadow("shadow_block", ProgramShadow);
     public static final Program[] ProgramsShadowcomp = programs.makeShadowcomps("shadowcomp", 100);
     public static final Program[] ProgramsPrepare = programs.makePrepares("prepare", 100);
     public static final Program ProgramBasic = programs.makeGbuffers("gbuffers_basic", ProgramNone);
@@ -497,7 +475,6 @@ public class Shaders {
     public static boolean configCloudShadow = false;
     public static float configHandDepthMul = 0.125F;
     public static float configRenderResMul = 1.0F;
-    public static boolean configLayeredTransparency = true;
     public static float configShadowResMul = 1.0F;
     public static int configTexMinFilB = 0;
     public static int configTexMinFilN = 0;
@@ -613,6 +590,8 @@ public class Shaders {
     static final FloatBuffer projectionMatrix = nextFloatBuffer(16);
     static final Matrix4f lastGbufferModelView = new Matrix4f();
     static final Matrix4f lastGbufferProjection = new Matrix4f();
+    private static final Matrix4f modelViewInverseScratch = new Matrix4f();
+    private static final Matrix3f normalMatrixScratch = new Matrix3f();
     static final FloatBuffer gbufferPreviousProjection = nextFloatBuffer(16);
     static final FloatBuffer gbufferPreviousModelView = nextFloatBuffer(16);
     static final FloatBuffer tempMatrixDirectBuffer = nextFloatBuffer(16);
@@ -621,8 +600,6 @@ public class Shaders {
     static final DrawBuffers sfbDrawBuffers = new DrawBuffers("sfbDrawBuffers", 16, 8);
     static final DrawBuffers drawBuffersNone = new DrawBuffers("drawBuffersNone", 16, 8).limit(0);
     static final DrawBuffers[] drawBuffersColorAtt = makeDrawBuffersColorSingle(16);
-    static boolean glDebugGroups;
-    static boolean glDebugGroupProgram;
     public static final Matrix4f MATRIX_IDENTITY = MathUtils.makeMatrixIdentity();
     static Map<Block, Integer> mapBlockToEntityData;
     private static final String[] formatNames = new String[]{
@@ -832,9 +809,6 @@ public class Shaders {
             case RENDER_RES_MUL:
                 configRenderResMul = Config.parseFloat(str, 1.0F);
                 break;
-            case LAYERED_TRANSPARENCY:
-                configLayeredTransparency = Config.parseBoolean(str, true);
-                break;
             case SHADOW_RES_MUL:
                 configShadowResMul = Config.parseFloat(str, 1.0F);
                 break;
@@ -916,8 +890,6 @@ public class Shaders {
                 return Boolean.toString(configSpecularMap);
             case RENDER_RES_MUL:
                 return Float.toString(configRenderResMul);
-            case LAYERED_TRANSPARENCY:
-                return Boolean.toString(configLayeredTransparency);
             case SHADOW_RES_MUL:
                 return Float.toString(configShadowResMul);
             case HAND_DEPTH_MUL:
@@ -1030,6 +1002,7 @@ public class Shaders {
         if (mc.levelRenderer != null) {
             mc.levelRenderer.resumeChunkUpdates();
             mc.levelExtractor.resetSampler();
+            if (formatChanged || oldLightingChanged) mc.levelExtractor.allChanged();
         }
 
         if ((formatChanged || oldLightingChanged) && mc.getResourceManager() != null) {
@@ -1549,27 +1522,10 @@ public class Shaders {
         return -1;
     }
 
-    private static void bindCustomTextures(ICustomTexture[] cts) {
-        if (cts != null) {
-            for (int i = 0; i < cts.length; i++) {
-                ICustomTexture ct = cts[i];
-                if (Config.isVulkan()) {
-                    ct.bindVulkan();
-                    continue;
-                }
-                GlStateManager._activeTexture(33984 + ct.getTextureUnit());
-                int texId = ct.getTextureId();
-                int target = ct.getTarget();
-                if (target == 3553) {
-                    GlStateManager._bindTexture(texId);
-                } else {
-                    GL11.glBindTexture(target, texId);
-                }
-            }
-
-            if (!Config.isVulkan()) {
-                GlStateManager._activeTexture(33984);
-            }
+    private static void bindCustomTextures(ICustomTexture[] textures) {
+        if (textures != null) {
+            for (ICustomTexture texture : textures) ShaderBackends.get().draw().bindCustomTexture(texture);
+            ShaderBackends.get().draw().activateBaseTexture();
         }
     }
 
@@ -1830,19 +1786,13 @@ public class Shaders {
     }
 
     public static int checkFramebufferStatus(String location) {
-        if (Config.isVulkan()) {
-            return 36053;
-        }
-        int status = GL43.glCheckFramebufferStatus(36160);
-        if (status != 36053) {
-            SMCLog.severe("FramebufferStatus 0x%04X at '%s'", status, location);
-        }
-
+        int status = ShaderBackends.get().framebufferStatus();
+        if (status != 36053) SMCLog.severe("FramebufferStatus 0x%04X at '%s'", status, location);
         return status;
     }
 
     public static int checkGLError(String location) {
-        int errorCode = GlStateManager._getError();
+        int errorCode = ShaderBackends.get().getError();
         if (errorCode != 0 && GlErrors.isEnabled(errorCode)) {
             String errorText = Config.getGlErrorString(errorCode);
             String shadersInfo = getErrorInfo(errorCode, location);
@@ -1860,7 +1810,7 @@ public class Shaders {
     private static String getErrorInfo(int errorCode, String location) {
         StringBuilder sb = new StringBuilder();
         if (errorCode == 1286) {
-            int statusCode = GL43.glCheckFramebufferStatus(36160);
+            int statusCode = ShaderBackends.get().framebufferStatus();
             String statusText = getFramebufferStatusText(statusCode);
             String info = ", fbStatus: " + statusCode + " (" + statusText + ")";
             sb.append(info);
@@ -1950,40 +1900,12 @@ public class Shaders {
     public static void startup(Minecraft mc) {
         checkShadersModInstalled();
         Shaders.mc = mc;
-        if (Config.isVulkan()) {
-            var info = RenderSystem.getDevice().getDeviceInfo();
-            glVersionString = info.driverInfo();
-            glVendorString = info.vendorName();
-            glRendererString = info.name();
-            isZZeroOne = true;
-            hasGlGenMipmap = true;
-            loadConfig();
-            return;
-        }
-        capabilities = GL.getCapabilities();
-        glVersionString = GL11.glGetString(7938);
-        glVendorString = GL11.glGetString(7936);
-        glRendererString = GL11.glGetString(7937);
-        SMCLog.info("OpenGL Version: " + glVersionString);
-        SMCLog.info("Vendor:  " + glVendorString);
-        SMCLog.info("Renderer: " + glRendererString);
-        SMCLog.info(
-            "Capabilities: "
-                + (capabilities.OpenGL20 ? " 2.0 " : " - ")
-                + (capabilities.OpenGL21 ? " 2.1 " : " - ")
-                + (capabilities.OpenGL30 ? " 3.0 " : " - ")
-                + (capabilities.OpenGL32 ? " 3.2 " : " - ")
-                + (capabilities.OpenGL40 ? " 4.0 " : " - ")
-        );
-        SMCLog.info("GL_MAX_DRAW_BUFFERS: " + GL43.glGetInteger(34852));
-        SMCLog.info("GL_MAX_COLOR_ATTACHMENTS: " + GL43.glGetInteger(36063));
-        SMCLog.info("GL_MAX_TEXTURE_IMAGE_UNITS: " + GL43.glGetInteger(34930));
-        hasGlGenMipmap = capabilities.OpenGL30;
-        glDebugGroups = Boolean.getBoolean("gl.debug.groups") && capabilities.GL_KHR_debug;
-        if (glDebugGroups) {
-            SMCLog.info("glDebugGroups: true");
-        }
-
+        var info = ShaderBackends.get().startup();
+        glVersionString = info.version();
+        glVendorString = info.vendor();
+        glRendererString = info.renderer();
+        hasGlGenMipmap = info.mipmaps();
+        isZZeroOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
         loadConfig();
     }
 
@@ -2081,12 +2003,9 @@ public class Shaders {
         return shaderPackParticlesBeforeDeferred.isTrue();
     }
 
-    private static OpenGlCompilationBatch shaderCompilation;
-
     public static void init() {
         isZZeroOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
         if (!isShaderPackInitialized) {
-            VulkanTransparency.configure(shaderPack);
             checkGLError("Shaders.init pre");
             if (getShaderPackName() != null) {
             }
@@ -2149,20 +2068,8 @@ public class Shaders {
             }
 
             loadShaderPackDynamicProperties();
-            int vaoPrev = 0;
-            int vaoTemp = 0;
-            if (!Config.isVulkan()) {
-                vaoPrev = GL43.glGetInteger(34229);
-                vaoTemp = GlStateManager._glGenVertexArrays();
-                GlStateManager._glBindVertexArray(vaoTemp);
-            }
-
-            VulkanShaderRuntime runtime = Config.isVulkan() ? VulkanShaderRuntime.getInstance() : null;
-            if (runtime != null) {
-                runtime.beginCompilation();
-            } else {
-                shaderCompilation = new OpenGlCompilationBatch();
-            }
+            var compiler = ShaderBackends.get().programs();
+            compiler.beginCompilation();
             long compilationStart = System.nanoTime();
             try {
                 for (int i = 0; i < ProgramsAll.length; i++) {
@@ -2202,20 +2109,9 @@ public class Shaders {
                     }
                 }
     
-                if (runtime != null) {
-                    runtime.finishCompilation();
-                } else {
-                    shaderCompilation.finish();
-                }
+                compiler.finishCompilation();
             } finally {
-                if (runtime != null) {
-                    runtime.cancelCompilation();
-                } else {
-                    shaderCompilation.close();
-                    shaderCompilation = null;
-                    GlStateManager._glBindVertexArray(vaoPrev);
-                    GlStateManager.deleteVertexArrays(vaoTemp);
-                }
+                compiler.endCompilation();
             }
             SMCLog.info("Shader programs prepared and compiled in %.3f seconds", (System.nanoTime() - compilationStart) / 1.0E9);
             for (Program p : ProgramsAll) {
@@ -2243,7 +2139,7 @@ public class Shaders {
             SMCLog.info("usedColorAttachs: " + usedColorAttachs);
             SMCLog.info("usedDrawBuffers: " + usedDrawBuffers);
             SMCLog.info("bindImageTextures: " + bindImageTextures);
-            int maxDrawBuffers = Config.isVulkan() ? RenderSystem.getDevice().getDeviceInfo().limits().maxColorAttachments() : GL43.glGetInteger(34852);
+            int maxDrawBuffers = ShaderBackends.get().maxDrawBuffers();
             if (usedDrawBuffers > maxDrawBuffers) {
                 printChatAndLogError("[Shaders] Error: Not enough draw buffers, needed: " + usedDrawBuffers + ", available: " + maxDrawBuffers);
                 usedDrawBuffers = maxDrawBuffers;
@@ -2285,12 +2181,7 @@ public class Shaders {
             }
 
             prepareCelectialRotate(RenderSystem.getModelViewMatrix(), 0.0F);
-            if (!Config.isVulkan()) {
-                int maxTextureUnits = GL43.glGetInteger(34930);
-                for (int i = 0; i < maxTextureUnits; i++) {
-                    GlStateManager.bindSampler(i, 0);
-                }
-            }
+            ShaderBackends.get().draw().resetSamplers();
 
             isShaderPackInitialized = true;
             loadEntityDataMap();
@@ -2300,12 +2191,12 @@ public class Shaders {
     }
 
     private static void initDrawBuffers(Program p) {
-        int maxDrawBuffers = Config.isVulkan() ? RenderSystem.getDevice().getDeviceInfo().limits().maxColorAttachments() : GL43.glGetInteger(34852);
+        int maxDrawBuffers = ShaderBackends.get().maxDrawBuffers();
         Arrays.fill(p.getToggleColorTextures(), false);
         if (p == ProgramFinal) {
             p.setDrawBuffers(null);
         } else if (p.getId() == 0) {
-            if (p == ProgramShadow) {
+            if (p.getProgramStage() == ProgramStage.SHADOW) {
                 p.setDrawBuffers(drawBuffersNone);
             } else {
                 p.setDrawBuffers(drawBuffersColorAtt[0]);
@@ -2313,7 +2204,7 @@ public class Shaders {
         } else {
             String[] drawBufSettings = p.getDrawBufSettings();
             if (drawBufSettings == null) {
-                if (p != ProgramShadow && p != ProgramShadowSolid && p != ProgramShadowCutout) {
+                if (p.getProgramStage() != ProgramStage.SHADOW) {
                     p.setDrawBuffers(dfbDrawBuffers);
                     usedDrawBuffers = Math.min(usedColorBuffers, maxDrawBuffers);
                     Arrays.fill(p.getToggleColorTextures(), 0, usedColorBuffers, true);
@@ -2365,7 +2256,7 @@ public class Shaders {
     private static int getDrawBuffer(Program p, String str) {
         int drawBuffer = 0;
         int ca = Config.parseInt(str, -1);
-        if (p == ProgramShadow) {
+        if (p.getProgramStage() == ProgramStage.SHADOW) {
             if (ca >= 0 && ca < 2) {
                 drawBuffer = 36064 + ca;
                 usedShadowColorBuffers = Math.max(usedShadowColorBuffers, ca + 1);
@@ -2445,172 +2336,18 @@ public class Shaders {
 
     private static void setupProgram(Program program, String vShaderPath, String gShaderPath, String fShaderPath) {
         checkGLError("pre setupProgram");
-        progUseEntityAttrib = false;
-        progUseMidTexCoordAttrib = false;
-        progUseTangentAttrib = false;
-        progUseVelocityAttrib = false;
-        progUseMidBlockAttrib = false;
+        progUseEntityAttrib = progUseMidTexCoordAttrib = progUseTangentAttrib = progUseVelocityAttrib = progUseMidBlockAttrib = false;
         int gShader = createGeomShader(program, gShaderPath);
         int vShader = createVertShader(program, vShaderPath, gShader != 0);
         int fShader = createFragShader(program, fShaderPath);
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime runtime = VulkanShaderRuntime.getInstance();
-            try {
-                if (vShader != 0 || gShader != 0 || fShader != 0) {
-                    int id = runtime.linkProgram(program.getName(), vShader, gShader, fShader);
-                    program.setId(id);
-                    program.setRef(id);
-                    if (gShader != 0) {
-                        hasGeometryShaders = true;
-                        if (program.getProgramStage() == ProgramStage.SHADOW) {
-                            hasShadowGeometryShaders = true;
-                        }
-                    }
-                    if (program.getProgramStage() == ProgramStage.SHADOW && program.getCountInstances() > 1) {
-                        hasShadowInstancing = true;
-                    }
-                }
-            } finally {
-                runtime.deleteShader(vShader);
-                runtime.deleteShader(gShader);
-                runtime.deleteShader(fShader);
-            }
-            return;
-        }
-
-        if (vShader != 0 || gShader != 0 || fShader != 0) {
-            Config.sleep(1L);
-            checkGLError("create");
-            int programid = GL43.glCreateProgram();
-            checkGLError("create");
-            if (vShader != 0) {
-                GL43.glAttachShader(programid, vShader);
-                checkGLError("attach");
-                if (program.getProgramStage() == ProgramStage.SHADOW && program.getCountInstances() > 1) {
-                    hasShadowInstancing = true;
-                }
-            }
-
-            if (gShader != 0) {
-                GL43.glAttachShader(programid, gShader);
-                checkGLError("attach");
-                if (progArbGeometryShader4) {
-                    ARBGeometryShader4.glProgramParameteriARB(programid, 36315, 4);
-                    ARBGeometryShader4.glProgramParameteriARB(programid, 36316, 5);
-                    ARBGeometryShader4.glProgramParameteriARB(programid, 36314, progMaxVerticesOut);
-                    checkGLError("arbGeometryShader4");
-                }
-
-                if (progExtGeometryShader4) {
-                    EXTGeometryShader4.glProgramParameteriEXT(programid, 36315, 4);
-                    EXTGeometryShader4.glProgramParameteriEXT(programid, 36316, 5);
-                    EXTGeometryShader4.glProgramParameteriEXT(programid, 36314, progMaxVerticesOut);
-                    checkGLError("extGeometryShader4");
-                }
-
-                hasGeometryShaders = true;
-                if (program.getProgramStage() == ProgramStage.SHADOW) {
-                    hasShadowGeometryShaders = true;
-                }
-            }
-
-            if (fShader != 0) {
-                GL43.glAttachShader(programid, fShader);
-                checkGLError("attach");
-
-                for (int i = 0; i < 8; i++) {
-                    GL43.glBindFragDataLocation(programid, i, "outColor" + i);
-                }
-
-                checkGLError("bindDataLocation");
-            }
-
-            VertexFormat vertexFormat = DefaultVertexFormat.ENTITY_VANILLA;
-            List<VertexFormatElement> elements = vertexFormat.getElements();
-
-            for (int i = 0; i < elements.size(); i++) {
-                VertexFormatElement element = elements.get(i);
-                int attributeIndex = element.attributeIndex();
-                if (attributeIndex >= 0) {
-                    String nameOf = "va" + element.name();
-                    GL43.glBindAttribLocation(programid, attributeIndex, nameOf);
-                }
-            }
-
-            if (progUseEntityAttrib) {
-                GL43.glBindAttribLocation(programid, entityAttrib, "mc_Entity");
-                checkGLError("mc_Entity");
-            }
-
-            if (progUseMidTexCoordAttrib) {
-                GL43.glBindAttribLocation(programid, midTexCoordAttrib, "mc_midTexCoord");
-                checkGLError("mc_midTexCoord");
-            }
-
-            if (progUseTangentAttrib) {
-                GL43.glBindAttribLocation(programid, tangentAttrib, "at_tangent");
-                checkGLError("at_tangent");
-            }
-
-            if (progUseVelocityAttrib) {
-                GL43.glBindAttribLocation(programid, velocityAttrib, "at_velocity");
-                checkGLError("at_velocity");
-            }
-
-            if (progUseMidBlockAttrib) {
-                GL43.glBindAttribLocation(programid, midBlockAttrib, "at_midBlock");
-                checkGLError("at_midBlock");
-            }
-
-            GL43.glLinkProgram(programid);
-            program.setId(programid);
-            program.setRef(programid);
-            completeCompilation(() -> finishProgram(program, programid, vShader, gShader, fShader));
-        }
-    }
-
-    private static void finishProgram(Program program, int programid, int vShader, int gShader, int fShader) {
-        if (GL43.glGetProgrami(programid, 35714) != 1) {
-            SMCLog.severe("Error linking program: " + programid + " (" + program.getName() + ")");
-        }
-
-        printProgramLogInfo(programid, program.getName());
-        if (vShader != 0) {
-            GL43.glDetachShader(programid, vShader);
-            deleteShader(vShader);
-        }
-
         if (gShader != 0) {
-            GL43.glDetachShader(programid, gShader);
-            deleteShader(gShader);
+            hasGeometryShaders = true;
+            if (program.getProgramStage() == ProgramStage.SHADOW) hasShadowGeometryShaders = true;
         }
-
-        if (fShader != 0) {
-            GL43.glDetachShader(programid, fShader);
-            deleteShader(fShader);
-        }
-
-        debugLabels.applyLabelProgram(programid, program.getName().equals("") ? "none" : program.getName());
-        useProgram(program);
-        GL43.glValidateProgram(programid);
-        useProgram(ProgramNone);
-        printProgramLogInfo(programid, program.getName());
-        int valid = GL43.glGetProgrami(programid, 35715);
-        if (valid != 1) {
-            String Q = "\"";
-            printChatAndLogError("[Shaders] Error: Invalid program " + Q + program.getName() + Q);
-            GL43.glDeleteProgram(programid);
-            int var14 = 0;
-            program.resetId();
-        }
-    }
-
-    private static void completeCompilation(Runnable completion) {
-        if (shaderCompilation != null) {
-            shaderCompilation.defer(completion);
-        } else {
-            completion.run();
-        }
+        if ((vShader != 0 || gShader != 0 || fShader != 0) && program.getProgramStage() == ProgramStage.SHADOW && program.getCountInstances() > 1) hasShadowInstancing = true;
+        ShaderBackends.get().programs().linkGraphics(program, vShader, gShader, fShader,
+            new ShaderLinkOptions(progUseEntityAttrib, progUseMidTexCoordAttrib, progUseTangentAttrib, progUseVelocityAttrib,
+                progUseMidBlockAttrib, progArbGeometryShader4, progExtGeometryShader4, progMaxVerticesOut));
     }
 
     public static boolean isTerrain(Program program) {
@@ -2644,62 +2381,8 @@ public class Shaders {
         return list.toArray(new ComputeProgram[list.size()]);
     }
 
-    private static void setupComputeProgram(ComputeProgram program, String cShaderPath) {
-        checkGLError("pre setupProgram");
-        int cShader = createCompShader(program, cShaderPath);
-        checkGLError("create");
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime runtime = VulkanShaderRuntime.getInstance();
-            try {
-                if (cShader != 0) {
-                    int id = runtime.linkProgram(program.getName(), cShader);
-                    program.setId(id);
-                    program.setRef(id);
-                }
-            } finally {
-                runtime.deleteShader(cShader);
-            }
-            return;
-        }
-
-        if (cShader != 0) {
-            int programid = GL43.glCreateProgram();
-            checkGLError("create");
-            if (cShader != 0) {
-                GL43.glAttachShader(programid, cShader);
-                checkGLError("attach");
-            }
-
-            GL43.glLinkProgram(programid);
-            program.setId(programid);
-            program.setRef(programid);
-            completeCompilation(() -> finishComputeProgram(program, programid, cShader));
-        }
-    }
-
-    private static void finishComputeProgram(ComputeProgram program, int programid, int cShader) {
-        if (GL43.glGetProgrami(programid, 35714) != 1) {
-            SMCLog.severe("Error linking program: " + programid + " (" + program.getName() + ")");
-        }
-
-        printProgramLogInfo(programid, program.getName());
-        if (cShader != 0) {
-            GL43.glDetachShader(programid, cShader);
-            deleteShader(cShader);
-        }
-
-        useComputeProgram(program);
-        GL43.glValidateProgram(programid);
-        GlStateManager._glUseProgram(0);
-        printProgramLogInfo(programid, program.getName());
-        int valid = GL43.glGetProgrami(programid, 35715);
-        if (valid != 1) {
-            String Q = "\"";
-            printChatAndLogError("[Shaders] Error: Invalid program " + Q + program.getName() + Q);
-            GL43.glDeleteProgram(programid);
-            int var6 = 0;
-            program.resetId();
-        }
+    private static void setupComputeProgram(ComputeProgram program, String path) {
+        ShaderBackends.get().programs().linkCompute(program, createCompShader(program, path));
     }
 
     private static int createCompShader(ComputeProgram program, String filename) {
@@ -2708,14 +2391,11 @@ public class Shaders {
             return 0;
         }
 
-        int compShader = Config.isVulkan() ? VulkanShaderRuntime.getInstance().createShader(ShaderType.COMPUTE, filename) : GL43.glCreateShader(37305);
+        int compShader = ShaderBackends.get().programs().createShader(ShaderType.COMPUTE, filename);
         if (compShader == 0) {
             return 0;
         }
 
-        if (!Config.isVulkan()) {
-            debugLabels.applyLabelShader(compShader, filename);
-        }
         ShaderOption[] activeOptions = getChangedOptions(shaderPackOptions);
         List<String> listFiles = new ArrayList<>();
         LineBuffer lines = new LineBuffer();
@@ -2799,18 +2479,7 @@ public class Shaders {
             return 0;
         }
 
-        shaderSource(compShader, compCode);
-        if (Config.isVulkan()) {
-            return compShader;
-        }
-
-        GL43.glCompileShader(compShader);
-        completeCompilation(() -> {
-            if (GL43.glGetShaderi(compShader, 35713) != 1) {
-                SMCLog.severe("Error compiling compute shader: " + filename);
-            }
-            printShaderLogInfo(compShader, filename, listFiles);
-        });
+        ShaderBackends.get().programs().compileShader(compShader, compCode, ShaderType.COMPUTE, filename, listFiles);
         return compShader;
     }
 
@@ -2824,14 +2493,11 @@ public class Shaders {
             return 0;
         }
 
-        int vertShader = Config.isVulkan() ? VulkanShaderRuntime.getInstance().createShader(ShaderType.VERTEX, filename) : GL43.glCreateShader(35633);
+        int vertShader = ShaderBackends.get().programs().createShader(ShaderType.VERTEX, filename);
         if (vertShader == 0) {
             return 0;
         }
 
-        if (!Config.isVulkan()) {
-            debugLabels.applyLabelShader(vertShader, filename);
-        }
         ShaderOption[] activeOptions = getChangedOptions(shaderPackOptions);
         List<String> listFiles = new ArrayList<>();
         LineBuffer lines = new LineBuffer();
@@ -2877,23 +2543,11 @@ public class Shaders {
         }
 
         String vertexCode = lines.toString();
-        if (!Config.isVulkan()) vertexCode = VulkanTransparency.adapt(program.getName(), ShaderType.VERTEX, vertexCode);
         if (saveFinalShaders) {
             saveShader(filename, vertexCode);
         }
 
-        shaderSource(vertShader, vertexCode);
-        if (Config.isVulkan()) {
-            return vertShader;
-        }
-
-        GL43.glCompileShader(vertShader);
-        completeCompilation(() -> {
-            if (GL43.glGetShaderi(vertShader, 35713) != 1) {
-                SMCLog.severe("Error compiling vertex shader: " + filename);
-            }
-            printShaderLogInfo(vertShader, filename, listFiles);
-        });
+        ShaderBackends.get().programs().compileShader(vertShader, vertexCode, ShaderType.VERTEX, filename, listFiles);
         return vertShader;
     }
 
@@ -2903,14 +2557,11 @@ public class Shaders {
             return 0;
         }
 
-        int geomShader = Config.isVulkan() ? VulkanShaderRuntime.getInstance().createShader(ShaderType.GEOMETRY, filename) : GL43.glCreateShader(36313);
+        int geomShader = ShaderBackends.get().programs().createShader(ShaderType.GEOMETRY, filename);
         if (geomShader == 0) {
             return 0;
         }
 
-        if (!Config.isVulkan()) {
-            debugLabels.applyLabelShader(geomShader, filename);
-        }
         ShaderOption[] activeOptions = getChangedOptions(shaderPackOptions);
         List<String> listFiles = new ArrayList<>();
         progArbGeometryShader4 = false;
@@ -2959,18 +2610,7 @@ public class Shaders {
             saveShader(filename, geomCode);
         }
 
-        shaderSource(geomShader, geomCode);
-        if (Config.isVulkan()) {
-            return geomShader;
-        }
-
-        GL43.glCompileShader(geomShader);
-        completeCompilation(() -> {
-            if (GL43.glGetShaderi(geomShader, 35713) != 1) {
-                SMCLog.severe("Error compiling geometry shader: " + filename);
-            }
-            printShaderLogInfo(geomShader, filename, listFiles);
-        });
+        ShaderBackends.get().programs().compileShader(geomShader, geomCode, ShaderType.GEOMETRY, filename, listFiles);
         return geomShader;
     }
 
@@ -2984,14 +2624,11 @@ public class Shaders {
             return 0;
         }
 
-        int fragShader = Config.isVulkan() ? VulkanShaderRuntime.getInstance().createShader(ShaderType.FRAGMENT, filename) : GL43.glCreateShader(35632);
+        int fragShader = ShaderBackends.get().programs().createShader(ShaderType.FRAGMENT, filename);
         if (fragShader == 0) {
             return 0;
         }
 
-        if (!Config.isVulkan()) {
-            debugLabels.applyLabelShader(fragShader, filename);
-        }
         ShaderOption[] activeOptions = getChangedOptions(shaderPackOptions);
         List<String> listFiles = new ArrayList<>();
         LineBuffer lines = new LineBuffer();
@@ -3215,44 +2852,12 @@ public class Shaders {
         }
 
         String fragCode = lines.toString();
-        if (!Config.isVulkan()) fragCode = VulkanTransparency.adapt(program.getName(), ShaderType.FRAGMENT, fragCode);
         if (saveFinalShaders) {
             saveShader(filename, fragCode);
         }
 
-        shaderSource(fragShader, fragCode);
-        if (Config.isVulkan()) {
-            return fragShader;
-        }
-
-        GL43.glCompileShader(fragShader);
-        completeCompilation(() -> {
-            if (GL43.glGetShaderi(fragShader, 35713) != 1) {
-                SMCLog.severe("Error compiling fragment shader: " + filename);
-            }
-            printShaderLogInfo(fragShader, filename, listFiles);
-        });
+        ShaderBackends.get().programs().compileShader(fragShader, fragCode, ShaderType.FRAGMENT, filename, listFiles);
         return fragShader;
-    }
-
-    private static void shaderSource(int shader, String code) {
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().setShaderSource(shader, code);
-            return;
-        }
-
-        MemoryStack stack = MemoryStack.stackGet();
-        int stackPointer = stack.getPointer();
-
-        try {
-            ByteBuffer sourceBuffer = MemoryUtil.memUTF8(code, true);
-            PointerBuffer pointers = stack.mallocPointer(1);
-            pointers.put(sourceBuffer);
-            GL43.nglShaderSource(shader, 1, pointers.address0(), 0L);
-            APIUtil.apiArrayFree(pointers.address0(), 1);
-        } finally {
-            stack.setPointer(stackPointer);
-        }
     }
 
     public static void saveShader(String filename, String code) {
@@ -3284,142 +2889,43 @@ public class Shaders {
         }
     }
 
-    private static boolean printProgramLogInfo(int obj, String name) {
-        IntBuffer iVal = BufferUtils.createIntBuffer(1);
-        GL43.glGetProgramiv(obj, 35716, iVal);
-        int length = iVal.get();
-        if (length > 1) {
-            ByteBuffer infoLog = BufferUtils.createByteBuffer(length);
-            iVal.flip();
-            GL43.glGetProgramInfoLog(obj, iVal, infoLog);
-            byte[] infoBytes = new byte[length];
-            infoLog.get(infoBytes);
-            if (infoBytes[length - 1] == 0) {
-                infoBytes[length - 1] = 10;
-            }
+    private static void deleteShader(int id) { ShaderBackends.get().programs().deleteShader(id); }
 
-            String out = new String(infoBytes, StandardCharsets.US_ASCII);
-            out = StrUtils.trim(out, " \n\r\t");
-            SMCLog.info("Program info log: " + name + "\n" + out);
-            return false;
-        } else {
-            return true;
-        }
-    }
-
-    private static boolean printShaderLogInfo(int shader, String name, List<String> listFiles) {
-        IntBuffer iVal = BufferUtils.createIntBuffer(1);
-        int length = GL43.glGetShaderi(shader, 35716);
-        if (length <= 1) {
-            return true;
-        }
-
-        for (int i = 0; i < listFiles.size(); i++) {
-            String path = listFiles.get(i);
-            SMCLog.info("File: " + (i + 1) + " = " + path);
-        }
-
-        String log = GL43.glGetShaderInfoLog(shader, length);
-        log = StrUtils.trim(log, " \n\r\t");
-        SMCLog.info("Shader info log: " + name + "\n" + log);
-        return false;
-    }
-
-    private static void deleteShader(int shader) {
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().deleteShader(shader);
-        } else {
-            GL43.glDeleteShader(shader);
-        }
-    }
-
-    private static void deleteProgram(int program) {
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().deleteProgram(program);
-        } else {
-            GL43.glDeleteProgram(program);
-        }
-    }
+    private static void deleteProgram(int id) { ShaderBackends.get().programs().deleteProgram(id); }
 
     public static void useProgram(Program program) {
-        if (Config.isVulkan()) {
-            useVulkanProgram(program);
-            return;
-        }
-
-        checkGLError("pre-useProgram");
-        if (isShadowPass) {
-            program = ProgramShadow;
-        }
-
-        if (activeProgram != program) {
-            flushRenderBuffers();
-            updateAlphaBlend(activeProgram, program);
-            if (glDebugGroups && glDebugGroupProgram) {
-                KHRDebug.glPopDebugGroup();
-            }
-
-            activeProgram = program;
-            if (glDebugGroups) {
-                KHRDebug.glPushDebugGroup(33354, 0, "Prog: " + activeProgram.getDebugName());
-                glDebugGroupProgram = true;
-            }
-
-            int programID = program.getId();
-            activeProgramID = programID;
-            GlStateManager._glUseProgram(programID);
-            if (checkGLError("useProgram") != 0) {
-                program.setId(0);
-                programID = program.getId();
-                activeProgramID = programID;
-                GlStateManager._glUseProgram(programID);
-            }
-
-            shaderUniforms.setProgram(programID);
-            if (customUniforms != null) {
-                customUniforms.setProgram(programID);
-            }
-
-            if (programID == 0) {
-                RenderSystem.getGlCommandEncoder().useVanillaProgram();
-            } else {
-                ShadersDebug.onUseProgram(activeProgram);
-                DrawBuffers drawBuffers = program.getDrawBuffers();
-                if (isRenderingDfb) {
-                    GlState.setDrawBuffers(drawBuffers);
-                }
-
-                setProgramUniforms(program.getProgramStage());
-                setImageUniforms();
-                checkGLError("end useProgram");
-            }
-        }
-    }
-
-    private static void useVulkanProgram(Program program) {
-        if (isShadowPass) {
-            program = ProgramShadow;
-        }
-        if (activeProgram == program) {
-            return;
-        }
-
+        if (isShadowPass) program = getShadowProgram(program);
+        if (activeProgram == program) return;
         flushRenderBuffers();
+        updateAlphaBlend(activeProgram, program);
         activeProgram = program;
         activeProgramID = program.getId();
-        VulkanProgramUniforms uniforms = activeProgramID == 0 ? null : VulkanShaderRuntime.getInstance().getProgram(activeProgramID).uniforms();
-        shaderUniforms.setProgram(activeProgramID, uniforms);
-        if (customUniforms != null) {
-            customUniforms.setProgram(activeProgramID, uniforms);
+        var backend = ShaderBackends.get();
+        if (!backend.programs().bind(activeProgramID, program.getDebugName())) {
+            program.setId(0);
+            activeProgramID = 0;
+            backend.programs().bind(0, "none");
         }
-        if (activeProgramID != 0) {
+        var uniforms = activeProgramID == 0 ? null : backend.uniforms(activeProgramID);
+        shaderUniforms.setProgram(activeProgramID, uniforms);
+        if (customUniforms != null) customUniforms.setProgram(activeProgramID, uniforms);
+        if (activeProgramID == 0) backend.programs().restoreVanilla();
+        else {
             ShadersDebug.onUseProgram(program);
-            if (isRenderingDfb) {
-                GlState.setDrawBuffers(program.getDrawBuffers());
-            }
+            if (isRenderingDfb || isShadowPass) GlState.setDrawBuffers(program.getDrawBuffers());
             setProgramUniforms(program.getProgramStage());
             setImageUniforms();
         }
+    }
+
+    static Program getShadowProgram(Program program) {
+        if (program.getProgramStage() == ProgramStage.SHADOW) {
+            return program;
+        }
+        if (program == ProgramWater) return ProgramShadowWater;
+        if (program == ProgramEntities) return ProgramShadowEntities;
+        if (program == ProgramBlock) return ProgramShadowBlock;
+        return ProgramShadow;
     }
 
     private static void setProgramUniforms(ProgramStage programStage) {
@@ -3639,7 +3145,7 @@ public class Shaders {
         setProgramUniform1i(uniform_bossBattle, bossBattle);
         setProgramUniform1f(uniform_darknessFactor, darknessFactor);
         setProgramUniform1f(uniform_darknessLightFactor, darknessLightFactor);
-        GlStateManager.applyAlphaTest();
+        ShaderRenderState.applyAlphaTest();
         if (customUniforms != null) {
             customUniforms.update();
         }
@@ -3659,30 +3165,37 @@ public class Shaders {
     }
 
     private static void updateAlphaBlend(Program programOld, Program programNew) {
+        // The shadow pass owns the blend/depth locks across all of its variants.
+        // Releasing a variant's lock here would let the translucent vanilla pipeline
+        // blend shadow color with an undefined alpha from a vec3 fragment output.
+        if (isShadowPass && programOld.getProgramStage() == ProgramStage.SHADOW
+            && programNew.getProgramStage() == ProgramStage.SHADOW) {
+            return;
+        }
         if (programOld.getAlphaState() != null) {
-            GlStateManager.unlockAlpha();
+            ShaderRenderState.unlockAlpha();
         }
 
         if (programOld.getBlendState() != null) {
-            GlStateManager.unlockBlend();
+            ShaderRenderState.unlockBlend();
         }
 
         if (programOld.getBlendStatesIndexed() != null) {
-            GlStateManager.applyCurrentBlend();
+            ShaderRenderState.applyCurrentBlend();
         }
 
         GlAlphaState alphaNew = programNew.getAlphaState();
         if (alphaNew != null) {
-            GlStateManager.lockAlpha(alphaNew);
+            ShaderRenderState.lockAlpha(alphaNew);
         }
 
         GlBlendState blendNew = programNew.getBlendState();
         if (blendNew != null) {
-            GlStateManager.lockBlend(blendNew);
+            ShaderRenderState.lockBlend(blendNew);
         }
 
         if (programNew.getBlendStatesIndexed() != null) {
-            GlStateManager.setBlendsIndexed(programNew.getBlendStatesIndexed());
+            ShaderRenderState.setBlendsIndexed(programNew.getBlendStatesIndexed());
         }
     }
 
@@ -3850,7 +3363,6 @@ public class Shaders {
 
     public static void uninit() {
         if (isShaderPackInitialized) {
-            VulkanTransparency.reset();
             checkGLError("Shaders.uninit pre");
 
             for (int i = 0; i < ProgramsAll.length; i++) {
@@ -3910,11 +3422,7 @@ public class Shaders {
             }
 
             for (int i = 0; i < colorImageUnit.length; i++) {
-                if (Config.isVulkan()) {
-                    VulkanShaderRuntime.getInstance().unbindImage(colorImageUnit[i]);
-                } else {
-                    GlStateManager.bindImageTexture(colorImageUnit[i], 0, 0, false, 0, 35000, 32856);
-                }
+                ShaderBackends.get().draw().unbindImage(colorImageUnit[i]);
             }
 
             SMCLog.info("Uninit");
@@ -4054,14 +3562,14 @@ public class Shaders {
         ShadersDebug.onBeginRender();
         mc = minecraft;
         entityRenderer = mc.gameRenderer;
-        debugLabels = RenderSystem.getDebugLabels();
+        debugLabels = ShaderBackends.get().debugLabels();
         checkWorldChanged(mc.level);
         Profiler.get().push("init");
         if (!isShaderPackInitialized) {
             try {
                 init();
             } catch (RuntimeException e) {
-                if (Config.isVulkan() || Config.normalize(e.getMessage()).equals("Function is not supported")) {
+                if (ShaderBackends.get().recoverInitializationFailure(e)) {
                     printChatAndLogError("[Shaders] Could not load " + getShaderPackName() + "; shaders disabled. See log for details.");
                     e.printStackTrace();
                     // Initialization can fail after earlier programs have already been allocated.
@@ -4088,9 +3596,8 @@ public class Shaders {
 
     public static void beginRender(Camera activeRenderInfo, Matrix4fc modelViewIn, Matrix4f projectionIn, DeltaTracker deltaTrackerIn, float partialTicks) {
         Profiler.get().push("begin render");
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().prepareRayTracingScene();
-        }
+        net.optifine.shaders.backend.ShaderTextureUploads.prepareMaterials();
+        ShaderBackends.get().draw().beginFrame();
         frameCounter++;
         if (frameCounter >= 720720) {
             frameCounter = 0;
@@ -4184,8 +3691,8 @@ public class Shaders {
         previousCameraPositionY = cameraPositionY;
         previousCameraPositionZ = cameraPositionZ;
         checkGLError("beginRender");
-        GlStateManager.enableAlphaTest();
-        GlStateManager.alphaFunc(516, 0.1F);
+        ShaderRenderState.enableAlphaTest();
+        ShaderRenderState.alphaFunc(516, 0.1F);
         setDefaultAttribColor();
         setDefaultAttribLightmap();
         setDefaultAttribNormal();
@@ -4212,13 +3719,8 @@ public class Shaders {
         dfb.bindColorTextures(startColorBuffer);
         dfb.bindDepthTextures(depthTextureImageUnit);
         if (noiseTextureEnabled) {
-            if (Config.isVulkan()) {
-                noiseTexture.bindVulkan();
-            } else {
-                GlStateManager._activeTexture(33984 + noiseTexture.getTextureUnit());
-                GlStateManager._bindTexture(noiseTexture.getTextureId());
-                GlStateManager._activeTexture(33984);
-            }
+            ShaderBackends.get().draw().bindCustomTexture(noiseTexture);
+            ShaderBackends.get().draw().activateBaseTexture();
         }
 
         bindCustomTextures(customTextures);
@@ -4255,9 +3757,8 @@ public class Shaders {
     public static void beginRenderPass(float partialTicks) {
         if (!isShadowPass) {
             dfb.bindFramebuffer();
-            if (!Config.isVulkan()) {
-                GL11.glViewport(0, 0, renderWidth, renderHeight);
-            }
+            isRenderingDfb = true;
+            ShaderBackends.get().draw().viewport(0, 0, renderWidth, renderHeight);
             GlState.setDrawBuffers(null);
             ShadersTex.bindNSTextures(defaultTexture.getMultiTexID());
             useProgram(ProgramTextured);
@@ -4266,19 +3767,15 @@ public class Shaders {
     }
 
     public static void setViewport(int vx, int vy, int vw, int vh) {
-        GlStateManager._colorMask(15);
+        ShaderRenderState._colorMask(15);
         if (isShadowPass) {
-            if (!Config.isVulkan()) {
-                GL11.glViewport(0, 0, shadowMapWidth, shadowMapHeight);
-            }
+            ShaderBackends.get().draw().viewport(0, 0, shadowMapWidth, shadowMapHeight);
         } else {
-            if (!Config.isVulkan()) {
-                GL11.glViewport(0, 0, renderWidth, renderHeight);
-            }
+            ShaderBackends.get().draw().viewport(0, 0, renderWidth, renderHeight);
             dfb.bindFramebuffer();
             isRenderingDfb = true;
-            GlStateManager._enableCull();
-            GlStateManager._enableDepthTest();
+            ShaderRenderState._enableCull();
+            ShaderRenderState._enableDepthTest();
             GlState.setDrawBuffers(drawBuffersNone);
             useProgram(ProgramTextured);
             checkGLError("beginRenderPass");
@@ -4410,9 +3907,7 @@ public class Shaders {
         cameraPositionX = x - cameraOffsetX;
         cameraPositionY = y;
         cameraPositionZ = z - cameraOffsetZ;
-        if (!Config.isVulkan()) {
-            GlStateManager._viewport(0, 0, shadowMapWidth, shadowMapHeight);
-        }
+        ShaderBackends.get().draw().viewport(0, 0, shadowMapWidth, shadowMapHeight);
         if (shadowProjectionMatrixBuffer == null) {
             shadowProjectionMatrixBuffer = new ProjectionMatrixBuffer("shadow");
         }
@@ -4577,48 +4072,7 @@ public class Shaders {
         setProjectionMatrix(mpPrev);
     }
 
-    private static void drawCompositeQuad() {
-        if (Config.isVulkan()) {
-            RenderPassDescriptor target;
-            IShadersFramebuffer framebuffer = GlState.getFramebuffer();
-            if (framebuffer instanceof ShadersFramebuffer shadersFramebuffer) {
-                var nativeFramebuffer = shadersFramebuffer.getVulkanFramebuffer();
-                if (activeProgram == ProgramInvertDepth) {
-                    target = RenderPassDescriptor.create(() -> "OptiFine depth conversion")
-                        .withDepthAttachment(nativeFramebuffer.getDepthTarget().attachment())
-                        .withRenderArea(new RenderPass.RenderArea(0, 0, shadersFramebuffer.getWidth(), shadersFramebuffer.getHeight()));
-                } else {
-                    target = nativeFramebuffer.createRenderPassDescriptor(shadersFramebuffer.getDrawBuffers());
-                    int width = target.renderArea.width();
-                    int height = target.renderArea.height();
-                    if (activeProgram.getDrawSize() != null) {
-                        Dimension size = activeProgram.getDrawSize().getDimension(shadersFramebuffer.getWidth(), shadersFramebuffer.getHeight());
-                        width = size.width;
-                        height = size.height;
-                    }
-                    RenderScale scale = activeProgram.getRenderScale();
-                    target.withRenderArea(scale == null ? new RenderPass.RenderArea(0, 0, width, height)
-                        : new RenderPass.RenderArea((int)(width * scale.getOffsetX()), (int)(height * scale.getOffsetY()),
-                            (int)(width * scale.getScale()), (int)(height * scale.getScale())));
-                }
-            } else if (framebuffer == null) {
-                var output = mc.gameRenderer.mainRenderTarget().getColorTextureView();
-                target = RenderPassDescriptor.create(() -> "OptiFine final").withColorAttachment(output)
-                    .withRenderArea(new RenderPass.RenderArea(0, 0, output.getWidth(0), output.getHeight(0)));
-            } else {
-                throw new UnsupportedOperationException("Native composite framebuffer is not implemented: " + framebuffer.getClass().getName());
-            }
-            VulkanShaderRuntime.getInstance().drawComposite(activeProgramID, target, activeProgram == ProgramInvertDepth);
-            return;
-        }
-        Tesselator tesselator = Tesselator.getInstance();
-        BufferBuilder bufferbuilder = tesselator.begin(PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX);
-        bufferbuilder.addVertex(0.0F, 0.0F, 0.0F).setUv(0.0F, 0.0F);
-        bufferbuilder.addVertex(1.0F, 0.0F, 0.0F).setUv(1.0F, 0.0F);
-        bufferbuilder.addVertex(1.0F, 1.0F, 0.0F).setUv(1.0F, 1.0F);
-        bufferbuilder.addVertex(0.0F, 1.0F, 0.0F).setUv(0.0F, 1.0F);
-        BufferUploader.draw(bufferbuilder.build());
-    }
+    private static void drawCompositeQuad() { ShaderBackends.get().draw().drawCompositeQuad(activeProgram, activeProgramID, GlState.getFramebuffer(), mc); }
 
     public static void renderDeferred() {
         if (!isShadowPass) {
@@ -4634,16 +4088,7 @@ public class Shaders {
                 dfb.setColorTextures(true);
                 DrawBuffers drawBuffersWater = ProgramWater.getDrawBuffers() != null ? ProgramWater.getDrawBuffers() : dfb.getDrawBuffers();
                 GlState.setDrawBuffers(drawBuffersWater);
-                if (Config.isVulkan()) {
-                    var sampler = RenderSystem.getSamplerCache().getClampToEdge(com.mojang.blaze3d.textures.FilterMode.LINEAR);
-                    VulkanShaderRuntime.getInstance().bindTexture(2, mc.gameRenderer.lightmap(), ((com.mojang.blaze3d.vulkan.VulkanGpuSampler)sampler).vkSampler());
-                    ShadersTex.bindTexture(mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS));
-                } else {
-                    GlStateManager._activeTexture(33986);
-                    mc.getTextureManager().bindTexture(Lightmap.LIGHTMAP_LOCATION);
-                    GlStateManager._activeTexture(33984);
-                    mc.getTextureManager().bindTexture(TextureAtlas.LOCATION_BLOCKS);
-                }
+                ShaderBackends.get().draw().bindWorldTextures(mc);
             }
         }
     }
@@ -4706,17 +4151,10 @@ public class Shaders {
         debugLabels.pushDebugGroup(
             () -> "Composites " + (framebuffer == sfb ? "SFB" : "DFB") + (ps == ProgramsPrepare ? " (prepare)" : (ps == ProgramsDeferred ? " (deferred)" : ""))
         );
-        if (!Config.isVulkan()) {
-            GlStateManager.enableTexture();
-            GlStateManager.disableAlphaTest();
-            GlStateManager._disableBlend();
-            GlStateManager._disableDepthTest();
-            GlStateManager._depthFunc(519);
-            GlStateManager._depthMask(false);
-            GlStateManager._colorMask(15);
-        } else {
-            framebuffer.bindFramebuffer();
-        }
+        ShaderRenderState.disableAlphaTest();
+        ShaderRenderState._disableBlend();
+        ShaderRenderState._colorMask(15);
+        ShaderBackends.get().draw().beginComposites(framebuffer);
         bindTextures(0, customTextures);
         framebuffer.bindColorImages(true);
         framebuffer.setColorTextures(false);
@@ -4724,31 +4162,8 @@ public class Shaders {
         framebuffer.setDrawBuffers();
         checkGLError("pre-composite");
 
-        for (int i = 0; i < ps.length; i++) {
-            if (VulkanTransparency.shouldResolve(ps, i)) {
-                int first = i;
-                boolean opaqueResolve = VulkanTransparency.needsOpaqueResolve();
-                if (opaqueResolve) {
-                    drawCompositeProgram(framebuffer, ps[first]);
-                }
-                int last = VulkanTransparency.lastComposite();
-                boolean[] firstLayer = {true};
-                VulkanTransparency.resolve(() -> {
-                    // Each resolve starts at the same stage boundary. Later composites may
-                    // replace custom atlas bindings when they flip history textures.
-                    bindTextures(0, customTextures);
-                    for (int layerProgram = first; layerProgram <= last; layerProgram++) {
-                        if (firstLayer[0] && (layerProgram != first || !opaqueResolve)) {
-                            dispatchComputes(framebuffer, ps[layerProgram].getComputePrograms());
-                        }
-                        drawCompositeProgram(framebuffer, ps[layerProgram]);
-                    }
-                    firstLayer[0] = false;
-                }, () -> drawCompositeProgram(framebuffer, ps[last]));
-                i = last;
-            } else {
-                drawCompositeProgram(framebuffer, ps[i]);
-            }
+        for (Program program : ps) {
+            drawCompositeProgram(framebuffer, program);
         }
 
         checkGLError("composite");
@@ -4758,24 +4173,17 @@ public class Shaders {
             isCompositeRendered = true;
         }
 
-        if (!Config.isVulkan()) {
-            GlStateManager.enableTexture();
-            GlStateManager.enableAlphaTest();
-            GlStateManager._enableBlend();
-            GlStateManager._depthFunc(515);
-            GlStateManager._depthMask(true);
-        }
+        ShaderBackends.get().draw().endComposites();
+        ShaderRenderState.enableAlphaTest();
+        ShaderRenderState._enableBlend();
         useProgram(ProgramNone);
         debugLabels.popDebugGroup();
     }
 
     private static void drawCompositeProgram(ShadersFramebuffer framebuffer, Program program) {
-        if (!VulkanTransparency.isResolving()) {
-            dispatchComputes(framebuffer, program.getComputePrograms());
-        }
+        dispatchComputes(framebuffer, program.getComputePrograms());
         if (program.getId() != 0) {
             useProgram(program);
-            VulkanTransparency.beforeComposite(program);
             checkGLError(program.getName());
             if (program.hasCompositeMipmaps()) {
                 framebuffer.genCompositeMipmap(program.getCompositeMipmapSetting());
@@ -4788,27 +4196,15 @@ public class Shaders {
     }
 
     public static void renderTranslucentTerrain(Runnable geometry) {
-        VulkanTransparency.render(dfb, () -> {
-            beginWater();
-            geometry.run();
-            endWater();
-        });
-    }
-
-    public static void refreshTransparencyDepth(ShadersFramebuffer framebuffer) {
-        renderDepthComposite(framebuffer, ProgramInvertDepth, 0);
+        beginWater();
+        geometry.run();
+        endWater();
     }
 
     private static void renderDepthComposite(ShadersFramebuffer framebuffer, Program program, int depthIndex) {
         debugLabels.pushDebugGroup(() -> "Composites " + (framebuffer == sfb ? "SFB" : "DFB") + " (depth)");
-        if (!Config.isVulkan()) {
-            GlStateManager._colorMask(0);
-            GlStateManager._enableDepthTest();
-            GlStateManager._depthFunc(519);
-            GlStateManager._depthMask(true);
-        } else {
-            framebuffer.bindFramebuffer();
-        }
+        ShaderRenderState._colorMask(0);
+        ShaderBackends.get().draw().beginDepthComposite(framebuffer);
         if (depthIndex != 0) {
             framebuffer.flipDepthTextures(0, depthIndex);
         }
@@ -4828,51 +4224,13 @@ public class Shaders {
 
         framebuffer.setDepthTexture();
         dfb.bindDepthTextures(depthTextureImageUnit);
-        if (!Config.isVulkan()) {
-            GlStateManager._colorMask(15);
-        }
+        ShaderRenderState._colorMask(15);
         debugLabels.popDebugGroup();
     }
 
-    private static void preDrawComposite(ShadersFramebuffer framebuffer, Program program) {
-        if (Config.isVulkan()) {
-            return;
-        }
-        int drawWidth = framebuffer.getWidth();
-        int drawHeight = framebuffer.getHeight();
-        if (program.getDrawSize() != null) {
-            Dimension dim = program.getDrawSize().getDimension(drawWidth, drawHeight);
-            drawWidth = dim.width;
-            drawHeight = dim.height;
-            FixedFramebuffer ff = framebuffer.getFixedFramebuffer(drawWidth, drawHeight, program.getDrawBuffers(), false);
-            ff.bindFramebuffer();
-            GL43.glViewport(0, 0, drawWidth, drawHeight);
-        }
+    private static void preDrawComposite(ShadersFramebuffer framebuffer, Program program) { ShaderBackends.get().draw().preDrawComposite(framebuffer, program); }
 
-        RenderScale rs = program.getRenderScale();
-        if (rs != null) {
-            int x = (int)(drawWidth * rs.getOffsetX());
-            int y = (int)(drawHeight * rs.getOffsetY());
-            int w = (int)(drawWidth * rs.getScale());
-            int h = (int)(drawHeight * rs.getScale());
-            GL43.glViewport(x, y, w, h);
-        }
-    }
-
-    private static void postDrawComposite(ShadersFramebuffer framebuffer, Program program) {
-        if (Config.isVulkan()) {
-            return;
-        }
-        if (program.getDrawSize() != null) {
-            framebuffer.bindFramebuffer();
-            GL43.glViewport(0, 0, framebuffer.getWidth(), framebuffer.getHeight());
-        }
-
-        RenderScale rs = activeProgram.getRenderScale();
-        if (rs != null) {
-            GL43.glViewport(0, 0, framebuffer.getWidth(), framebuffer.getHeight());
-        }
-    }
+    private static void postDrawComposite(ShadersFramebuffer framebuffer, Program program) { ShaderBackends.get().draw().postDrawComposite(framebuffer, program); }
 
     public static void dispatchComputes(ShadersFramebuffer framebuffer, ComputeProgram[] cps) {
         for (int i = 0; i < cps.length; i++) {
@@ -4885,35 +4243,14 @@ public class Shaders {
     }
 
     public static void useComputeProgram(ComputeProgram cp) {
-        if (Config.isVulkan()) {
-            VulkanProgramUniforms uniforms = VulkanShaderRuntime.getInstance().getProgram(cp.getId()).uniforms();
-            shaderUniforms.setProgram(cp.getId(), uniforms);
-            if (customUniforms != null) {
-                customUniforms.setProgram(cp.getId(), uniforms);
-            }
-            setProgramUniforms(cp.getProgramStage());
-            setImageUniforms();
-            if (dfb != null) {
-                dfb.bindColorImages(true);
-            }
-            return;
-        }
-
-        GlStateManager._glUseProgram(cp.getId());
-        if (checkGLError("useComputeProgram") != 0) {
-            cp.setId(0);
-        } else {
-            shaderUniforms.setProgram(cp.getId());
-            if (customUniforms != null) {
-                customUniforms.setProgram(cp.getId());
-            }
-
-            setProgramUniforms(cp.getProgramStage());
-            setImageUniforms();
-            if (dfb != null) {
-                dfb.bindColorImages(true);
-            }
-        }
+        var backend = ShaderBackends.get();
+        if (!backend.programs().bind(cp.getId(), cp.getName())) { cp.setId(0); return; }
+        var uniforms = backend.uniforms(cp.getId());
+        shaderUniforms.setProgram(cp.getId(), uniforms);
+        if (customUniforms != null) customUniforms.setProgram(cp.getId(), uniforms);
+        setProgramUniforms(cp.getProgramStage());
+        setImageUniforms();
+        if (dfb != null) dfb.bindColorImages(true);
     }
 
     public static void dispatchCompute(ComputeProgram cp) {
@@ -4934,13 +4271,7 @@ public class Shaders {
                 workGroups = new Vec3i(groupsX, groupsY, 1);
             }
 
-            if (Config.isVulkan()) {
-                VulkanShaderRuntime.getInstance().dispatchCompute(cp.getId(), workGroups.getX(), workGroups.getY(), workGroups.getZ());
-            } else {
-                GL43.glMemoryBarrier(40);
-                GL43.glDispatchCompute(workGroups.getX(), workGroups.getY(), workGroups.getZ());
-                GL43.glMemoryBarrier(40);
-            }
+            ShaderBackends.get().draw().dispatchCompute(cp.getId(), workGroups.getX(), workGroups.getY(), workGroups.getZ());
             checkGLError("compute");
         }
     }
@@ -4950,26 +4281,9 @@ public class Shaders {
         dispatchComputes(dfb, ProgramFinal.getComputePrograms());
         GlState.unbindFramebuffer();
         isRenderingDfb = false;
-        if (Config.isVulkan()) {
-            var output = mc.gameRenderer.mainRenderTarget();
-            var encoder = RenderSystem.getDevice().createCommandEncoder();
-            encoder.clearColorTexture(output.getColorTexture(), new Vector4f(clearColor.x(), clearColor.y(), clearColor.z(), 1.0F));
-            if (output.getDepthTexture() != null) {
-                encoder.clearDepthTexture(output.getDepthTexture(), 0.0);
-            }
-        } else {
-            RenderSystem.getGlCommandEncoder().bindFramebuffer(mc.gameRenderer.mainRenderTarget());
-            GL43.glViewport(0, 0, mc.getWindow().getWidth(), mc.getWindow().getHeight());
-            GlStateManager._depthMask(true);
-            GL43.glClearColor(clearColor.x(), clearColor.y(), clearColor.z(), 1.0F);
-            GL43.glClear(16640);
-            GlStateManager.enableTexture();
-            GlStateManager.disableAlphaTest();
-            GlStateManager._disableBlend();
-            GlStateManager._enableDepthTest();
-            GlStateManager._depthFunc(519);
-            GlStateManager._depthMask(false);
-        }
+        ShaderRenderState.disableAlphaTest();
+        ShaderRenderState._disableBlend();
+        ShaderBackends.get().draw().prepareFinal(mc, clearColor);
         checkGLError("pre-final");
         useProgram(ProgramFinal);
         checkGLError("final");
@@ -4991,7 +4305,7 @@ public class Shaders {
             }
 
             isRenderingWorld = false;
-            GlStateManager._colorMask(15);
+            ShaderRenderState._colorMask(15);
             useProgram(ProgramNone);
             setRenderStage(RenderStage.NONE);
             BufferUtil.copyFull(gbufferProjection, gbufferPreviousProjection);
@@ -5026,11 +4340,7 @@ public class Shaders {
         }
 
         Matrix4f matrix = matrixStackIn.last().pose();
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().setSceneDepthWrite(false);
-        } else {
-            GlStateManager._depthMask(false);
-        }
+        ShaderBackends.get().draw().beginSky();
         BufferBuilder tess = Tesselator.getInstance().begin(PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION);
         int dist = 512;
 
@@ -5051,11 +4361,7 @@ public class Shaders {
         }
 
         BufferUploader.draw(RenderPipelines.POSITION, tess.build(), () -> "ShadersHorizon");
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().setSceneDepthWrite(null);
-        } else {
-            GlStateManager._depthMask(true);
-        }
+        ShaderBackends.get().draw().endSky();
     }
 
     private static void addVertex(BufferBuilder buffer, Matrix4f matrix, double x, double y, double z) {
@@ -5113,6 +4419,8 @@ public class Shaders {
     public static void beginClouds() {
         fogEnabled = true;
         pushEntity(-3, 0);
+        // Modern cloud geometry is untextured; legacy pack programs still sample unit zero.
+        ShadersTex.bindTexture(defaultTexture);
         useProgram(ProgramClouds);
         setRenderStage(RenderStage.CLOUDS);
     }
@@ -5133,6 +4441,12 @@ public class Shaders {
 
     public static void nextEntity(Entity entity) {
         if (isRenderingWorld) {
+            // First-person draws still need entity uniforms, but must keep the hand
+            // program's material, depth and motion-vector conventions.
+            if (isRenderingHand) {
+                setEntityId(entity);
+                return;
+            }
             if (entity != null && mc.shouldEntityAppearGlowing(entity)) {
                 useProgram(ProgramEntitiesGlowing);
             } else {
@@ -5154,7 +4468,7 @@ public class Shaders {
     public static void beginSpiderEyes() {
         if (isRenderingWorld && ProgramSpiderEyes.getId() != ProgramNone.getId()) {
             useProgram(ProgramSpiderEyes);
-            GlStateManager.blendFunc(770, 771);
+            ShaderRenderState.blendFunc(770, 771);
         }
     }
 
@@ -5245,13 +4559,7 @@ public class Shaders {
 
     public static void readCenterDepth() {
         if (!isShadowPass && centerDepthSmoothEnabled) {
-            if (Config.isVulkan()) {
-                centerDepth = VulkanShaderRuntime.getInstance().readDepthAsync(dfb.getVulkanFramebuffer().getDepthTarget().texture(), renderWidth / 2, renderHeight / 2);
-            } else {
-                tempDirectFloatBuffer.clear();
-                GL43.glReadPixels(renderWidth / 2, renderHeight / 2, 1, 1, 6402, 5126, tempDirectFloatBuffer);
-                centerDepth = tempDirectFloatBuffer.get(0);
-            }
+            centerDepth = ShaderBackends.get().draw().readCenterDepth(dfb, renderWidth / 2, renderHeight / 2);
             float fadeScalar = (float)diffSystemTime * 0.01F;
             float fadeFactor = (float)Math.exp(Math.log(0.5) * fadeScalar / centerDepthSmoothHalflife);
             centerDepthSmooth = centerDepthSmooth * fadeFactor + centerDepth * (1.0F - fadeFactor);
@@ -5260,17 +4568,17 @@ public class Shaders {
 
     public static void beginWeather() {
         if (!isShadowPass) {
-            GlStateManager._enableDepthTest();
-            GlStateManager._enableBlend();
-            GlStateManager.blendFunc(770, 771);
-            GlStateManager.enableAlphaTest();
+            ShaderRenderState._enableDepthTest();
+            ShaderRenderState._enableBlend();
+            ShaderRenderState.blendFunc(770, 771);
+            ShaderRenderState.enableAlphaTest();
             useProgram(ProgramWeather);
             setRenderStage(RenderStage.RAIN_SNOW);
         }
     }
 
     public static void endWeather() {
-        GlStateManager._disableBlend();
+        ShaderRenderState._disableBlend();
         useProgram(ProgramTexturedLit);
         setRenderStage(RenderStage.NONE);
     }
@@ -5308,10 +4616,10 @@ public class Shaders {
         if (isRenderingWorld) {
             if (!isShadowPass) {
                 useProgram(ProgramWater);
-                GlStateManager._enableBlend();
-                GlStateManager._depthMask(true);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState._depthMask(true);
             } else {
-                GlStateManager._depthMask(true);
+                ShaderRenderState._depthMask(true);
             }
         }
     }
@@ -5331,6 +4639,9 @@ public class Shaders {
     }
 
     public static void beginHand(boolean translucent) {
+        // Translucent item pipelines may disable depth writes. Both hand passes
+        // must update depth, including the colorless nearest-surface prepass.
+        ShaderBackends.get().draw().beginHandDepth();
         if (translucent) {
             useProgram(ProgramHandWater);
         } else {
@@ -5342,14 +4653,15 @@ public class Shaders {
     }
 
     public static void endHand() {
+        ShaderBackends.get().draw().endHandDepth();
         checkGLError("pre endHand");
         checkFramebufferStatus("pre endHand");
-        GlStateManager.blendFunc(770, 771);
+        ShaderRenderState.blendFunc(770, 771);
         checkGLError("endHand");
     }
 
     public static void beginFPOverlay() {
-        GlStateManager._disableBlend();
+        ShaderRenderState._disableBlend();
     }
 
     public static void endFPOverlay() {
@@ -5406,11 +4718,11 @@ public class Shaders {
     }
 
     public static void beginWaterMask() {
-        GlStateManager.disableAlphaTest();
+        ShaderRenderState.disableAlphaTest();
     }
 
     public static void endWaterMask() {
-        GlStateManager.enableAlphaTest();
+        ShaderRenderState.enableAlphaTest();
     }
 
     public static void enableFog() {
@@ -5658,7 +4970,7 @@ public class Shaders {
     }
 
     private static boolean isTranslucentBlock(ItemStack stack) {
-        if (stack == null) {
+        if (stack == null || stack.isEmpty()) {
             return false;
         } else {
             Item item = stack.getItem();
@@ -5751,12 +5063,7 @@ public class Shaders {
         return customUniforms != null;
     }
 
-    public static boolean canRenderQuads() {
-        if (Config.isVulkan()) {
-            return false;
-        }
-        return hasGeometryShaders ? capabilities.GL_NV_geometry_shader4 : true;
-    }
+    public static boolean canRenderQuads() { return ShaderBackends.get().canRenderQuads(hasGeometryShaders); }
 
     public static boolean isOverlayDisabled() {
         return shaderPackLoaded;
@@ -5769,6 +5076,10 @@ public class Shaders {
     public static boolean isEffectsModelView() {
         return shaderPackLoaded;
     }
+
+    public static DrawBuffers emptyDrawBuffers() { return drawBuffersNone; }
+
+    public static DrawBuffers colorAttachmentDrawBuffers(int index) { return drawBuffersColorAtt[index]; }
 
     public static void flushRenderBuffers() {
         RenderUtils.flushRenderBuffers();
@@ -5821,16 +5132,11 @@ public class Shaders {
     public static void setModelViewMatrix(Matrix4f matrixIn) {
         uniform_modelViewMatrix.setValue(matrixIn);
         if (uniform_modelViewMatrixInverse.isDefined()) {
-            Matrix4f matInv = new Matrix4f(matrixIn);
-            matInv.invert();
-            uniform_modelViewMatrixInverse.setValue(matInv);
+            uniform_modelViewMatrixInverse.setValue(modelViewInverseScratch.set(matrixIn).invert());
         }
 
         if (uniform_normalMatrix.isDefined()) {
-            Matrix3f normalMat3 = new Matrix3f(matrixIn);
-            normalMat3.invert();
-            normalMat3.transpose();
-            uniform_normalMatrix.setValue(normalMat3);
+            uniform_normalMatrix.setValue(normalMatrixScratch.set(matrixIn).invert().transpose());
         }
     }
 
@@ -5877,29 +5183,11 @@ public class Shaders {
         setDefaultAttribNormal(0.0F, 1.0F, 0.0F);
     }
 
-    public static void setDefaultAttribColor(float r, float g, float b, float a) {
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().setDefaultAttribute("Color", r, g, b, a);
-            return;
-        }
-        GL30.glVertexAttrib4f(SVertexFormat.COLOR_ATTRIBUTE_INDEX, r, g, b, a);
-    }
+    public static void setDefaultAttribColor(float r, float g, float b, float a) { ShaderBackends.get().draw().defaultColor(r, g, b, a); }
 
-    private static void setDefaultAttribLightmap(short su, short sv) {
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().setDefaultAttribute("UV2", su, sv, 0, 1);
-            return;
-        }
-        GL30.glVertexAttrib2s(SVertexFormat.UV2_ATTRIBUTE_INDEX, su, sv);
-    }
+    private static void setDefaultAttribLightmap(short su, short sv) { ShaderBackends.get().draw().defaultLightmap(su, sv); }
 
-    private static void setDefaultAttribNormal(float x, float y, float z) {
-        if (Config.isVulkan()) {
-            VulkanShaderRuntime.getInstance().setDefaultAttribute("Normal", x, y, z, 1);
-            return;
-        }
-        GL30.glVertexAttrib3f(SVertexFormat.NORMAL_ATTRIBUTE_INDEX, x, y, z);
-    }
+    private static void setDefaultAttribNormal(float x, float y, float z) { ShaderBackends.get().draw().defaultNormal(x, y, z); }
 
     private static int getBossBattle() {
         String bossName = mc.gui.hud.getBossOverlay().getBossName();

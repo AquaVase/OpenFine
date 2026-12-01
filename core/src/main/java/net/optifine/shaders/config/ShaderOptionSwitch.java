@@ -55,13 +55,14 @@ public class ShaderOptionSwitch extends ShaderOption {
 
     @Override
     public boolean matchesLine(String line) {
+        if (!line.contains(this.getName())) return false;
         Matcher m = PATTERN_DEFINE.matcher(line);
         if (!m.matches()) {
             return false;
         }
 
         String defName = m.group(2);
-        return defName.matches(this.getName());
+        return defName.equals(this.getName());
     }
 
     @Override
@@ -71,6 +72,7 @@ public class ShaderOptionSwitch extends ShaderOption {
 
     @Override
     public boolean isUsedInLine(String line) {
+        if (!line.contains(this.getName())) return false;
         Matcher mif = PATTERN_IFDEF.matcher(line);
         if (mif.matches()) {
             String name = mif.group(2);

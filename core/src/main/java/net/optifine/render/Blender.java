@@ -1,6 +1,7 @@
 package net.optifine.render;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
+import net.optifine.shaders.backend.ShaderBackends;
+import net.optifine.shaders.backend.ShaderRenderState;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.optifine.Config;
 
@@ -65,58 +66,58 @@ public class Blender {
     public static void setupBlend(int blend, float brightness) {
         switch (blend) {
             case 0:
-                GlStateManager._enableBlend();
-                GlStateManager.blendFunc(770, 771);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState.blendFunc(770, 771);
                 RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, brightness);
                 break;
             case 1:
-                GlStateManager._enableBlend();
-                GlStateManager.blendFunc(770, 1);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState.blendFunc(770, 1);
                 RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, brightness);
                 break;
             case 2:
-                GlStateManager._enableBlend();
-                GlStateManager.blendFunc(775, 0);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState.blendFunc(775, 0);
                 RenderSystem.setShaderColor(brightness, brightness, brightness, 1.0F);
                 break;
             case 3:
-                GlStateManager._enableBlend();
-                GlStateManager.blendFunc(774, 771);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState.blendFunc(774, 771);
                 RenderSystem.setShaderColor(brightness, brightness, brightness, brightness);
                 break;
             case 4:
-                GlStateManager._enableBlend();
-                GlStateManager.blendFunc(1, 1);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState.blendFunc(1, 1);
                 RenderSystem.setShaderColor(brightness, brightness, brightness, 1.0F);
                 break;
             case 5:
-                GlStateManager._enableBlend();
-                GlStateManager.blendFunc(0, 769);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState.blendFunc(0, 769);
                 RenderSystem.setShaderColor(brightness, brightness, brightness, 1.0F);
                 break;
             case 6:
-                GlStateManager._enableBlend();
-                GlStateManager.blendFunc(1, 769);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState.blendFunc(1, 769);
                 RenderSystem.setShaderColor(brightness, brightness, brightness, 1.0F);
                 break;
             case 7:
-                GlStateManager._enableBlend();
-                GlStateManager.blendFunc(774, 768);
+                ShaderRenderState._enableBlend();
+                ShaderRenderState.blendFunc(774, 768);
                 RenderSystem.setShaderColor(brightness, brightness, brightness, 1.0F);
                 break;
             case 8:
-                GlStateManager._disableBlend();
+                ShaderRenderState._disableBlend();
                 RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, brightness);
         }
 
-        GlStateManager.enableTexture();
-        GlStateManager.lockBlend(null);
+        ShaderBackends.get().draw().textureEnabled(true);
+        ShaderRenderState.lockBlend(null);
     }
 
     public static void clearBlend() {
-        GlStateManager._enableBlend();
-        GlStateManager.blendFunc(770, 1);
+        ShaderRenderState._enableBlend();
+        ShaderRenderState.blendFunc(770, 1);
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-        GlStateManager.unlockBlend();
+        ShaderRenderState.unlockBlend();
     }
 }

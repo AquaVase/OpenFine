@@ -10,7 +10,13 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.lwjgl.vulkan.VK12;
 
-public class VulkanProgramUniforms {
+public class VulkanProgramUniforms implements net.optifine.shaders.backend.ShaderUniformBackend {
+    @Override public int location(int program, String name) { return this.contains(name) ? 0 : -1; }
+    @Override public int checkError(String name) { return 0; }
+    @Override public void uploadFloat(String name, int location, float[] values) { this.setFloat(name, values); }
+    @Override public void uploadInt(String name, int location, int[] values) { this.setInt(name, values); }
+    @Override public void uploadMatrix(String name, int location, int size, boolean transpose, FloatBuffer matrix) { this.setMatrix(name, size, transpose, matrix); }
+
     private static final Pattern TEXTURE_ELEMENT = Pattern.compile("^(.*)\\[(\\d+)\\]$");
     private final Map<Integer, VulkanUniformBuffer> buffers = new LinkedHashMap<>();
     private final Map<String, List<VulkanUniformBuffer.Member>> members = new LinkedHashMap<>();
@@ -39,6 +45,19 @@ public class VulkanProgramUniforms {
                 }
             } else if (isTexture(binding.descriptorType())) {
                 int[] units = new int[binding.count()];
+                Integer initialUnit = null;
+                for (var reference : binding.resources()) {
+                    Integer explicit = program.getModules().get(reference.stage()).getTextureBindings().get(reference.resource().name());
+                    if (explicit != null) {
+                        if (initialUnit != null && !initialUnit.equals(explicit)) {
+                            throw new IllegalArgumentException("Conflicting texture binding initializers: " + binding.name());
+                        }
+                        initialUnit = explicit;
+                    }
+                }
+                if (initialUnit != null) {
+                    for (int i = 0; i < units.length; i++) units[i] = Math.addExact(initialUnit, i);
+                }
                 this.textureUnits.put(binding.name(), units);
                 this.textureUnits.put(VulkanRectangleShaders.uniformName(binding.name()), units);
             }

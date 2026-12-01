@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/SectionBufferBuilderPack.java
 +++ b/net/minecraft/client/renderer/SectionBufferBuilderPack.java
-@@ -3,19 +3,22 @@
+@@ -3,6 +3,10 @@
  import com.mojang.blaze3d.vertex.ByteBufferBuilder;
  import java.util.Arrays;
  import java.util.Map;
@@ -10,24 +10,29 @@
 +import net.minecraft.client.renderer.block.ModelBlockRenderer;
  import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
  import net.minecraft.util.Util;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+@@ -10,12 +14,16 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class SectionBufferBuilderPack implements AutoCloseable {
++
      public static final int TOTAL_BUFFERS_SIZE = Arrays.stream(ChunkSectionLayer.values()).mapToInt(ChunkSectionLayer::bufferSize).sum();
-     private final Map<ChunkSectionLayer, ByteBufferBuilder> buffers = Util.makeEnumMap(
-         ChunkSectionLayer.class, layer -> new ByteBufferBuilder(layer.bufferSize())
-     );
-+    private ModelBlockRenderer blockRenderer;
-+    private FluidRenderer fluidRenderer;
+-    private final Map<ChunkSectionLayer, ByteBufferBuilder> buffers = Util.makeEnumMap(
+-        ChunkSectionLayer.class, layer -> new ByteBufferBuilder(layer.bufferSize())
+-    );
  
 -    public ByteBufferBuilder buffer(final ChunkSectionLayer layer) {
++    private final Map<ChunkSectionLayer, ByteBufferBuilder> buffers = Util.makeEnumMap(ChunkSectionLayer.class, layer -> new ByteBufferBuilder(layer.bufferSize()));
++
++    private ModelBlockRenderer blockRenderer;
++
++    private FluidRenderer fluidRenderer;
++
 +    public ByteBufferBuilder buffer(ChunkSectionLayer layer) {
          return this.buffers.get(layer);
      }
  
-@@ -31,4 +34,25 @@
+@@ -31,4 +39,20 @@
      public void close() {
          this.buffers.values().forEach(ByteBufferBuilder::close);
      }
@@ -35,13 +40,9 @@
 \ No newline at end of file
 +
 +    public ModelBlockRenderer getModelBlockRenderer(boolean ambientOcclusion, boolean cull, BlockColors blockColors) {
-+        if (this.blockRenderer != null
-+            && this.blockRenderer.isAmbientOcclusion() == ambientOcclusion
-+            && this.blockRenderer.isCull() == cull
-+            && this.blockRenderer.getBlockColors() == blockColors) {
++        if (this.blockRenderer != null && this.blockRenderer.isAmbientOcclusion() == ambientOcclusion && this.blockRenderer.isCull() == cull && this.blockRenderer.getBlockColors() == blockColors) {
 +            return this.blockRenderer;
 +        }
-+
 +        this.blockRenderer = new ModelBlockRenderer(ambientOcclusion, cull, blockColors);
 +        return this.blockRenderer;
 +    }
@@ -50,7 +51,6 @@
 +        if (this.fluidRenderer != null && this.fluidRenderer.getFluidModels() == fluidModelSet) {
 +            return this.fluidRenderer;
 +        }
-+
 +        this.fluidRenderer = new FluidRenderer(fluidModelSet);
 +        return this.fluidRenderer;
 +    }

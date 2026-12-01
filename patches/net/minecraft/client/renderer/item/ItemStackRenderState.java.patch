@@ -1,45 +1,65 @@
 --- a/net/minecraft/client/renderer/item/ItemStackRenderState.java
 +++ b/net/minecraft/client/renderer/item/ItemStackRenderState.java
-@@ -9,32 +9,31 @@
+@@ -7,12 +7,15 @@
  import java.util.function.Consumer;
  import java.util.function.Supplier;
  import net.minecraft.client.renderer.SubmitNodeCollector;
 +import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
  import net.minecraft.client.renderer.special.SpecialModelRenderer;
  import net.minecraft.client.resources.model.cuboid.ItemTransform;
- import net.minecraft.client.resources.model.geometry.BakedQuad;
+ import net.minecraft.client.resources.model.geometry.ItemQuads;
 -import net.minecraft.client.resources.model.sprite.Material;
 +import net.minecraft.client.resources.model.sprite.Material.Baked;
  import net.minecraft.util.RandomSource;
  import net.minecraft.world.item.ItemDisplayContext;
 +import net.minecraft.world.item.ItemStack;
++import net.minecraft.world.phys.AABB.Builder;
  import net.minecraft.world.phys.AABB;
  import net.minecraft.world.phys.Vec3;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.minecraft.world.phys.AABB.Builder;
- import org.joml.Matrix4f;
- import org.joml.Matrix4fc;
- import org.joml.Vector3f;
- import org.joml.Vector3fc;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+@@ -25,19 +28,25 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ItemStackRenderState {
++
      ItemDisplayContext displayContext = ItemDisplayContext.NONE;
++
      private int activeLayerCount;
++
      private boolean animated;
++
      private boolean oversizedInGui;
 -    private @Nullable AABB cachedModelBoundingBox;
-+    private AABB cachedModelBoundingBox;
-     private ItemStackRenderState.LayerRenderState[] layers = new ItemStackRenderState.LayerRenderState[]{new ItemStackRenderState.LayerRenderState()};
+-    private ItemStackRenderState.LayerRenderState[] layers = new ItemStackRenderState.LayerRenderState[]{new ItemStackRenderState.LayerRenderState()};
  
 -    public void ensureCapacity(final int requestedCount) {
++    @Nullable
++    private AABB cachedModelBoundingBox;
++
++    private ItemStackRenderState.LayerRenderState[] layers = new ItemStackRenderState.LayerRenderState[] { new ItemStackRenderState.LayerRenderState() };
++
 +    public void ensureCapacity(int requestedCount) {
          int currentCapacity = this.layers.length;
          int requiredNewCapacity = this.activeLayerCount + requestedCount;
          if (requiredNewCapacity > currentCapacity) {
-@@ -72,7 +71,7 @@
+             this.layers = Arrays.copyOf(this.layers, requiredNewCapacity);
+-
+             for (int i = currentCapacity; i < requiredNewCapacity; i++) {
+                 this.layers[i] = new ItemStackRenderState.LayerRenderState();
+             }
+@@ -51,11 +60,9 @@
+ 
+     public void clear() {
+         this.displayContext = ItemDisplayContext.NONE;
+-
+         for (int i = 0; i < this.activeLayerCount; i++) {
+             this.layers[i].clear();
+         }
+-
+         this.activeLayerCount = 0;
+         this.animated = false;
+         this.oversizedInGui = false;
+@@ -70,7 +77,7 @@
          return this.animated;
      }
  
@@ -48,11 +68,12 @@
      }
  
      private ItemStackRenderState.LayerRenderState firstLayer() {
-@@ -87,11 +86,11 @@
+@@ -85,31 +92,27 @@
          return this.firstLayer().usesBlockLight;
      }
  
 -    public Material.@Nullable Baked pickParticleMaterial(final RandomSource randomSource) {
++    @Nullable
 +    public Baked pickParticleMaterial(RandomSource randomSource) {
          return this.activeLayerCount == 0 ? null : this.layers[randomSource.nextInt(this.activeLayerCount)].particleMaterial;
      }
@@ -61,8 +82,18 @@
 +    public void visitExtents(Consumer<Vector3fc> output) {
          Vector3f scratch = new Vector3f();
          PoseStack.Pose pose = new PoseStack.Pose();
- 
-@@ -109,9 +108,7 @@
+-
+         for (int i = 0; i < this.activeLayerCount; i++) {
+             ItemStackRenderState.LayerRenderState layer = this.layers[i];
+             layer.applyTransform(pose);
+             Matrix4f poseTransform = pose.pose();
+             Vector3fc[] layerExtents = layer.extents.get();
+-
+             for (Vector3fc extent : layerExtents) {
+                 output.accept(scratch.set(extent).mulPosition(poseTransform));
+             }
+-
+             pose.setIdentity();
          }
      }
  
@@ -73,10 +104,11 @@
          for (int i = 0; i < this.activeLayerCount; i++) {
              this.layers[i].submit(poseStack, submitNodeCollector, lightCoords, overlayCoords, outlineColor);
          }
-@@ -122,14 +119,14 @@
+@@ -119,15 +122,14 @@
+         if (this.cachedModelBoundingBox != null) {
              return this.cachedModelBoundingBox;
          }
- 
+-
 -        AABB.Builder collector = new AABB.Builder();
 +        Builder collector = new Builder();
          this.visitExtents(collector::include);
@@ -90,50 +122,77 @@
          this.oversizedInGui = oversizedInGui;
      }
  
-@@ -137,28 +134,28 @@
-         return this.oversizedInGui;
-     }
+@@ -137,27 +139,47 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public enum FoilType {
-         NONE,
-         STANDARD,
-         SPECIAL;
+-        NONE,
+-        STANDARD,
+-        SPECIAL;
++
++        NONE, STANDARD, SPECIAL
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public class LayerRenderState {
++
          private static final Vector3fc[] NO_EXTENTS = new Vector3fc[0];
++
          public static final Supplier<Vector3fc[]> NO_EXTENTS_SUPPLIER = () -> NO_EXTENTS;
++
          public static final int[] EMPTY_TINTS = new int[0];
-         private final List<BakedQuad> quads = new ArrayList<>();
++
+         private ItemQuads quads = ItemQuads.EMPTY;
++
          private boolean usesBlockLight;
 -        private Material.@Nullable Baked particleMaterial;
++
++        @Nullable
 +        private Baked particleMaterial;
++
          private ItemTransform itemTransform = ItemTransform.NO_TRANSFORM;
++
          private final Matrix4f localTransform = new Matrix4f();
++
          private ItemStackRenderState.FoilType foilType = ItemStackRenderState.FoilType.NONE;
 -        private @Nullable IntList tintLayers;
 -        private @Nullable SpecialModelRenderer<Object> specialRenderer;
 -        private @Nullable Object argumentForSpecialRendering;
++
++        @Nullable
 +        private IntList tintLayers;
++
++        @Nullable
 +        private SpecialModelRenderer<Object> specialRenderer;
++
++        @Nullable
 +        private Object argumentForSpecialRendering;
++
          private Supplier<Vector3fc[]> extents = NO_EXTENTS_SUPPLIER;
-+        private ItemStack itemStack;
-+        private BlockStateModelPart renderModel;
  
++        private ItemStack itemStack;
++
++        private BlockStateModelPart renderModel;
++
          public void clear() {
-             this.quads.clear();
-@@ -174,42 +171,43 @@
+             this.quads = ItemQuads.EMPTY;
+             this.foilType = ItemStackRenderState.FoilType.NONE;
+@@ -166,48 +188,48 @@
+             if (this.tintLayers != null) {
+                 this.tintLayers.clear();
+             }
+-
+             this.usesBlockLight = false;
+             this.particleMaterial = null;
              this.itemTransform = ItemTransform.NO_TRANSFORM;
              this.localTransform.identity();
              this.extents = NO_EXTENTS_SUPPLIER;
 +            this.renderModel = null;
          }
  
-         public List<BakedQuad> prepareQuadList() {
-             return this.quads;
+-        public void setQuads(final ItemQuads quads) {
++        public void setQuads(ItemQuads quads) {
+             this.quads = quads;
          }
  
 -        public void setUsesBlockLight(final boolean usesBlockLight) {
@@ -162,14 +221,15 @@
          }
  
 -        public <T> void setupSpecialModel(final SpecialModelRenderer<T> renderer, final @Nullable T argument) {
-+        public <T> void setupSpecialModel(SpecialModelRenderer<T> renderer, T argument) {
++        public <T> void setupSpecialModel(SpecialModelRenderer<T> renderer, @Nullable T argument) {
              this.specialRenderer = eraseSpecialRenderer(renderer);
              this.argumentForSpecialRendering = argument;
          }
  
 -        private static SpecialModelRenderer<Object> eraseSpecialRenderer(final SpecialModelRenderer<?> renderer) {
+-            return (SpecialModelRenderer<Object>)renderer;
 +        private static SpecialModelRenderer<Object> eraseSpecialRenderer(SpecialModelRenderer<?> renderer) {
-             return (SpecialModelRenderer<Object>)renderer;
++            return (SpecialModelRenderer<Object>) renderer;
          }
  
 -        public void setFoilType(final ItemStackRenderState.FoilType foilType) {
@@ -177,7 +237,11 @@
              this.foilType = foilType;
          }
  
-@@ -221,9 +219,7 @@
+@@ -215,39 +237,36 @@
+             if (this.tintLayers == null) {
+                 this.tintLayers = new IntArrayList();
+             }
+-
              return this.tintLayers;
          }
  
@@ -188,7 +252,25 @@
              poseStack.pushPose();
              this.applyTransform(poseStack.last());
              if (this.specialRenderer != null) {
-@@ -247,9 +243,21 @@
+-                this.specialRenderer
+-                    .submit(
+-                        this.argumentForSpecialRendering,
+-                        poseStack,
+-                        submitNodeCollector,
+-                        lightCoords,
+-                        overlayCoords,
+-                        this.foilType != ItemStackRenderState.FoilType.NONE,
+-                        outlineColor
+-                    );
++                this.specialRenderer.submit(this.argumentForSpecialRendering, poseStack, submitNodeCollector, lightCoords, overlayCoords, this.foilType != ItemStackRenderState.FoilType.NONE, outlineColor);
+             } else {
+                 int[] tints = this.tintLayers != null ? this.tintLayers.toArray(EMPTY_TINTS) : EMPTY_TINTS;
+-                submitNodeCollector.submitItem(
+-                    poseStack, ItemStackRenderState.this.displayContext, lightCoords, overlayCoords, outlineColor, tints, this.quads, this.foilType
+-                );
++                submitNodeCollector.submitItem(poseStack, ItemStackRenderState.this.displayContext, lightCoords, overlayCoords, outlineColor, tints, this.quads, this.foilType);
+             }
+-
              poseStack.popPose();
          }
  

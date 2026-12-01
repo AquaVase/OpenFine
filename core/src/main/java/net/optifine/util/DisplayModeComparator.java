@@ -18,7 +18,7 @@ public class DisplayModeComparator implements Comparator {
             if (bits1 != bits2) {
                 return bits1 - bits2;
             } else {
-                return dm1.getRefreshRate() != dm2.getRefreshRate() ? dm1.getRefreshRate() - dm2.getRefreshRate() : 0;
+                return dm1.getRefreshRate() != dm2.getRefreshRate() ? Float.compare(dm1.getRefreshRate(),dm2.getRefreshRate()) : 0;
             }
         }
     }

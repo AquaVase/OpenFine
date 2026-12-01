@@ -1,27 +1,30 @@
 --- a/net/minecraft/client/renderer/special/TridentSpecialRenderer.java
 +++ b/net/minecraft/client/renderer/special/TridentSpecialRenderer.java
-@@ -8,30 +8,30 @@
+@@ -8,47 +8,51 @@
  import net.minecraft.client.model.object.projectile.TridentModel;
  import net.minecraft.client.renderer.SubmitNodeCollector;
  import net.minecraft.client.renderer.rendertype.RenderTypes;
 +import net.minecraft.client.renderer.special.SpecialModelRenderer.BakingContext;
  import net.minecraft.util.Unit;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.entity.model.CustomEntityModels;
 +import net.optifine.entity.model.CustomStaticModels;
 +import net.optifine.util.ArrayUtils;
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class TridentSpecialRenderer implements NoDataSpecialModelRenderer {
++
      public static final Transformation DEFAULT_TRANSFORMATION = new Transformation(null, null, new Vector3f(1.0F, -1.0F, -1.0F), null);
 -    private final TridentModel model;
-+    private TridentModel model;
-+    private boolean modelUpdated;
  
 -    public TridentSpecialRenderer(final TridentModel model) {
++    private TridentModel model;
++
++    private boolean modelUpdated;
++
 +    public TridentSpecialRenderer(TridentModel model) {
          this.model = model;
      }
@@ -40,11 +43,14 @@
 +            this.model = ArrayUtils.firstNonNull(CustomStaticModels.getTridentModel(), this.model);
 +            this.modelUpdated = true;
 +        }
-+
-         submitNodeCollector.order(0).submitModel(this.model, Unit.INSTANCE, poseStack, TridentModel.TEXTURE, lightCoords, overlayCoords, outlineColor, null);
          if (hasFoil) {
-             submitNodeCollector.order(1)
-@@ -40,12 +40,11 @@
+-            submitNodeCollector.submitModel(
+-                this.model, Unit.INSTANCE, poseStack, RenderTypes.entitySolidGlint(TridentModel.TEXTURE), lightCoords, overlayCoords, outlineColor
+-            );
++            submitNodeCollector.submitModel(this.model, Unit.INSTANCE, poseStack, RenderTypes.entitySolidGlint(TridentModel.TEXTURE), lightCoords, overlayCoords, outlineColor);
+         } else {
+             submitNodeCollector.submitModel(this.model, Unit.INSTANCE, poseStack, TridentModel.TEXTURE, lightCoords, overlayCoords, outlineColor);
+         }
      }
  
      @Override
@@ -54,11 +60,13 @@
          this.model.root().getExtentsForGui(poseStack, output);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public record Unbaked() implements NoDataSpecialModelRenderer.Unbaked {
++
          public static final MapCodec<TridentSpecialRenderer.Unbaked> MAP_CODEC = MapCodec.unit(new TridentSpecialRenderer.Unbaked());
  
-@@ -54,8 +53,8 @@
+         @Override
+@@ -56,8 +60,8 @@
              return MAP_CODEC;
          }
  

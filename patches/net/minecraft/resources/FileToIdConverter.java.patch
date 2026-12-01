@@ -1,6 +1,6 @@
 --- a/net/minecraft/resources/FileToIdConverter.java
 +++ b/net/minecraft/resources/FileToIdConverter.java
-@@ -6,34 +6,44 @@
+@@ -6,34 +6,39 @@
  import net.minecraft.core.registries.Registries;
  import net.minecraft.server.packs.resources.Resource;
  import net.minecraft.server.packs.resources.ResourceManager;
@@ -8,6 +8,7 @@
  
  public record FileToIdConverter(String prefix, String extension) {
 -    public static FileToIdConverter json(final String prefix) {
++
 +    public static FileToIdConverter json(String prefix) {
          return new FileToIdConverter(prefix, ".json");
      }
@@ -27,7 +28,6 @@
 +        if (!file.getPath().startsWith(this.prefix)) {
 +            return file.withPath(StrUtils.removeSuffix(file.getPath(), this.extension));
 +        }
-+
          String path = file.getPath();
          return file.withPath(path.substring(this.prefix.length() + 1, path.length() - this.extension.length()));
      }
@@ -37,20 +37,29 @@
          return id.getPath().endsWith(this.extension);
      }
  
+-    public boolean prefixMatches(final Identifier id) {
++    public boolean prefixMatches(Identifier id) {
+         return id.getPath().startsWith(this.prefix);
+     }
+ 
+-    public boolean matches(final Identifier id) {
++    public boolean matches(Identifier id) {
+         return this.prefixMatches(id) && this.extensionMatches(id);
+     }
+ 
+@@ -41,11 +46,11 @@
+         return this::extensionMatches;
+     }
+ 
 -    public Map<Identifier, Resource> listMatchingResources(final ResourceManager manager) {
 +    public Map<Identifier, Resource> listMatchingResources(ResourceManager manager) {
-         return manager.listResources(this.prefix, this::extensionMatches);
+         return manager.listResources(this.prefix, this.extensionSelector());
      }
  
 -    public Map<Identifier, List<Resource>> listMatchingResourceStacks(final ResourceManager manager) {
 +    public Map<Identifier, List<Resource>> listMatchingResourceStacks(ResourceManager manager) {
-         return manager.listResourceStacks(this.prefix, this::extensionMatches);
+         return manager.listResourceStacks(this.prefix, this.extensionSelector());
      }
 -}
 \ No newline at end of file
-+
-+    public boolean matches(Identifier loc) {
-+        String path = loc.getPath();
-+        return path.startsWith(this.prefix) && path.endsWith(this.extension);
-+    }
 +}

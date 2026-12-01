@@ -123,7 +123,7 @@ public class BlockModelUtils {
                 return partCache;
             }
         };
-        return FaceBakery.bakeQuad(modelBaker, posFrom, posTo, face, spriteMat, facing, modelRotation, partRotation, shade, lightEmission);
+        return FaceBakery.bakeQuad(modelBaker, posFrom, posTo, face, spriteMat, facing, modelRotation, partRotation, shade ? null : facing, lightEmission);
     }
 
     public static BlockStateModelPart makeModel(BlockState blockState, final TextureAtlasSprite spriteOld, final TextureAtlasSprite spriteNew) {

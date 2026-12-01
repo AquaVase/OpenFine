@@ -1,9 +1,9 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.vulkan.VulkanBackend;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanBackend;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vulkan.init.VulkanFeature;
+import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Set;
@@ -61,7 +61,7 @@ public class VulkanShaderFeatures {
     );
 
     private static VulkanFeature feature(String name, int offset) {
-        return new VulkanFeature(VulkanBackend.VK10_FEATURES_STRUCT, name, offset);
+        return new VulkanFeature(new com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct(VkPhysicalDeviceFeatures2.class), name);
     }
 
     public static void enableSupported(VkPhysicalDevice physicalDevice, Set<VulkanFeature> enabledFeatures) {

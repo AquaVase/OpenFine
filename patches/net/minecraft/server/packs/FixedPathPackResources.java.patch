@@ -1,0 +1,62 @@
+--- a/net/minecraft/server/packs/FixedPathPackResources.java
++++ b/net/minecraft/server/packs/FixedPathPackResources.java
+@@ -76,11 +76,18 @@
+ 
+     @Override
+     public void listResources(final PackType type, final String namespace, final String directory, final PackResources.ResourceOutput output) {
++        ResourceOutput outputOF = (location, supplier) -> {
++            if (location.getPath().startsWith("models/block/template_glass_pane")) {
++                var replacement = getResourceOF(type, location);
++                if (replacement != null) supplier = replacement;
++            }
++            output.accept(location, supplier);
++        };
+         FileUtil.decomposePath(directory).ifSuccess(decomposedPath -> {
+             List<Path> paths = this.pathsForType.get(type);
+             int pathsSize = paths.size();
+             if (pathsSize == 1) {
+-                getResources(output, namespace, paths.getFirst(), (List<String>)decomposedPath);
++                getResources(outputOF, namespace, paths.getFirst(), (List<String>)decomposedPath);
+             } else if (pathsSize > 1) {
+                 Map<Identifier, IoSupplier<InputStream>> resources = new HashMap<>();
+ 
+@@ -90,10 +97,10 @@
+ 
+                 Path lastPath = paths.getLast();
+                 if (resources.isEmpty()) {
+-                    getResources(output, namespace, lastPath, (List<String>)decomposedPath);
++                    getResources(outputOF, namespace, lastPath, (List<String>)decomposedPath);
+                 } else {
+                     getResources(resources::putIfAbsent, namespace, lastPath, (List<String>)decomposedPath);
+-                    resources.forEach(output);
++                    resources.forEach(outputOF);
+                 }
+             }
+         }).ifError(error -> LOGGER.error("Invalid path {}: {}", directory, error.message()));
+@@ -106,6 +113,10 @@
+ 
+     @Override
+     public @Nullable IoSupplier<InputStream> getResource(final PackType type, final Identifier location) {
++        IoSupplier<InputStream> resource = getResourcesImpl(type, location);
++        return resource != null ? resource : getResourceOF(type, location);
++    }
++    public @Nullable IoSupplier<InputStream> getResourcesImpl(final PackType type, final Identifier location) {
+         return FileUtil.decomposePath(location.getPath()).mapOrElse(decomposedPath -> {
+             String namespace = location.getNamespace();
+ 
+@@ -207,4 +218,13 @@
+             return List.copyOf(paths);
+         }
+     }
+-}
+\ No newline at end of file
++
++    public static IoSupplier<InputStream> getResourceOF(PackType type, Identifier location) {
++        String path = "/" + type.getDirectory() + "/" + location.getNamespace() + "/" + location.getPath();
++        InputStream stream = net.optifine.reflect.ReflectorForge.getOptiFineResourceStream(path);
++        if (stream != null) return () -> stream;
++        java.net.URL url = FixedPathPackResources.class.getResource(path);
++        return url != null ? () -> url.openStream() : null;
++    }
++
++}

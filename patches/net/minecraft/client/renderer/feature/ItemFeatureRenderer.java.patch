@@ -1,48 +1,54 @@
 --- a/net/minecraft/client/renderer/feature/ItemFeatureRenderer.java
 +++ b/net/minecraft/client/renderer/feature/ItemFeatureRenderer.java
-@@ -7,6 +7,7 @@
+@@ -4,6 +4,7 @@
+ import com.mojang.blaze3d.vertex.QuadInstance;
  import com.mojang.math.MatrixUtil;
  import java.util.List;
- import net.minecraft.client.Minecraft;
 +import net.minecraft.client.renderer.Lightmap;
  import net.minecraft.client.renderer.feature.submit.TranslucentSubmit;
  import net.minecraft.client.renderer.item.ItemStackRenderState;
- import net.minecraft.client.renderer.rendertype.OutputTarget;
-@@ -15,11 +16,8 @@
- import net.minecraft.client.resources.model.geometry.BakedQuad;
- import net.minecraft.resources.Identifier;
+ import net.minecraft.client.renderer.rendertype.RenderType;
+@@ -12,26 +13,37 @@
  import net.minecraft.world.item.ItemDisplayContext;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.EmissiveTextures;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ItemFeatureRenderer extends RenderTypeFeatureRenderer<ItemFeatureRenderer.Submit> {
++
      public static final FeatureRendererType<ItemFeatureRenderer.Submit> TYPE = FeatureRendererType.create("Item");
++
      public static final Identifier ENCHANTED_GLINT_ARMOR = Identifier.withDefaultNamespace("textures/misc/enchanted_glint_armor.png");
-@@ -29,9 +27,10 @@
-     private static final float SPECIAL_FOIL_TEXTURE_SCALE = 0.0078125F;
++
+     public static final Identifier ENCHANTED_GLINT_ITEM = Identifier.withDefaultNamespace("textures/misc/enchanted_glint_item.png");
++
+     private static final float SPECIAL_FOIL_UI_SCALE = 0.5F;
++
+     private static final float SPECIAL_FOIL_FIRST_PERSON_SCALE = 0.75F;
++
+     public static final float SPECIAL_FOIL_TEXTURE_SCALE = 0.0078125F;
++
      public static final int NO_TINT = -1;
++
      private final QuadInstance quadInstance = new QuadInstance();
-+    private static boolean renderItemGui = false;
  
++    private static boolean renderItemGui = false;
++
      @Override
 -    protected void buildGroup(final FeatureFrameContext context, final List<ItemFeatureRenderer.Submit> submits) {
 +    protected void buildGroup(FeatureFrameContext context, List<ItemFeatureRenderer.Submit> submits) {
          for (ItemFeatureRenderer.Submit submit : submits) {
-             this.prepareSubmit(submit, false);
-         }
-@@ -41,7 +40,7 @@
+             this.prepareSubmit(submit);
          }
      }
  
--    private void prepareSubmit(final ItemFeatureRenderer.Submit submit, final boolean foil) {
-+    private void prepareSubmit(ItemFeatureRenderer.Submit submit, boolean foil) {
-         if (foil) {
-             this.prepareFoilSubmit(submit);
-         } else if (submit.outlineColor() != 0) {
-@@ -51,11 +50,46 @@
+-    private void prepareSubmit(final ItemFeatureRenderer.Submit submit) {
++    private void prepareSubmit(ItemFeatureRenderer.Submit submit) {
+         if (submit.outlineColor() != 0) {
+             this.prepareOutlineSubmit(submit);
+         } else {
+@@ -39,19 +51,50 @@
          }
      }
  
@@ -52,7 +58,6 @@
 +        if (EmissiveTextures.isActive()) {
 +            EmissiveTextures.beginRender();
 +        }
-+
 +        this.prepareMainSubmitImpl(submit);
 +        if (EmissiveTextures.isActive()) {
 +            if (EmissiveTextures.hasEmissive()) {
@@ -60,10 +65,8 @@
 +                this.prepareMainSubmitImpl(submit);
 +                EmissiveTextures.endRenderEmissive();
 +            }
-+
 +            EmissiveTextures.endRender();
 +        }
-+
 +        setRenderItemGui(false);
 +    }
 +
@@ -73,12 +76,13 @@
 +        if (EmissiveTextures.isRenderEmissive()) {
 +            this.quadInstance.setLightCoords(Lightmap.MAX_BRIGHTNESS);
 +        }
- 
+         ItemStackRenderState.FoilType foilType = submit.foilType();
+         PoseStack.Pose foilDecalPose = foilType == ItemStackRenderState.FoilType.SPECIAL ? computeFoilDecalPose(submit.displayContext(), submit.pose()) : null;
+-
 -        for (BakedQuad quad : submit.quads()) {
 +        boolean emissiveActive = EmissiveTextures.isActive();
 +        List<BakedQuad> quads = submit.quads();
 +        int listSize = quads.size();
-+
 +        for (int ix = 0; ix < listSize; ix++) {
 +            BakedQuad quad = quads.get(ix);
 +            if (emissiveActive) {
@@ -87,11 +91,23 @@
 +                    continue;
 +                }
 +            }
-+
              BakedQuad.MaterialInfo material = quad.materialInfo();
-             RenderType renderType = material.itemRenderType();
+-
+-            RenderType renderType = switch (foilType) {
+-                case NONE -> material.itemRenderType();
+-                case STANDARD -> material.itemGlintRenderType();
+-                case SPECIAL -> material.itemGlintSpecialRenderType();
++            RenderType renderType = switch(foilType) {
++                case NONE ->
++                    material.itemRenderType();
++                case STANDARD ->
++                    material.itemGlintRenderType();
++                case SPECIAL ->
++                    material.itemGlintSpecialRenderType();
+             };
              this.quadInstance.setColor(getLayerColorSafe(submit.tintLayers(), material));
-@@ -63,7 +97,7 @@
+             if (foilType == ItemStackRenderState.FoilType.SPECIAL) {
+@@ -62,7 +105,7 @@
          }
      }
  
@@ -100,32 +116,8 @@
          for (BakedQuad quad : submit.quads()) {
              BakedQuad.MaterialInfo material = quad.materialInfo();
              RenderType renderType = material.itemRenderType().outline().orElse(null);
-@@ -74,12 +108,10 @@
+@@ -73,36 +116,35 @@
          }
-     }
- 
--    private void prepareFoilSubmit(final ItemFeatureRenderer.Submit submit) {
-+    private void prepareFoilSubmit(ItemFeatureRenderer.Submit submit) {
-         ItemStackRenderState.FoilType foilType = submit.foilType();
-         if (foilType != ItemStackRenderState.FoilType.NONE) {
--            PoseStack.Pose foilDecalPose = foilType == ItemStackRenderState.FoilType.SPECIAL
--                ? computeFoilDecalPose(submit.displayContext(), submit.pose())
--                : null;
-+            PoseStack.Pose foilDecalPose = foilType == ItemStackRenderState.FoilType.SPECIAL ? computeFoilDecalPose(submit.displayContext(), submit.pose()) : null;
- 
-             for (BakedQuad quad : submit.quads()) {
-                 VertexConsumer foilBuffer = this.getFoilBuffer(quad.materialInfo().itemRenderType(), foilDecalPose);
-@@ -88,7 +120,7 @@
-         }
-     }
- 
--    private VertexConsumer getFoilBuffer(final RenderType renderType, final PoseStack.@Nullable Pose foilDecalPose) {
-+    private VertexConsumer getFoilBuffer(RenderType renderType, PoseStack.Pose foilDecalPose) {
-         RenderType foilRenderType = useTransparentGlint(renderType) ? RenderTypes.glintTranslucent() : RenderTypes.glint();
-         VertexConsumer foilBuffer = this.getVertexBuilder(foilRenderType);
-         if (foilDecalPose != null) {
-@@ -98,7 +130,7 @@
-         return foilBuffer;
      }
  
 -    private static PoseStack.Pose computeFoilDecalPose(final ItemDisplayContext type, final PoseStack.Pose pose) {
@@ -133,13 +125,11 @@
          PoseStack.Pose foilDecalPose = pose.copy();
          if (type == ItemDisplayContext.GUI) {
              MatrixUtil.mulComponentWise(foilDecalPose.pose(), 0.5F);
-@@ -109,19 +141,26 @@
+         } else if (type.firstPerson()) {
+             MatrixUtil.mulComponentWise(foilDecalPose.pose(), 0.75F);
+         }
+-
          return foilDecalPose;
-     }
- 
--    private static boolean useTransparentGlint(final RenderType renderType) {
-+    private static boolean useTransparentGlint(RenderType renderType) {
-         return Minecraft.getInstance().gameRenderer.gameRenderState().useShaderTransparency() && renderType.outputTarget() == OutputTarget.ITEM_ENTITY_TARGET;
      }
  
 -    private static int getLayerColorSafe(final int[] layers, final int layer) {
@@ -152,7 +142,17 @@
          return material.isTinted() ? getLayerColorSafe(tintLayers, material.tintIndex()) : -1;
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
+-    public record Submit(
+-        PoseStack.Pose pose,
+-        ItemDisplayContext displayContext,
+-        int lightCoords,
+-        int overlayCoords,
+-        int outlineColor,
+-        int[] tintLayers,
+-        List<BakedQuad> quads,
+-        ItemStackRenderState.FoilType foilType
+-    ) implements TranslucentSubmit {
 +    public static boolean isRenderItemGui() {
 +        return renderItemGui;
 +    }
@@ -161,10 +161,12 @@
 +        ItemFeatureRenderer.renderItemGui = renderItemGui;
 +    }
 +
-     public record Submit(
-         PoseStack.Pose pose,
-         ItemDisplayContext displayContext,
-@@ -152,4 +191,4 @@
++    public record Submit(PoseStack.Pose pose, ItemDisplayContext displayContext, int lightCoords, int overlayCoords, int outlineColor, int[] tintLayers, List<BakedQuad> quads, ItemStackRenderState.FoilType foilType) implements TranslucentSubmit {
++
+         @Override
+         public float distanceToCameraSq() {
+             return TranslucentSubmit.computeDistanceToCameraSq(this.pose.pose());
+@@ -113,4 +155,4 @@
              return ItemFeatureRenderer.TYPE;
          }
      }

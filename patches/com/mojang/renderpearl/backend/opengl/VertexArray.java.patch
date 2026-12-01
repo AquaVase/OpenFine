@@ -1,0 +1,55 @@
+--- a/com/mojang/renderpearl/backend/opengl/VertexArray.java
++++ b/com/mojang/renderpearl/backend/opengl/VertexArray.java
+@@ -38,6 +38,8 @@
+ 
+     public abstract void bind(final @Nullable GpuBufferSlice[] vertexBuffers);
+ 
++    public abstract void bindRawVertexBuffer(int slot, int buffer, long offset);
++
+     @OnlyIn(Dist.CLIENT)
+     private static final class Emulated extends VertexArray {
+         private final int[] bufferStride = new int[16];
+@@ -75,6 +77,22 @@
+         }
+ 
+         @Override
++        public void bindRawVertexBuffer(int slot, int buffer, long offset) {
++            GlStateManager._glBindVertexArray(this.vertexArrayId);
++            GlStateManager._glBindBuffer(34962, buffer);
++            for (int attribute = 0; attribute < 16; attribute++) {
++                if (this.bufferIndex[attribute] != slot) continue;
++                long pointer = offset + this.elementOffset[attribute];
++                if (this.isInteger[attribute]) {
++                    GL33C.glVertexAttribIPointer(attribute, this.channelCount[attribute], this.glType[attribute], this.bufferStride[slot], pointer);
++                } else {
++                    GL33C.glVertexAttribPointer(attribute, this.channelCount[attribute], this.glType[attribute], this.isNormalized[attribute], this.bufferStride[slot], pointer);
++                }
++                GL33C.glVertexAttribDivisor(attribute, this.bufferDivisor[slot]);
++            }
++        }
++
++        @Override
+         public void bind(final @Nullable GpuBufferSlice[] vertexBuffers) {
+             GlStateManager._glBindVertexArray(this.vertexArrayId);
+ 
+@@ -149,6 +167,13 @@
+         }
+ 
+         @Override
++        public void bindRawVertexBuffer(int slot, int buffer, long offset) {
++            GlStateManager._glBindVertexArray(this.vertexArrayId);
++            if (this.needsMesaWorkaround) ARBVertexAttribBinding.glBindVertexBuffer(slot, 0, 0L, 0);
++            ARBVertexAttribBinding.glBindVertexBuffer(slot, buffer, offset, this.strides[slot]);
++        }
++
++        @Override
+         public void bind(final @Nullable GpuBufferSlice[] vertexBuffers) {
+             GlStateManager._glBindVertexArray(this.vertexArrayId);
+ 
+@@ -169,4 +194,4 @@
+             }
+         }
+     }
+-}
+\ No newline at end of file
++}

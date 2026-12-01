@@ -1,6 +1,14 @@
 --- a/net/minecraft/client/renderer/texture/atlas/SpriteSourceList.java
 +++ b/net/minecraft/client/renderer/texture/atlas/SpriteSourceList.java
-@@ -8,49 +8,57 @@
+@@ -1,20 +1,28 @@
+ package net.minecraft.client.renderer.texture.atlas;
+ 
+-import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.ImmutableList.Builder;
++import com.google.common.collect.ImmutableList;
+ import com.google.gson.JsonElement;
+ import com.mojang.logging.LogUtils;
+ import com.mojang.serialization.Dynamic;
  import com.mojang.serialization.JsonOps;
  import java.io.BufferedReader;
  import java.util.ArrayList;
@@ -9,10 +17,11 @@
  import java.util.Iterator;
 +import java.util.LinkedHashSet;
  import java.util.List;
- import java.util.Map;
+-import java.util.Map;
+ import java.util.Map.Entry;
++import java.util.Map;
 +import java.util.Optional;
 +import java.util.Set;
- import java.util.Map.Entry;
  import java.util.function.Predicate;
  import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 +import net.minecraft.client.renderer.texture.atlas.SpriteSource.DiscardableLoader;
@@ -22,19 +31,22 @@
  import net.minecraft.resources.FileToIdConverter;
  import net.minecraft.resources.Identifier;
  import net.minecraft.server.packs.resources.Resource;
- import net.minecraft.server.packs.resources.ResourceManager;
+@@ -22,35 +30,41 @@
  import net.minecraft.util.StrictJsonParser;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.shaders.ShadersTextureType;
 +import net.optifine.texture.SpriteSourceCollector;
 +import net.optifine.util.StrUtils;
  import org.slf4j.Logger;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class SpriteSourceList {
++
      private static final Logger LOGGER = LogUtils.getLogger();
++
      private static final FileToIdConverter ATLAS_INFO_CONVERTER = new FileToIdConverter("atlases", ".json");
++
      private final List<SpriteSource> sources;
  
 -    private SpriteSourceList(final List<SpriteSource> sources) {
@@ -48,6 +60,7 @@
 +    public List<Loader> list(ResourceManager resourceManager) {
 +        final Map<Identifier, DiscardableLoader> sprites = new HashMap<>();
 +        Output output = new Output() {
++
              @Override
 -            public void add(final Identifier id, final SpriteSource.DiscardableLoader sprite) {
 -                SpriteSource.DiscardableLoader previous = sprites.put(id, sprite);
@@ -61,16 +74,16 @@
              @Override
 -            public void removeAll(final Predicate<Identifier> predicate) {
 -                Iterator<Entry<Identifier, SpriteSource.DiscardableLoader>> it = sprites.entrySet().iterator();
+-
 +            public void removeAll(Predicate<Identifier> predicate) {
 +                Iterator<Entry<Identifier, DiscardableLoader>> it = sprites.entrySet().iterator();
- 
                  while (it.hasNext()) {
 -                    Entry<Identifier, SpriteSource.DiscardableLoader> entry = it.next();
 +                    Entry<Identifier, DiscardableLoader> entry = it.next();
                      if (predicate.test(entry.getKey())) {
                          entry.getValue().discard();
                          it.remove();
-@@ -59,13 +67,14 @@
+@@ -59,16 +73,16 @@
              }
          };
          this.sources.forEach(s -> s.run(resourceManager, output));
@@ -86,9 +99,15 @@
 +    public static SpriteSourceList load(ResourceManager resourceManager, Identifier atlasId) {
          Identifier resourceId = ATLAS_INFO_CONVERTER.idToFile(atlasId);
          List<SpriteSource> loaders = new ArrayList<>();
- 
-@@ -80,4 +89,44 @@
- 
+-
+         for (Resource entry : resourceManager.getResourceStack(resourceId)) {
+             try (BufferedReader reader = entry.openAsReader()) {
+                 Dynamic<JsonElement> contents = new Dynamic<>(JsonOps.INSTANCE, StrictJsonParser.parse(reader));
+@@ -77,7 +91,43 @@
+                 LOGGER.error("Failed to parse atlas definition {} in pack {}", resourceId, entry.sourcePackId(), e);
+             }
+         }
+-
          return new SpriteSourceList(loaders);
      }
 -}
@@ -106,23 +125,20 @@
 +
 +    public Set<Identifier> getSpriteNames(ResourceManager resourceManager) {
 +        Set<Identifier> spriteNames = new LinkedHashSet<>();
-+
 +        for (SpriteSource source : this.sources) {
 +            Output out = new SpriteSourceCollector(spriteNames);
 +            source.run(resourceManager, out);
 +        }
-+
 +        return spriteNames;
 +    }
 +
 +    public void filterSpriteNames(Set<Identifier> spriteNames) {
 +        String suffixNormal = ShadersTextureType.NORMAL.getSuffix();
 +        String suffixSpecular = ShadersTextureType.SPECULAR.getSuffix();
-+        String[] suffixesShaders = new String[]{suffixNormal, suffixSpecular};
++        String[] suffixesShaders = new String[] { suffixNormal, suffixSpecular };
 +        Iterator it = spriteNames.iterator();
-+
 +        while (it.hasNext()) {
-+            Identifier loc = (Identifier)it.next();
++            Identifier loc = (Identifier) it.next();
 +            String path = loc.getPath();
 +            if (path.endsWith(suffixNormal) || path.endsWith(suffixSpecular)) {
 +                String pathBase = StrUtils.removeSuffix(path, suffixesShaders);

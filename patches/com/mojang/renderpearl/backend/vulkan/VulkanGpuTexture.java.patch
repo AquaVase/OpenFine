@@ -1,0 +1,124 @@
+--- a/com/mojang/renderpearl/backend/vulkan/VulkanGpuTexture.java
++++ b/com/mojang/renderpearl/backend/vulkan/VulkanGpuTexture.java
+@@ -12,41 +12,46 @@
+ import org.lwjgl.util.vma.VmaAllocationCreateInfo;
+ import org.lwjgl.vulkan.VK12;
+ import org.lwjgl.vulkan.VkImageCreateInfo;
++import org.lwjgl.vulkan.VkImageMemoryBarrier.Buffer;
+ import org.lwjgl.vulkan.VkImageMemoryBarrier;
+ import org.lwjgl.vulkan.VkImageSubresourceRange;
+-import org.lwjgl.vulkan.VkImageMemoryBarrier.Buffer;
+ 
+ @OnlyIn(Dist.CLIENT)
+ public class VulkanGpuTexture extends BaseGpuTexture implements Destroyable {
++
+     private final VulkanDevice device;
++
++    private final int imageType;
++
+     private final long vkImage;
++
+     private final long vmaAllocation;
++
+     private boolean closed = false;
++
+     private int views = 0;
+ 
+-    public VulkanGpuTexture(
+-        final VulkanDevice device,
+-        final @GpuTexture.Usage int usage,
+-        final String label,
+-        final GpuFormat format,
+-        final int width,
+-        final int height,
+-        final int depthOrLayers,
+-        final int mipLevels
+-    ) {
++    public VulkanGpuTexture(VulkanDevice device, @GpuTexture.Usage int usage, String label, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels) {
++        this(device, usage, label, format, width, height, depthOrLayers, mipLevels, VK12.VK_IMAGE_TYPE_2D);
++    }
++
++    public VulkanGpuTexture(VulkanDevice device, int usage, String label, GpuFormat format, int width, int height, int depthOrLayers, int mipLevels, int imageType) {
+         super(usage, label, format, width, height, depthOrLayers, mipLevels);
+         this.device = device;
+-
++        this.imageType = imageType;
++        if (imageType != VK12.VK_IMAGE_TYPE_1D && imageType != VK12.VK_IMAGE_TYPE_2D && imageType != VK12.VK_IMAGE_TYPE_3D || imageType == VK12.VK_IMAGE_TYPE_1D && (height != 1 || depthOrLayers != 1) || imageType == VK12.VK_IMAGE_TYPE_3D && (usage & 16) != 0) {
++            throw new IllegalArgumentException("Invalid Vulkan texture dimensions or image type");
++        }
+         try (MemoryStack stack = MemoryStack.stackPush()) {
+             VkImageCreateInfo imageCreateInfo = VkImageCreateInfo.calloc(stack).sType$Default();
+-            imageCreateInfo.imageType(1);
+-            imageCreateInfo.extent().set(width, height, 1);
++            imageCreateInfo.imageType(imageType);
++            imageCreateInfo.extent().set(width, height, imageType == VK12.VK_IMAGE_TYPE_3D ? depthOrLayers : 1);
+             imageCreateInfo.mipLevels(mipLevels);
+-            imageCreateInfo.arrayLayers(depthOrLayers);
++            imageCreateInfo.arrayLayers(imageType == VK12.VK_IMAGE_TYPE_3D ? 1 : depthOrLayers);
+             imageCreateInfo.format(VulkanConst.toVk(format));
+             imageCreateInfo.tiling(0);
+             imageCreateInfo.initialLayout(0);
+-            imageCreateInfo.usage(VulkanConst.textureUsageToVk(usage, format));
++            imageCreateInfo.usage(VulkanConst.textureUsageToVk(usage, format) | ((usage & GpuTexture.USAGE_STORAGE_BINDING) != 0 ? VK12.VK_IMAGE_USAGE_STORAGE_BIT : 0));
+             imageCreateInfo.sharingMode(0);
+             imageCreateInfo.samples(1);
+             imageCreateInfo.flags(VulkanUtils.hasAnyBit(usage, 16) ? 16 : 0);
+@@ -54,11 +59,7 @@
+             allocationCreateInfo.usage(8);
+             LongBuffer imageHandlePtr = stack.callocLong(1);
+             PointerBuffer allocationHandlePtr = stack.callocPointer(1);
+-            VulkanUtils.crashIfFailure(
+-                device,
+-                Vma.vmaCreateImage(device.vma(), imageCreateInfo, allocationCreateInfo, imageHandlePtr, allocationHandlePtr, null),
+-                "Failed to create image"
+-            );
++            VulkanUtils.crashIfFailure(device, Vma.vmaCreateImage(device.vma(), imageCreateInfo, allocationCreateInfo, imageHandlePtr, allocationHandlePtr, null), "Failed to create image");
+             this.vkImage = imageHandlePtr.get(0);
+             this.vmaAllocation = allocationHandlePtr.get(0);
+             Buffer barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default();
+@@ -74,11 +75,10 @@
+             subresourceRange.baseMipLevel(0);
+             subresourceRange.levelCount(this.getMipLevels());
+             subresourceRange.baseArrayLayer(0);
+-            subresourceRange.layerCount(depthOrLayers);
++            subresourceRange.layerCount(imageType == VK12.VK_IMAGE_TYPE_3D ? 1 : depthOrLayers);
+             VK12.vkCmdPipelineBarrier(device.createCommandEncoder().objectInitCommandBuffer(), 1, 8192, 0, null, null, barrier);
+             device.instance().debug().setObjectName(device.vkDevice(), 10, this.vkImage, label);
+         }
+-
+         this.addViews();
+     }
+ 
+@@ -91,9 +91,13 @@
+     public void close() {
+         if (!this.closed) {
+             this.closed = true;
++            try {
++                net.optifine.shaders.vulkan.VulkanShaderRuntime.releaseTexture(this);
++            } finally {
+             this.removeViews();
+         }
+     }
++    }
+ 
+     @Override
+     public boolean isClosed() {
+@@ -109,7 +113,6 @@
+         if (this.views < 0) {
+             throw new IllegalStateException("Too many views removed from texture");
+         }
+-
+         if (this.closed && this.views == 0) {
+             this.device.createCommandEncoder().queueForDestroy(this);
+         }
+@@ -118,4 +121,8 @@
+     public long vkImage() {
+         return this.vkImage;
+     }
+-}
+\ No newline at end of file
++
++    public int imageType() {
++        return this.imageType;
++    }
++}

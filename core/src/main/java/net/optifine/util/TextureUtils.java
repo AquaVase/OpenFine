@@ -1,15 +1,12 @@
 package net.optifine.util;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
+import net.optifine.shaders.backend.ShaderBackends;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import java.awt.Dimension;
 import java.io.CharArrayWriter;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
-import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.HashMap;
 import java.util.Map;
@@ -50,11 +47,8 @@ import net.optifine.TextureAnimations;
 import net.optifine.TextureProperties;
 import net.optifine.entity.model.CustomEntityModels;
 import net.optifine.reflect.ReflectorForge;
-import net.optifine.render.GLConst;
 import net.optifine.shaders.MultiTexID;
 import net.optifine.shaders.Shaders;
-import org.lwjgl.opengl.GL;
-import org.lwjgl.opengl.GL11;
 
 public class TextureUtils {
     private static final String texGrassTop = "grass_block_top";
@@ -382,24 +376,9 @@ public class TextureUtils {
         return pos < 0 ? "" : path.substring(0, pos);
     }
 
-    public static void applyAnisotropicLevel() {
-        if (Config.isVulkan()) {
-            return;
-        }
-        if (GL.getCapabilities().GL_EXT_texture_filter_anisotropic) {
-            float maxLevel = GL11.glGetFloat(34047);
-            float level = Config.getAnisotropicFilterLevel();
-            level = Math.min(level, maxLevel);
-            GL11.glTexParameterf(3553, 34046, level);
-        }
-    }
+    public static void applyAnisotropicLevel() { ShaderBackends.get().textures().applyAnisotropicLevel(); }
 
-    public static void bindTexture(int glTexId) {
-        if (Config.isVulkan()) {
-            throw new UnsupportedOperationException("OpenGL texture handles are unavailable on Vulkan; use GpuTexture");
-        }
-        GlStateManager._bindTexture(glTexId);
-    }
+    public static void bindTexture(int glTexId) { ShaderBackends.get().textures().bindTexture(glTexId); }
 
     public static boolean isPowerOfTwo(int x) {
         int x2 = Mth.smallestEncompassingPowerOfTwo(x);
@@ -489,61 +468,19 @@ public class TextureUtils {
         }
     }
 
-    public static void saveGlTexture(String name, int textureId, int mipmapLevels, int width, int height) {
-        bindTexture(textureId);
-        GL11.glPixelStorei(3333, 1);
-        GL11.glPixelStorei(3317, 1);
-        name = StrUtils.removeSuffix(name, ".png");
-        File fileBase = new File(name);
-        File dir = fileBase.getParentFile();
-        if (dir != null) {
-            dir.mkdirs();
-        }
+    public static void saveGlTexture(String name, int textureId, int mipmapLevels, int width, int height) { ShaderBackends.get().textures().saveGlTexture(name, textureId, mipmapLevels, width, height); }
 
-        for (int i = 0; i < 16; i++) {
-            String namePng = name + "_" + i + ".png";
-            File filePng = new File(namePng);
-            filePng.delete();
-        }
-
-        for (int level = 0; level <= mipmapLevels; level++) {
-            File filePng = new File(name + "_" + level + ".png");
-            int widthLevel = width >> level;
-            int heightLevel = height >> level;
-            try (NativeImage image = new NativeImage(widthLevel, heightLevel, false)) {
-                GL11.glGetTexImage(3553, level, 6408, 5121, image.getPixelBytes());
-                image.writeToFile(filePng);
-                Config.dbg("Exported: " + filePng);
-            } catch (Exception e) {
-                Config.warn("Error writing: " + filePng);
-                Config.warn(e.getClass().getName() + ": " + e.getMessage());
-            }
+    public static void saveTexture(String name, com.mojang.renderpearl.api.textures.GpuTexture texture, int maxMipLevel) {
+        java.nio.file.Path base = java.nio.file.Path.of(StrUtils.removeSuffix(name, ".png")).toAbsolutePath();
+        try {
+            java.nio.file.Files.createDirectories(base.getParent());
+            com.mojang.blaze3d.platform.TextureUtil.writeAsPNG(base.getParent(), base.getFileName().toString(), texture, maxMipLevel, pixel -> pixel);
+        } catch (java.io.IOException e) {
+            Config.warn("Cannot create texture export directory: " + e.getMessage());
         }
     }
 
-    public static int getGLMaximumTextureSize() {
-        if (Config.isVulkan()) {
-            return RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize();
-        }
-        if (glMaximumTextureSize < 0) {
-            glMaximumTextureSize = detectGLMaximumTextureSize();
-        }
-
-        return glMaximumTextureSize;
-    }
-
-    private static int detectGLMaximumTextureSize() {
-        for (int i = 65536; i > 0; i >>= 1) {
-            GlStateManager._texImage2D(32868, 0, 6408, i, i, 0, 6408, 5121, (ByteBuffer)null);
-            int err = GL11.glGetError();
-            int width = GlStateManager._getTexLevelParameter(32868, 0, 4096);
-            if (width != 0) {
-                return i;
-            }
-        }
-
-        return 0;
-    }
+    public static int getGLMaximumTextureSize() { return ShaderBackends.get().textures().getGLMaximumTextureSize(); }
 
     public static NativeImage readNativeImage(InputStream imageStream) throws IOException {
         return imageStream == null ? null : NativeImage.read(imageStream);
@@ -557,20 +494,7 @@ public class TextureUtils {
         return a << 24 | b << 16 | g << 8 | r;
     }
 
-    public static void resetDataUnpacking() {
-        if (Config.isVulkan()) {
-            return;
-        }
-        GlStateManager._pixelStore(3314, 0);
-        GlStateManager._pixelStore(3316, 0);
-        GlStateManager._pixelStore(3315, 0);
-        // Buffer-to-texture copies also change the slice stride used by 3D uploads.
-        GlStateManager._pixelStore(32878, 0);
-        GlStateManager._pixelStore(32877, 0);
-        GlStateManager._pixelStore(3312, 0);
-        GlStateManager._pixelStore(3313, 0);
-        GlStateManager._pixelStore(3317, 4);
-    }
+    public static void resetDataUnpacking() { ShaderBackends.get().textures().resetDataUnpacking(); }
 
     public static String getStackTrace(Throwable t) {
         CharArrayWriter caw = new CharArrayWriter();
@@ -617,24 +541,9 @@ public class TextureUtils {
         return locSprite;
     }
 
-    public static int generateTextureId() {
-        if (Config.isVulkan()) {
-            throw new UnsupportedOperationException("OpenGL texture handles are unavailable on Vulkan; use GpuTexture");
-        }
-        RenderSystem.assertOnRenderThread();
-        return GlStateManager._genTexture();
-    }
+    public static int generateTextureId() { return ShaderBackends.get().textures().generateTextureId(); }
 
-    public static void releaseTextureId(int textureId) {
-        if (Config.isVulkan()) {
-            if (textureId > 0) {
-                throw new UnsupportedOperationException("OpenGL texture handles are unavailable on Vulkan; close GpuTexture instead");
-            }
-            return;
-        }
-        RenderSystem.assertOnRenderThread();
-        GlStateManager._deleteTexture(textureId);
-    }
+    public static void releaseTextureId(int textureId) { ShaderBackends.get().textures().releaseTextureId(textureId); }
 
     public static void prepareImage(int textureId, int width, int height) {
         prepareImage(NativeImage.Format.RGBA, textureId, 0, width, height);
@@ -648,21 +557,5 @@ public class TextureUtils {
         prepareImage(NativeImage.Format.RGBA, textureId, mipmapLevel, width, height);
     }
 
-    public static void prepareImage(NativeImage.Format pixelFormat, int textureId, int mipmapLevel, int width, int height) {
-        if (Config.isVulkan()) {
-            throw new UnsupportedOperationException("OpenGL texture handles are unavailable on Vulkan; use GpuTexture");
-        }
-        RenderSystem.assertOnRenderThread();
-        bindTexture(textureId);
-        if (mipmapLevel >= 0) {
-            GlStateManager.texParameter(3553, 33085, mipmapLevel);
-            GlStateManager.texParameter(3553, 33082, 0.0F);
-            GlStateManager.texParameter(3553, 33083, mipmapLevel);
-            GlStateManager.texParameter(3553, 34049, 0.0F);
-        }
-
-        for (int i = 0; i <= mipmapLevel; i++) {
-            GlStateManager._texImage2D(3553, i, GLConst.toGl(pixelFormat), width >> i, height >> i, 0, 6408, 5121, null);
-        }
-    }
+    public static void prepareImage(NativeImage.Format pixelFormat, int textureId, int mipmapLevel, int width, int height) { ShaderBackends.get().textures().prepareImage(pixelFormat, textureId, mipmapLevel, width, height); }
 }

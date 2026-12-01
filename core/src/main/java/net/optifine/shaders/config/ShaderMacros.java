@@ -1,5 +1,6 @@
 package net.optifine.shaders.config;
 
+import net.optifine.shaders.backend.ShaderBackends;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -159,9 +160,7 @@ public class ShaderMacros {
     public static String getFixedMacroLines() {
         StringBuilder sb = new StringBuilder();
         addMacroLine(sb, "MC_VERSION", Config.getMinecraftVersionInt());
-        if (Config.isVulkan() && com.mojang.blaze3d.systems.RenderSystem.getDevice().getBackend()
-            instanceof com.mojang.blaze3d.vulkan.VulkanDevice device
-            && net.optifine.shaders.vulkan.VulkanRayTracingFeatures.isEnabled(device.vkDevice())) {
+        if (ShaderBackends.get().rayQuerySupported()) {
             addMacroLine(sb, "MC_OPENFINE_RAY_QUERY");
         }
         addMacroLine(sb, "MC_GL_VERSION " + Config.getGlVersion().toInt());

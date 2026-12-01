@@ -120,14 +120,14 @@ class GuiSlotShaders extends SlotGui {
             return true;
         }
 
-        String keyVer = "version.26.2";
+        String keyVer = "version." + Config.MC_VERSION;
         String relMin = props.getProperty(keyVer);
         if (relMin == null) {
             return true;
         }
 
         relMin = relMin.trim();
-        String rel = "K2_pre5";
+        String rel = Config.OF_RELEASE;
         int res = Config.compareRelease(rel, relMin);
         if (res >= 0) {
             return true;

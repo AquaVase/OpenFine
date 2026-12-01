@@ -1,32 +1,35 @@
 --- a/net/minecraft/client/renderer/feature/RenderTypeFeatureRenderer.java
 +++ b/net/minecraft/client/renderer/feature/RenderTypeFeatureRenderer.java
-@@ -3,34 +3,40 @@
- import com.mojang.blaze3d.systems.RenderSystem;
+@@ -4,108 +4,162 @@
  import com.mojang.blaze3d.vertex.VertexConsumer;
  import com.mojang.blaze3d.vertex.VertexSorting;
+ import com.mojang.renderpearl.api.commands.RenderPass;
 +import java.util.ArrayDeque;
  import java.util.ArrayList;
 +import java.util.Deque;
  import java.util.List;
  import java.util.Objects;
+ import net.minecraft.client.Minecraft;
  import net.minecraft.client.renderer.StagedVertexBuffer;
 +import net.minecraft.client.renderer.entity.state.EntityRenderState;
 +import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
  import net.minecraft.client.renderer.feature.submit.SubmitNode;
+ import net.minecraft.client.renderer.oit.OitStage;
  import net.minecraft.client.renderer.rendertype.PreparedRenderType;
  import net.minecraft.client.renderer.rendertype.RenderType;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
 +import net.minecraft.resources.Identifier;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.shaders.Shaders;
 +import net.optifine.shaders.ShadersRender;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public abstract class RenderTypeFeatureRenderer<Submit extends SubmitNode> implements FeatureRenderer<Submit> {
--    private RenderTypeFeatureRenderer.@Nullable Group currentGroup;
-+    private RenderTypeFeatureRenderer.Group currentGroup;
++
+     private RenderTypeFeatureRenderer.@Nullable Group currentGroup;
++
      private final List<RenderTypeFeatureRenderer.Group> groups = new ArrayList<>();
  
 -    protected abstract void buildGroup(FeatureFrameContext context, List<Submit> submits);
@@ -51,15 +54,29 @@
          this.currentGroup = new RenderTypeFeatureRenderer.Group(context.stagedVertexBuffer(), !strictlyOrdered);
          this.buildGroup(context, submits);
          this.groups.add(this.currentGroup);
-@@ -38,47 +44,96 @@
+-
+         for (RenderTypeFeatureRenderer.Group group : this.groups) {
+             for (StagedVertexBuffer.Draw draw : group.draws) {
+                 context.stagedVertexBuffer().requestIndexCount(draw);
+             }
+         }
+-
+         this.currentGroup = null;
      }
  
      @Override
--    public void executeGroup(final FeatureFrameContext context, final int groupIndex, final List<Submit> submits, final boolean strictlyOrdered) {
-+    public void executeGroup(FeatureFrameContext context, int groupIndex, List<Submit> submits, boolean strictlyOrdered) {
+-    public void executeGroup(
+-        final FeatureFrameContext context,
+-        final @Nullable OitStage stage,
+-        final RenderPass renderPass,
+-        final int groupIndex,
+-        final List<Submit> submits,
+-        final boolean strictlyOrdered
+-    ) {
++    public void executeGroup(FeatureFrameContext context, @Nullable OitStage stage, RenderPass renderPass, int groupIndex, List<Submit> submits, boolean strictlyOrdered) {
          RenderTypeFeatureRenderer.Group group = this.groups.get(groupIndex);
+-
 +        boolean isShaders = Config.isShaders();
- 
          for (int i = 0; i < group.draws.size(); i++) {
              PreparedRenderType renderType = group.drawRenderTypes.get(i);
 -            StagedVertexBuffer.ExecuteInfo info = context.stagedVertexBuffer().getExecuteInfo(group.draws.get(i));
@@ -72,29 +89,28 @@
 +                        if (lers.hasRedOverlay) {
 +                            Shaders.setEntityColor(1.0F, 0.0F, 0.0F, 0.3F);
 +                        }
-+
 +                        if (lers.overlayProgress > 0.0F) {
 +                            Shaders.setEntityColor(lers.overlayProgress, lers.overlayProgress, lers.overlayProgress, 0.5F);
 +                        }
 +                    }
 +                }
-+
 +                if (draw.getBlockEntity() != null) {
 +                    Shaders.nextBlockEntity(draw.getBlockEntity());
 +                }
 +            }
-+
 +            StagedVertexBuffer.ExecuteInfo info = context.stagedVertexBuffer().getExecuteInfo(draw);
              if (info != null) {
 +                if (isShaders && renderType.renderType() != null) {
 +                    ShadersRender.preRender(renderType.renderType());
 +                }
-+
-                 renderType.drawFromBuffer(info);
+                 if (stage != null) {
+                     renderType.drawFromBufferOit(info, stage, renderPass);
+                 } else {
+                     renderType.drawFromBuffer(info, renderPass);
+                 }
 +                if (isShaders && renderType.renderType() != null) {
 +                    ShadersRender.postRender(renderType.renderType());
              }
-+
 +                if (isShaders) {
 +                    Shaders.setEntityColor(0.0F, 0.0F, 0.0F, 0.0F);
          }
@@ -123,19 +139,28 @@
 +    }
 +
 +    public static class Group {
++
          private final StagedVertexBuffer stagedBuffer;
++
          private final boolean canReorder;
++
          private final List<StagedVertexBuffer.Draw> draws = new ArrayList<>();
++
          private final List<PreparedRenderType> drawRenderTypes = new ArrayList<>();
 -        private @Nullable RenderType lastRenderType;
--        private StagedVertexBuffer.@Nullable Draw lastDraw;
++
++        @Nullable
 +        private RenderType lastRenderType;
-+        private StagedVertexBuffer.Draw lastDraw;
-+        private VertexConsumer lastVertexBuilder;
-+        private Deque<RenderType> prevRenderTypes = new ArrayDeque<>();
-+        private Deque<StagedVertexBuffer.Draw> prevDraws = new ArrayDeque<>();
++
+         private StagedVertexBuffer.@Nullable Draw lastDraw;
  
 -        private Group(final StagedVertexBuffer stagedBuffer, final boolean canReorder) {
++        private VertexConsumer lastVertexBuilder;
++
++        private Deque<RenderType> prevRenderTypes = new ArrayDeque<>();
++
++        private Deque<StagedVertexBuffer.Draw> prevDraws = new ArrayDeque<>();
++
 +        private Group(StagedVertexBuffer stagedBuffer, boolean canReorder) {
              this.stagedBuffer = stagedBuffer;
              this.canReorder = canReorder;
@@ -147,7 +172,7 @@
                  this.lastDraw = this.getOrAddDraw(renderType);
                  this.lastRenderType = renderType;
              }
- 
+-
 -            return this.stagedBuffer.getVertexBuilder(this.lastDraw);
 +            VertexConsumer vb = this.stagedBuffer.getVertexBuilder(this.lastDraw);
 +            this.lastVertexBuilder = vb;
@@ -159,7 +184,13 @@
              PreparedRenderType preparedRenderType = renderType.prepare();
              int existingIndex = this.canReorder && renderType.canConsolidateConsecutiveGeometry() ? this.drawRenderTypes.indexOf(preparedRenderType) : -1;
              if (existingIndex != -1) {
-@@ -91,5 +146,33 @@
+                 return this.draws.get(existingIndex);
+             }
+-
+             boolean useImprovedTransparency = Minecraft.getInstance().gameRenderer.useImprovedTransparency();
+             VertexSorting quadSorting = renderType.sortOnUpload() && !useImprovedTransparency ? RenderSystem.getProjectionType().vertexSorting() : null;
+             StagedVertexBuffer.Draw draw = this.stagedBuffer.appendDraw(renderType.format(), renderType.primitiveTopology(), quadSorting);
+@@ -113,5 +167,32 @@
              this.drawRenderTypes.add(preparedRenderType);
              return draw;
          }
@@ -171,7 +202,6 @@
      }
 -}
 \ No newline at end of file
-+
 +            RenderType renderType2 = this.lastRenderType.getTextured(textureIn);
 +            return this.getVertexBuilder(renderType2);
 +        }

@@ -54,4 +54,7 @@ public class VertexBuilderDummy implements VertexConsumer {
     public VertexConsumer setLineWidth(float widthIn) {
         return this;
     }
+
+    public com.mojang.blaze3d.vertex.VertexConsumer setUv3(float u,float v){return this;}
+
 }

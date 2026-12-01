@@ -1,9 +1,9 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.vulkan.VulkanBackend;
-import com.mojang.blaze3d.vulkan.VulkanPhysicalDevice;
-import com.mojang.blaze3d.vulkan.init.VulkanFeature;
-import com.mojang.blaze3d.vulkan.init.VulkanPNextStruct;
+import com.mojang.renderpearl.backend.vulkan.VulkanBackend;
+import com.mojang.renderpearl.backend.vulkan.VulkanPhysicalDevice;
+import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
+import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
 import java.util.Set;
 import net.optifine.Config;
 import org.lwjgl.system.MemoryStack;
@@ -35,11 +35,11 @@ public class VulkanRayTracingFeatures {
                 return;
             }
             extensions.addAll(EXTENSIONS);
-            features.add(new VulkanFeature(VulkanBackend.VK12_FEATURES_STRUCT, "bufferDeviceAddress",
+            features.add(new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceVulkan12Features.class), "bufferDeviceAddress",
                 VkPhysicalDeviceVulkan12Features.BUFFERDEVICEADDRESS));
-            features.add(new VulkanFeature(new VulkanPNextStruct(query.sType(), query.SIZEOF), "rayQuery",
+            features.add(new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceRayQueryFeaturesKHR.class), "rayQuery",
                 VkPhysicalDeviceRayQueryFeaturesKHR.RAYQUERY));
-            features.add(new VulkanFeature(new VulkanPNextStruct(acceleration.sType(), acceleration.SIZEOF), "accelerationStructure",
+            features.add(new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceAccelerationStructureFeaturesKHR.class), "accelerationStructure",
                 VkPhysicalDeviceAccelerationStructureFeaturesKHR.ACCELERATIONSTRUCTURE));
             Config.dbg("Vulkan hardware ray query enabled (KHR acceleration structure + buffer device address)");
         }

@@ -34,7 +34,7 @@ public class EnchantmentUtils {
 
         Enchantment enchantment = MAP_ENCHANTMENTS.get(name);
         if (enchantment == null) {
-            Provider holderlookup$provider = VanillaRegistries.createLookup();
+            Provider holderlookup$provider = VanillaRegistries.createReloadableLookup(VanillaRegistries.createWorldLookup());
             HolderGetter<Enchantment> holdergetter = holderlookup$provider.lookupOrThrow(Registries.ENCHANTMENT);
             Identifier loc = new Identifier(name);
             ResourceKey<Enchantment> key = ResourceKey.create(Registries.ENCHANTMENT, loc);

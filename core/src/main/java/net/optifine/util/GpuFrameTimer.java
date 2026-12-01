@@ -1,13 +1,12 @@
 package net.optifine.util;
 
-import com.mojang.blaze3d.systems.GpuQueryPool;
+import net.optifine.shaders.backend.ShaderBackends;
+import com.mojang.renderpearl.api.commands.GpuQueryPool;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.OptionalLong;
-import net.optifine.Config;
-import org.lwjgl.opengl.GL;
 
 public class GpuFrameTimer {
-    private static boolean timerQuerySupported = Config.isVulkan() || GL.getCapabilities().GL_ARB_timer_query;
+    private static boolean timerQuerySupported = ShaderBackends.get().timerQueriesSupported();
     private static long lastTimeCpuNs = 0L;
     private static long frameTimeCpuNs = 0L;
     private static GpuFrameTimer.TimerQuery timerQuery;

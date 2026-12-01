@@ -16,14 +16,14 @@ public class VersionCheckThread extends Thread {
 
         try {
             Config.dbg("Checking for new version");
-            URL url = new URL("http://optifine.net/version/26.2/HD_U.txt");
+            URL url = new URL("http://optifine.net/version/" + Config.MC_VERSION + "/" + Config.OF_EDITION + ".txt");
             conn = (HttpURLConnection)url.openConnection();
             boolean snooper = true;
             if (snooper) {
-                conn.setRequestProperty("OF-MC-Version", "26.2");
+                conn.setRequestProperty("OF-MC-Version", Config.MC_VERSION);
                 conn.setRequestProperty("OF-MC-Brand", ClientBrandRetriever.getClientModName() + "");
-                conn.setRequestProperty("OF-Edition", "HD_U");
-                conn.setRequestProperty("OF-Release", "K2_pre5");
+                conn.setRequestProperty("OF-Edition", Config.OF_EDITION);
+                conn.setRequestProperty("OF-Release", Config.OF_RELEASE);
                 conn.setRequestProperty("OF-Java-Version", System.getProperty("java.version") + "");
                 conn.setRequestProperty("OF-CpuCount", Config.getAvailableProcessors() + "");
                 conn.setRequestProperty("OF-OpenGL-Version", Config.openGlVersion + "");
@@ -45,7 +45,7 @@ public class VersionCheckThread extends Thread {
 
                 String newVer = verLines[0].trim();
                 Config.dbg("Version found: " + newVer);
-                if (Config.compareRelease(newVer, "K2_pre5") > 0) {
+                if (Config.compareRelease(newVer, Config.OF_RELEASE) > 0) {
                     Config.setNewRelease(newVer);
                     return;
                 }

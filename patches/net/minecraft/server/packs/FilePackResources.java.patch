@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/packs/FilePackResources.java
 +++ b/net/minecraft/server/packs/FilePackResources.java
-@@ -15,10 +15,11 @@
+@@ -16,62 +16,66 @@
  import java.util.zip.ZipEntry;
  import java.util.zip.ZipFile;
  import net.minecraft.resources.Identifier;
@@ -10,12 +10,15 @@
 +import net.minecraft.server.packs.repository.Pack.ResourcesSupplier;
  import net.minecraft.server.packs.resources.IoSupplier;
  import org.apache.commons.io.IOUtils;
--import org.jspecify.annotations.Nullable;
+ import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
- public class FilePackResources extends AbstractPackResources {
-@@ -26,31 +27,31 @@
+ public class FilePackResources extends AbstractPackMetadataResources implements PackResources {
++
+     private static final Logger LOGGER = LogUtils.getLogger();
++
      private final FilePackResources.SharedZipFileAccess zipFileAccess;
++
      private final String prefix;
  
 -    private FilePackResources(final PackLocationInfo location, final FilePackResources.SharedZipFileAccess zipFileAccess, final String prefix) {
@@ -32,6 +35,7 @@
  
      @Override
 -    public @Nullable IoSupplier<InputStream> getRootResource(final String... path) {
++    @Nullable
 +    public IoSupplier<InputStream> getRootResource(String... path) {
          return this.getResource(String.join("/", path));
      }
@@ -48,11 +52,15 @@
      }
  
 -    private @Nullable IoSupplier<InputStream> getResource(final String path) {
++    @Nullable
 +    private IoSupplier<InputStream> getResource(String path) {
          ZipFile zipFile = this.zipFileAccess.getOrCreateZipFile();
          if (zipFile == null) {
              return null;
-@@ -61,7 +62,7 @@
+         }
+-
+         ZipEntry entry = zipFile.getEntry(this.addPrefix(path));
+         return entry == null ? null : IoSupplier.create(zipFile, entry);
      }
  
      @Override
@@ -61,7 +69,21 @@
          ZipFile zipFile = this.zipFileAccess.getOrCreateZipFile();
          if (zipFile == null) {
              return Set.of();
-@@ -88,7 +89,7 @@
+         }
+-
+         Enumeration<? extends ZipEntry> entries = zipFile.entries();
+         Set<String> namespaces = Sets.newHashSet();
+         String typePrefix = this.addPrefix(type.getDirectory() + "/");
+-
+         while (entries.hasMoreElements()) {
+             ZipEntry zipEntry = entries.nextElement();
+             String name = zipEntry.getName();
+@@ -84,16 +88,14 @@
+                 }
+             }
+         }
+-
+         return namespaces;
      }
  
      @VisibleForTesting
@@ -70,7 +92,11 @@
          if (!name.startsWith(prefix)) {
              return "";
          }
-@@ -104,7 +105,7 @@
+-
+         int prefixLength = prefix.length();
+         int firstPart = name.indexOf(47, prefixLength);
+         return firstPart == -1 ? name.substring(prefixLength) : name.substring(prefixLength, firstPart);
+@@ -105,13 +107,12 @@
      }
  
      @Override
@@ -79,7 +105,13 @@
          ZipFile zipFile = this.zipFileAccess.getOrCreateZipFile();
          if (zipFile != null) {
              Enumeration<? extends ZipEntry> entries = zipFile.entries();
-@@ -129,25 +130,29 @@
+             String root = this.addPrefix(type.getDirectory() + "/" + namespace + "/");
+             String prefix = root + directory + "/";
+-
+             while (entries.hasMoreElements()) {
+                 ZipEntry zipEntry = entries.nextElement();
+                 if (!zipEntry.isDirectory()) {
+@@ -130,56 +131,62 @@
          }
      }
  
@@ -89,6 +121,7 @@
 +    }
 +
 +    public static class FileResourcesSupplier implements ResourcesSupplier {
++
          private final File content;
  
 -        public FileResourcesSupplier(final Path content) {
@@ -102,24 +135,40 @@
          }
  
          @Override
--        public PackResources openPrimary(final PackLocationInfo location) {
-+        public PackResources openPrimary(PackLocationInfo location) {
+-        public PackMetadataResources openMetadata(final PackLocationInfo location) {
++        public PackMetadataResources openMetadata(PackLocationInfo location) {
              FilePackResources.SharedZipFileAccess fileAccess = new FilePackResources.SharedZipFileAccess(this.content);
              return new FilePackResources(location, fileAccess, "");
          }
  
          @Override
--        public PackResources openFull(final PackLocationInfo location, final Pack.Metadata metadata) {
-+        public PackResources openFull(PackLocationInfo location, Metadata metadata) {
+-        public Stream<PackResources> openResources(final PackLocationInfo location, final Pack.Metadata metadata) {
++        public Stream<PackResources> openResources(PackLocationInfo location, Metadata metadata) {
              FilePackResources.SharedZipFileAccess fileAccess = new FilePackResources.SharedZipFileAccess(this.content);
              PackResources primary = new FilePackResources(location, fileAccess, "");
              List<String> overlays = metadata.overlays();
-@@ -167,14 +172,14 @@
+             if (overlays.isEmpty()) {
+                 return Stream.of(primary);
+             }
+-
+             List<PackResources> overlayResources = new ArrayList<>(overlays.size());
+-
+             for (String overlay : overlays) {
+                 overlayResources.add(new FilePackResources(location, fileAccess, overlay));
+             }
+-
+             return Stream.of(new OverlayedPackResources(primary, overlayResources));
+         }
+     }
  
      private static class SharedZipFileAccess implements AutoCloseable {
++
          private final File file;
 -        private @Nullable ZipFile zipFile;
++
++        @Nullable
 +        private ZipFile zipFile;
++
          private boolean failedToLoad;
  
 -        private SharedZipFileAccess(final File file) {
@@ -128,11 +177,24 @@
          }
  
 -        private @Nullable ZipFile getOrCreateZipFile() {
++        @Nullable
 +        private ZipFile getOrCreateZipFile() {
              if (this.failedToLoad) {
                  return null;
              }
-@@ -206,4 +211,4 @@
+-
+             if (this.zipFile == null) {
+                 try {
+                     this.zipFile = new ZipFile(this.file);
+@@ -189,7 +196,6 @@
+                     return null;
+                 }
+             }
+-
+             return this.zipFile;
+         }
+ 
+@@ -207,4 +213,4 @@
              super.finalize();
          }
      }

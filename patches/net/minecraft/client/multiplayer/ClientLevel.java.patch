@@ -8,55 +8,53 @@
  import java.util.Deque;
  import java.util.Iterator;
  import java.util.List;
-@@ -31,9 +32,11 @@
+@@ -31,8 +32,10 @@
  import net.minecraft.client.color.block.BlockTintCache;
  import net.minecraft.client.color.block.BlockTintSource;
  import net.minecraft.client.gui.screens.WinScreen;
 +import net.minecraft.client.multiplayer.CacheSlot.Cleaner;
  import net.minecraft.client.multiplayer.prediction.BlockStatePredictionHandler;
 -import net.minecraft.client.particle.FireworkParticles;
++import net.minecraft.client.particle.FireworkParticles.Starter;
 +import net.minecraft.client.particle.Particle;
  import net.minecraft.client.particle.TerrainParticle;
-+import net.minecraft.client.particle.FireworkParticles.Starter;
  import net.minecraft.client.player.AbstractClientPlayer;
  import net.minecraft.client.player.LocalPlayer;
- import net.minecraft.client.renderer.BiomeColors;
-@@ -50,6 +53,7 @@
- import net.minecraft.core.Direction;
- import net.minecraft.core.Holder;
- import net.minecraft.core.SectionPos;
+@@ -46,6 +49,7 @@
+ import net.minecraft.client.resources.sounds.EntityBoundSoundInstance;
+ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+ import net.minecraft.client.resources.sounds.SoundInstance;
 +import net.minecraft.core.BlockPos.MutableBlockPos;
- import net.minecraft.core.particles.BlockParticleOption;
- import net.minecraft.core.particles.ExplosionParticleInfo;
- import net.minecraft.core.particles.ParticleOptions;
-@@ -81,9 +85,11 @@
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Cursor3D;
+ import net.minecraft.core.Direction;
+@@ -80,9 +84,11 @@
+ import net.minecraft.world.Difficulty;
+ import net.minecraft.world.TickRateManager;
  import net.minecraft.world.attribute.AmbientParticle;
++import net.minecraft.world.attribute.EnvironmentAttributeSystem.Builder;
  import net.minecraft.world.attribute.EnvironmentAttributeSystem;
  import net.minecraft.world.attribute.EnvironmentAttributes;
-+import net.minecraft.world.attribute.EnvironmentAttributeSystem.Builder;
  import net.minecraft.world.damagesource.DamageSource;
++import net.minecraft.world.entity.Entity.RemovalReason;
  import net.minecraft.world.entity.Entity;
  import net.minecraft.world.entity.EntitySelector;
-+import net.minecraft.world.entity.Entity.RemovalReason;
  import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
- import net.minecraft.world.entity.boss.enderdragon.EnderDragonPart;
- import net.minecraft.world.entity.player.Player;
-@@ -102,43 +108,59 @@
+@@ -100,10 +106,13 @@
+ import net.minecraft.world.level.ColorResolver;
+ import net.minecraft.world.level.ExplosionDamageCalculator;
  import net.minecraft.world.level.GameType;
++import net.minecraft.world.level.Level.ExplosionInteraction;
  import net.minecraft.world.level.Level;
  import net.minecraft.world.level.LevelHeightAccessor;
-+import net.minecraft.world.level.Level.ExplosionInteraction;
++import net.minecraft.world.level.biome.Biome.Precipitation;
  import net.minecraft.world.level.biome.Biome;
  import net.minecraft.world.level.biome.Biomes;
-+import net.minecraft.world.level.biome.Biome.Precipitation;
++import net.minecraft.world.level.block.Block.UpdateFlags;
  import net.minecraft.world.level.block.Block;
  import net.minecraft.world.level.block.Blocks;
  import net.minecraft.world.level.block.CampfireBlock;
- import net.minecraft.world.level.block.RenderShape;
-+import net.minecraft.world.level.block.Block.UpdateFlags;
- import net.minecraft.world.level.block.entity.BlockEntity;
- import net.minecraft.world.level.block.entity.FuelValues;
- import net.minecraft.world.level.block.state.BlockState;
+@@ -115,19 +124,22 @@
  import net.minecraft.world.level.border.WorldBorder;
  import net.minecraft.world.level.chunk.LevelChunk;
  import net.minecraft.world.level.dimension.DimensionType;
@@ -65,27 +63,26 @@
  import net.minecraft.world.level.entity.LevelCallback;
  import net.minecraft.world.level.entity.LevelEntityGetter;
  import net.minecraft.world.level.entity.TransientEntitySectionManager;
++import net.minecraft.world.level.gameevent.GameEvent.Context;
  import net.minecraft.world.level.gameevent.GameEvent;
 -import net.minecraft.world.level.levelgen.Heightmap;
-+import net.minecraft.world.level.gameevent.GameEvent.Context;
 +import net.minecraft.world.level.levelgen.Heightmap.Types;
  import net.minecraft.world.level.material.Fluid;
  import net.minecraft.world.level.material.FluidState;
  import net.minecraft.world.level.saveddata.maps.MapId;
  import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 -import net.minecraft.world.level.storage.LevelData;
- import net.minecraft.world.level.storage.WritableLevelData;
 +import net.minecraft.world.level.storage.LevelData.RespawnData;
+ import net.minecraft.world.level.storage.WritableLevelData;
  import net.minecraft.world.phys.AABB;
 +import net.minecraft.world.phys.BlockHitResult;
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.phys.shapes.VoxelShape;
  import net.minecraft.world.scores.Scoreboard;
- import net.minecraft.world.ticks.BlackholeTickAccess;
+@@ -135,63 +147,120 @@
  import net.minecraft.world.ticks.LevelTickAccess;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.minecraftforge.client.extensions.common.IClientBlockExtensions;
 +import net.minecraftforge.client.model.data.ModelDataManager;
 +import net.minecraftforge.entity.PartEntity;
@@ -100,46 +97,106 @@
 +import net.optifine.reflect.ReflectorForge;
 +import net.optifine.render.RenderEnv;
 +import net.optifine.shaders.Shaders;
+ import org.joml.Vector3f;
+ import org.joml.Vector3fc;
+ import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
 -public class ClientLevel extends Level implements BlockAndTintGetter, CacheSlot.Cleaner<ClientLevel> {
 +public class ClientLevel extends Level implements BlockAndTintGetter, Cleaner<ClientLevel> {
++
      private static final Logger LOGGER = LogUtils.getLogger();
++
      public static final Component DEFAULT_QUIT_MESSAGE = Component.translatable("multiplayer.status.quitting");
++
      private static final double FLUID_PARTICLE_SPAWN_OFFSET = 0.05;
-@@ -153,7 +175,7 @@
++
+     private static final int NORMAL_LIGHT_UPDATES_PER_FRAME = 10;
++
+     private static final int LIGHT_UPDATE_QUEUE_SIZE_THRESHOLD = 1000;
++
+     private static final float RAIN_PARTICLES_PER_BLOCK = 0.225F;
++
+     private static final int RAIN_RADIUS = 10;
++
+     private final EntityTickList tickingEntities = new EntityTickList();
++
+     private final TransientEntitySectionManager<Entity> entityStorage = new TransientEntitySectionManager<>(Entity.class, new ClientLevel.EntityCallbacks());
++
+     private final ClientPacketListener connection;
++
+     private final LevelExtractor levelExtractor;
++
      private final LevelEventHandler levelEventHandler;
++
      private final ClientLevel.ClientLevelData clientLevelData;
++
      private final TickRateManager tickRateManager;
 -    private final @Nullable EndFlashState endFlashState;
++
++    @Nullable
 +    private final EndFlashState endFlashState;
++
      private final Minecraft minecraft = Minecraft.getInstance();
++
      private final List<AbstractClientPlayer> players = Lists.newArrayList();
++
      private final List<EnderDragonPart> dragonParts = Lists.newArrayList();
-@@ -165,6 +187,7 @@
++
+     private final Map<MapId, MapItemSavedData> mapData = Maps.newHashMap();
++
+     private int skyFlashTime;
++
+     private int rainSoundTime;
++
+     private final Object2ObjectArrayMap<ColorResolver, BlockTintCache> tintCaches = Util.make(new Object2ObjectArrayMap<>(3), cache -> {
+         cache.put(BiomeColors.GRASS_COLOR_RESOLVER, new BlockTintCache(pos -> this.calculateBlockTint(pos, BiomeColors.GRASS_COLOR_RESOLVER)));
          cache.put(BiomeColors.FOLIAGE_COLOR_RESOLVER, new BlockTintCache(pos -> this.calculateBlockTint(pos, BiomeColors.FOLIAGE_COLOR_RESOLVER)));
          cache.put(BiomeColors.DRY_FOLIAGE_COLOR_RESOLVER, new BlockTintCache(pos -> this.calculateBlockTint(pos, BiomeColors.DRY_FOLIAGE_COLOR_RESOLVER)));
          cache.put(BiomeColors.WATER_COLOR_RESOLVER, new BlockTintCache(pos -> this.calculateBlockTint(pos, BiomeColors.WATER_COLOR_RESOLVER)));
 +        Reflector.ColorResolverManager_registerBlockTintCaches.call(this, cache);
      });
++
      private final ClientChunkCache chunkSource;
++
      private final Deque<Runnable> lightUpdateQueue = Queues.newArrayDeque();
-@@ -178,8 +201,12 @@
++
+     private int serverSimulationDistance;
++
+     private final BlockStatePredictionHandler blockStatePredictionHandler = new BlockStatePredictionHandler();
++
+     private final Set<BlockEntity> globallyRenderedBlockEntities = new ReferenceOpenHashSet<>();
++
+     private final ClientExplosionTracker explosionTracker = new ClientExplosionTracker();
++
+     private final WorldBorder worldBorder = new WorldBorder();
++
+     private final EnvironmentAttributeSystem environmentAttributes;
++
+     private final Int2ObjectMap<BlockDestructionProgress> destroyingBlocks = new Int2ObjectOpenHashMap<>();
++
      private final Long2ObjectMap<SortedSet<BlockDestructionProgress>> destructionProgress = new Long2ObjectOpenHashMap<>();
++
      private final int seaLevel;
++
      private static final Set<Item> MARKER_PARTICLE_ITEMS = Set.of(Items.BARRIER, Items.LIGHT);
-+    private final Int2ObjectMap<PartEntity<?>> partEntities = new Int2ObjectOpenHashMap<>();
-+    private final ModelDataManager modelDataManager = new ModelDataManager(this);
-+    private RenderEnv renderEnv = new RenderEnv(Blocks.AIR.defaultBlockState(), new BlockPos(0, 0, 0));
-+    private boolean playerUpdate = false;
  
 -    public void handleBlockChangedAck(final int sequence) {
++    private final Int2ObjectMap<PartEntity<?>> partEntities = new Int2ObjectOpenHashMap<>();
++
++    private final ModelDataManager modelDataManager = new ModelDataManager(this);
++
++    private RenderEnv renderEnv = new RenderEnv(Blocks.AIR.defaultBlockState(), new BlockPos(0, 0, 0));
++
++    private boolean playerUpdate = false;
++
 +    public void handleBlockChangedAck(int sequence) {
          if (SharedConstants.DEBUG_BLOCK_BREAK) {
              LOGGER.debug("ACK {}", sequence);
          }
-@@ -188,7 +215,7 @@
+-
+         this.blockStatePredictionHandler.endPredictionsUpTo(sequence, this);
      }
  
      @Override
@@ -148,7 +205,7 @@
          BlockEntityRenderer<BlockEntity, ?> renderer = this.minecraft.getBlockEntityRenderDispatcher().getRenderer(blockEntity);
          if (renderer != null && renderer.shouldRenderOffScreen()) {
              this.globallyRenderedBlockEntities.add(blockEntity);
-@@ -199,13 +226,13 @@
+@@ -202,13 +271,13 @@
          return this.globallyRenderedBlockEntities;
      }
  
@@ -160,11 +217,11 @@
      }
  
 -    public void syncBlockState(final BlockPos pos, final BlockState state, final @Nullable Vec3 playerPos) {
-+    public void syncBlockState(BlockPos pos, BlockState state, Vec3 playerPos) {
++    public void syncBlockState(BlockPos pos, BlockState state, @Nullable Vec3 playerPos) {
          BlockState oldState = this.getBlockState(pos);
          if (oldState != state) {
              this.setBlock(pos, state, 19);
-@@ -221,7 +248,7 @@
+@@ -224,32 +293,20 @@
      }
  
      @Override
@@ -173,10 +230,17 @@
          if (this.blockStatePredictionHandler.isPredicting()) {
              BlockState oldState = this.getBlockState(pos);
              boolean success = super.setBlock(pos, blockState, updateFlags, updateLimit);
-@@ -236,16 +263,16 @@
+             if (success) {
+                 this.blockStatePredictionHandler.retainKnownServerState(pos, oldState, this.minecraft.player);
+             }
+-
+             return success;
+         } else {
+             return super.setBlock(pos, blockState, updateFlags, updateLimit);
+         }
      }
  
-     public ClientLevel(
+-    public ClientLevel(
 -        final ClientPacketListener connection,
 -        final ClientLevel.ClientLevelData levelData,
 -        final ResourceKey<Level> dimension,
@@ -187,20 +251,12 @@
 -        final boolean isDebug,
 -        final long biomeZoomSeed,
 -        final int seaLevel
-+        ClientPacketListener connection,
-+        ClientLevel.ClientLevelData levelData,
-+        ResourceKey<Level> dimension,
-+        Holder<DimensionType> dimensionType,
-+        int serverChunkRadius,
-+        int serverSimulationDistance,
-+        LevelExtractor levelExtractor,
-+        boolean isDebug,
-+        long biomeZoomSeed,
-+        int seaLevel
-     ) {
+-    ) {
++    public ClientLevel(ClientPacketListener connection, ClientLevel.ClientLevelData levelData, ResourceKey<Level> dimension, Holder<DimensionType> dimensionType, int serverChunkRadius, int serverSimulationDistance, LevelExtractor levelExtractor, boolean isDebug, long biomeZoomSeed, int seaLevel) {
          super(levelData, dimension, connection.registryAccess(), dimensionType, true, isDebug, biomeZoomSeed, 1000000);
          this.connection = connection;
-@@ -256,25 +283,32 @@
+         this.chunkSource = new ClientChunkCache(this, serverChunkRadius);
+@@ -259,84 +316,71 @@
          this.seaLevel = seaLevel;
          this.levelEventHandler = new LevelEventHandler(this.minecraft, this);
          this.endFlashState = dimensionType.value().hasEndFlashes() ? new EndFlashState() : null;
@@ -212,24 +268,24 @@
 +        if (Reflector.CapabilityProvider_gatherCapabilities.exists() && Reflector.CapabilityProvider.getTargetClass().isAssignableFrom(this.getClass())) {
 +            Reflector.call(this, Reflector.CapabilityProvider_gatherCapabilities);
      }
- 
--    private EnvironmentAttributeSystem.Builder addEnvironmentAttributeLayers(final EnvironmentAttributeSystem.Builder environmentAttributes) {
 +        Reflector.ForgeEventFactory_onLevelLoad.call(this);
 +        if (this.minecraft.gameMode != null && this.minecraft.gameMode.getClass() == MultiPlayerGameMode.class) {
 +            this.minecraft.gameMode = new PlayerControllerOF(this.minecraft, connection);
-+            CustomGuis.setPlayerControllerOF((PlayerControllerOF)this.minecraft.gameMode);
++            CustomGuis.setPlayerControllerOF((PlayerControllerOF) this.minecraft.gameMode);
 +        }
 +    }
-+
+ 
+-    private EnvironmentAttributeSystem.Builder addEnvironmentAttributeLayers(final EnvironmentAttributeSystem.Builder environmentAttributes) {
 +    private Builder addEnvironmentAttributeLayers(Builder environmentAttributes) {
          environmentAttributes.addDefaultLayers(this);
-         int flashColor = ARGB.color(204, 204, 255);
-         environmentAttributes.addTimeBasedLayer(
-             EnvironmentAttributes.SKY_COLOR, (skyColor, cacheTickId) -> this.getSkyFlashTime() > 0 ? ARGB.srgbLerp(0.22F, skyColor, flashColor) : skyColor
-         );
+         Vector3fc flashColor = new Vector3f(0.8F, 0.8F, 1.0F);
+-        environmentAttributes.addTimeBasedLayer(
+-            EnvironmentAttributes.SKY_COLOR, (skyColor, cacheTickId) -> this.getSkyFlashTime() > 0 ? ARGB.srgbLerp(0.22F, skyColor, flashColor) : skyColor
+-        );
 -        environmentAttributes.addTimeBasedLayer(
 -            EnvironmentAttributes.SKY_LIGHT_FACTOR, (skyFactor, cacheTickId) -> this.getSkyFlashTime() > 0 ? 1.0F : skyFactor
 -        );
++        environmentAttributes.addTimeBasedLayer(EnvironmentAttributes.SKY_COLOR, (skyColor, cacheTickId) -> this.getSkyFlashTime() > 0 ? ARGB.srgbLerp(0.22F, skyColor, flashColor) : skyColor);
 +        environmentAttributes.addTimeBasedLayer(EnvironmentAttributes.SKY_LIGHT_FACTOR, (skyFactor, cacheTickId) -> this.getSkyFlashTime() > 0 ? 1.0F : skyFactor);
          return environmentAttributes;
      }
@@ -239,11 +295,22 @@
          this.lightUpdateQueue.add(update);
      }
  
-@@ -292,17 +326,18 @@
+     public void pollLightUpdates() {
+         int size = this.lightUpdateQueue.size();
+         int lightUpdatesPerFrame = size < 1000 ? Math.max(10, size / 10) : size;
+-
+         for (int i = 0; i < lightUpdatesPerFrame; i++) {
+             Runnable update = this.lightUpdateQueue.poll();
+             if (update == null) {
+                 break;
+             }
+-
+             update.run();
          }
      }
  
 -    public @Nullable EndFlashState endFlashState() {
++    @Nullable
 +    public EndFlashState endFlashState() {
          return this.endFlashState;
      }
@@ -258,9 +325,41 @@
              this.removeBlockBreakingProgress();
 +            Config.getRenderGlobal().customTick(this.getGameTime());
          }
- 
+-
          if (this.skyFlashTime > 0) {
-@@ -342,7 +377,11 @@
+             this.setSkyFlashTime(this.skyFlashTime - 1);
+         }
+-
+         if (this.endFlashState != null) {
+             this.endFlashState.tick(this.getDefaultClockTime());
+             if (this.endFlashState.flashStartedThisTick() && !(this.minecraft.gui.screen() instanceof WinScreen)) {
+-                this.minecraft
+-                    .getSoundManager()
+-                    .playDelayed(
+-                        new DirectionalSoundInstance(
+-                            SoundEvents.WEATHER_END_FLASH,
+-                            SoundSource.WEATHER,
+-                            this.random,
+-                            this.minecraft.gameRenderer.mainCamera(),
+-                            this.endFlashState.getXAngle(),
+-                            this.endFlashState.getYAngle()
+-                        ),
+-                        30
+-                    );
++                this.minecraft.getSoundManager().playDelayed(new DirectionalSoundInstance(SoundEvents.WEATHER_END_FLASH, SoundSource.WEATHER, this.random, this.minecraft.gameRenderer.mainCamera(), this.endFlashState.getXAngle(), this.endFlashState.getYAngle()), 30);
+             }
+         }
+-
+         this.explosionTracker.tick(this);
+-
+         try (Zone ignored = Profiler.get().zone("blocks")) {
+             this.chunkSource.tick(haveTime, true);
+         }
+-
+         JvmProfiler.INSTANCE.onClientTick(this.minecraft.getFps());
+         this.environmentAttributes().invalidateTickCache();
+     }
+@@ -345,27 +389,25 @@
          ParticleStatus particleStatus = this.minecraft.options.particles().get();
          int weatherRadius = this.minecraft.options.weatherRadius().get();
          float rainLevel = this.getRainLevel(1.0F);
@@ -268,35 +367,63 @@
 +        if (Config.isRainFast()) {
 +            rainLevel /= 2.0F;
 +        }
-+
 +        if (!(rainLevel <= 0.0F) && Config.isRainSplash()) {
              RandomSource random = RandomSource.createThreadLocalInstance(this.getGameTime() * 312987231L);
              BlockPos cameraPosition = BlockPos.containing(this.minecraft.gameRenderer.mainCamera().position());
              BlockPos rainParticlePosition = null;
-@@ -353,11 +392,11 @@
+             int weatherDiameter = 2 * weatherRadius + 1;
+             int weatherArea = weatherDiameter * weatherDiameter;
+-            int rainParticles = (int)(0.225F * weatherArea * rainLevel * rainLevel) / (particleStatus == ParticleStatus.DECREASED ? 2 : 1);
+-
++            int rainParticles = (int) (0.225F * weatherArea * rainLevel * rainLevel) / (particleStatus == ParticleStatus.DECREASED ? 2 : 1);
              for (int ii = 0; ii < rainParticles; ii++) {
                  int x = random.nextInt(weatherDiameter) - weatherRadius;
                  int z = random.nextInt(weatherDiameter) - weatherRadius;
 -                BlockPos heightmapPosition = this.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, cameraPosition.offset(x, 0, z));
-+                BlockPos heightmapPosition = this.getHeightmapPos(Types.MOTION_BLOCKING, cameraPosition.offset(x, 0, z));
-                 if (heightmapPosition.getY() > this.getMinY()
-                     && heightmapPosition.getY() <= cameraPosition.getY() + 10
-                     && heightmapPosition.getY() >= cameraPosition.getY() - 10
+-                if (heightmapPosition.getY() > this.getMinY()
+-                    && heightmapPosition.getY() <= cameraPosition.getY() + 10
+-                    && heightmapPosition.getY() >= cameraPosition.getY() - 10
 -                    && this.getPrecipitationAt(heightmapPosition) == Biome.Precipitation.RAIN) {
-+                    && this.getPrecipitationAt(heightmapPosition) == Precipitation.RAIN) {
++                BlockPos heightmapPosition = this.getHeightmapPos(Types.MOTION_BLOCKING, cameraPosition.offset(x, 0, z));
++                if (heightmapPosition.getY() > this.getMinY() && heightmapPosition.getY() <= cameraPosition.getY() + 10 && heightmapPosition.getY() >= cameraPosition.getY() - 10 && this.getPrecipitationAt(heightmapPosition) == Precipitation.RAIN) {
                      rainParticlePosition = heightmapPosition.below();
                      if (particleStatus == ParticleStatus.MINIMAL) {
                          break;
-@@ -389,7 +428,7 @@
+                     }
+-
+                     double blockX = random.nextDouble();
+                     double blockZ = random.nextDouble();
+                     BlockState block = this.getBlockState(rainParticlePosition);
+@@ -374,25 +416,13 @@
+                     double blockTop = blockShape.max(Direction.Axis.Y, blockX, blockZ);
+                     double fluidTop = fluid.getHeight(this, rainParticlePosition);
+                     double particleY = Math.max(blockTop, fluidTop);
+-                    ParticleOptions particleType = !fluid.is(FluidTags.LAVA) && !block.is(Blocks.MAGMA_BLOCK) && !CampfireBlock.isLitCampfire(block)
+-                        ? ParticleTypes.RAIN
+-                        : ParticleTypes.SMOKE;
+-                    this.addParticle(
+-                        particleType,
+-                        rainParticlePosition.getX() + blockX,
+-                        rainParticlePosition.getY() + particleY,
+-                        rainParticlePosition.getZ() + blockZ,
+-                        0.0,
+-                        0.0,
+-                        0.0
+-                    );
++                    ParticleOptions particleType = !fluid.is(FluidTags.LAVA) && !block.is(Blocks.MAGMA_BLOCK) && !CampfireBlock.isLitCampfire(block) ? ParticleTypes.RAIN : ParticleTypes.SMOKE;
++                    this.addParticle(particleType, rainParticlePosition.getX() + blockX, rainParticlePosition.getY() + particleY, rainParticlePosition.getZ() + blockZ, 0.0, 0.0, 0.0);
+                 }
+             }
+-
              if (rainParticlePosition != null && random.nextInt(3) < this.rainSoundTime++) {
                  this.rainSoundTime = 0;
-                 if (rainParticlePosition.getY() > cameraPosition.getY() + 1
+-                if (rainParticlePosition.getY() > cameraPosition.getY() + 1
 -                    && this.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, cameraPosition).getY() > Mth.floor(cameraPosition.getY())) {
-+                    && this.getHeightmapPos(Types.MOTION_BLOCKING, cameraPosition).getY() > Mth.floor(cameraPosition.getY())) {
++                if (rainParticlePosition.getY() > cameraPosition.getY() + 1 && this.getHeightmapPos(Types.MOTION_BLOCKING, cameraPosition).getY() > Mth.floor(cameraPosition.getY())) {
                      this.playLocalSound(rainParticlePosition, SoundEvents.WEATHER_RAIN_ABOVE, SoundSource.WEATHER, 0.1F, 0.5F, false);
                  } else {
                      this.playLocalSound(rainParticlePosition, SoundEvents.WEATHER_RAIN, SoundSource.WEATHER, 0.2F, 1.0F, false);
-@@ -398,9 +437,9 @@
+@@ -401,11 +431,10 @@
          }
      }
  
@@ -306,9 +433,19 @@
 -            return Biome.Precipitation.NONE;
 +            return Precipitation.NONE;
          }
- 
+-
          Biome biome = this.getBiome(pos).value();
-@@ -423,7 +462,7 @@
+         return biome.getPrecipitationAt(pos, this.getSeaLevel());
+     }
+@@ -414,7 +443,6 @@
+         long gameTime = this.getGameTime();
+         if (gameTime % 20L == 0L) {
+             Iterator<BlockDestructionProgress> iterator = this.destroyingBlocks.values().iterator();
+-
+             while (iterator.hasNext()) {
+                 BlockDestructionProgress block = iterator.next();
+                 long updatedRenderTick = block.getUpdatedRenderTick();
+@@ -426,7 +454,7 @@
          }
      }
  
@@ -317,7 +454,7 @@
          long pos = block.getPos().asLong();
          Set<BlockDestructionProgress> progresses = this.destructionProgress.get(pos);
          progresses.remove(block);
-@@ -442,7 +481,7 @@
+@@ -445,7 +473,7 @@
          this.clockManager().tick(gameTime);
      }
  
@@ -326,7 +463,7 @@
          this.clientLevelData.setGameTime(gameTime);
      }
  
-@@ -458,20 +497,27 @@
+@@ -461,38 +489,43 @@
          });
      }
  
@@ -343,21 +480,18 @@
  
 -    public void tickNonPassenger(final Entity entity) {
 +    public void tickNonPassenger(Entity entity) {
-         entity.setOldPosAndRot();
-         entity.tickCount++;
          Profiler.get().push(entity.typeHolder()::getRegisteredName);
 +        if (ReflectorForge.canUpdate(entity)) {
+         entity.commonTick();
          entity.tick();
 +        }
-+
 +        if (entity.isRemoved()) {
 +            this.onEntityRemoved(entity);
 +        }
-+
          Profiler.get().pop();
- 
+-
          for (Entity passenger : entity.getPassengers()) {
-@@ -479,10 +525,9 @@
+             this.tickPassenger(entity, passenger);
          }
      }
  
@@ -368,10 +502,10 @@
 +    private void tickPassenger(Entity vehicle, Entity entity) {
 +        if (!entity.isRemoved() && entity.getVehicle() == vehicle) {
 +            if (entity instanceof Player || this.tickingEntities.contains(entity)) {
-             entity.setOldPosAndRot();
-             entity.tickCount++;
+             entity.commonTick();
              entity.rideTick();
-@@ -491,7 +536,10 @@
+-
+             for (Entity passenger : entity.getPassengers()) {
                  this.tickPassenger(entity, passenger);
              }
          }
@@ -382,13 +516,13 @@
  
      public void update() {
          ProfilerFiller profiler = Profiler.get();
-@@ -502,13 +550,15 @@
+@@ -503,13 +536,15 @@
          profiler.pop();
      }
  
 -    public void unload(final LevelChunk levelChunk) {
 +    public void unload(LevelChunk levelChunk) {
-+        net.optifine.shaders.vulkan.VulkanRayTracingScene.invalidate();
++        net.optifine.shaders.backend.ShaderWorldState.invalidate();
          levelChunk.clearAllBlockEntities();
          this.chunkSource.getLightEngine().setLightEnabled(levelChunk.getPos(), false);
          this.entityStorage.stopTicking(levelChunk.getPos());
@@ -396,11 +530,11 @@
  
 -    public void onChunkLoaded(final ChunkPos pos) {
 +    public void onChunkLoaded(ChunkPos pos) {
-+        net.optifine.shaders.vulkan.VulkanRayTracingScene.invalidate();
++        net.optifine.shaders.backend.ShaderWorldState.invalidate();
          this.tintCaches.forEach((resolver, cache) -> cache.invalidateForChunk(pos.x(), pos.z()));
          this.entityStorage.startTicking(pos);
      }
-@@ -518,7 +568,7 @@
+@@ -519,7 +554,7 @@
      }
  
      @Override
@@ -409,7 +543,7 @@
          return true;
      }
  
-@@ -526,12 +576,19 @@
+@@ -527,12 +562,18 @@
          return this.entityStorage.count();
      }
  
@@ -422,30 +556,31 @@
 +            if (Reflector.IForgeEntity_onAddedToWorld.exists()) {
 +                Reflector.call(entity, Reflector.IForgeEntity_onAddedToWorld);
      }
- 
--    public void removeEntity(final int id, final Entity.RemovalReason reason) {
 +            this.onEntityAdded(entity);
 +        }
 +    }
-+
+ 
+-    public void removeEntity(final int id, final Entity.RemovalReason reason) {
 +    public void removeEntity(int id, RemovalReason reason) {
          Entity entity = this.getEntities().get(id);
          if (entity != null) {
              entity.setRemoved(reason);
-@@ -540,7 +597,7 @@
+@@ -541,36 +582,35 @@
      }
  
      @Override
 -    public List<Entity> getPushableEntities(final Entity pusher, final AABB boundingBox) {
 +    public List<Entity> getPushableEntities(Entity pusher, AABB boundingBox) {
          LocalPlayer player = this.minecraft.player;
-         return player != null && player != pusher && player.getBoundingBox().intersects(boundingBox) && EntitySelector.pushableBy(pusher).test(player)
-             ? List.of(player)
-@@ -548,20 +605,20 @@
+-        return player != null && player != pusher && player.getBoundingBox().intersects(boundingBox) && EntitySelector.pushableBy(pusher).test(player)
+-            ? List.of(player)
+-            : List.of();
++        return player != null && player != pusher && player.getBoundingBox().intersects(boundingBox) && EntitySelector.pushableBy(pusher).test(player) ? List.of(player) : List.of();
      }
  
      @Override
 -    public @Nullable Entity getEntity(final int id) {
++    @Nullable
 +    public Entity getEntity(int id) {
          return this.getEntities().get(id);
      }
@@ -462,20 +597,25 @@
          RandomSource animateRandom = RandomSource.createThreadLocalInstance();
          Block markerParticleTarget = this.getMarkerParticleTarget();
 -        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+-
 +        MutableBlockPos pos = new MutableBlockPos();
- 
          for (int i = 0; i < 667; i++) {
              this.doAnimateTick(xt, yt, zt, 16, animateRandom, markerParticleTarget, pos);
-@@ -569,7 +626,7 @@
+             this.doAnimateTick(xt, yt, zt, 32, animateRandom, markerParticleTarget, pos);
          }
      }
  
 -    private @Nullable Block getMarkerParticleTarget() {
++    @Nullable
 +    private Block getMarkerParticleTarget() {
          if (this.minecraft.gameMode.getPlayerMode() == GameType.CREATIVE) {
              ItemStack carriedItemStack = this.minecraft.player.getMainHandItem();
              Item carriedItem = carriedItemStack.getItem();
-@@ -581,15 +638,7 @@
+@@ -578,19 +618,10 @@
+                 return blockItem.getBlock();
+             }
+         }
+-
          return null;
      }
  
@@ -488,11 +628,34 @@
 -        final @Nullable Block markerParticleTarget,
 -        final BlockPos.MutableBlockPos pos
 -    ) {
-+    public void doAnimateTick(int xt, int yt, int zt, int r, RandomSource animateRandom, Block markerParticleTarget, MutableBlockPos pos) {
++    public void doAnimateTick(int xt, int yt, int zt, int r, RandomSource animateRandom, @Nullable Block markerParticleTarget, MutableBlockPos pos) {
          int x = xt + this.random.nextInt(r) - this.random.nextInt(r);
          int y = yt + this.random.nextInt(r) - this.random.nextInt(r);
          int z = zt + this.random.nextInt(r) - this.random.nextInt(r);
-@@ -628,7 +677,7 @@
+@@ -607,29 +638,19 @@
+                 this.trySpawnDripParticles(below, this.getBlockState(below), dripParticle, hasWatertightBottom);
+             }
+         }
+-
+         if (markerParticleTarget == state.getBlock()) {
+             this.addParticle(new BlockParticleOption(ParticleTypes.BLOCK_MARKER, state), x + 0.5, y + 0.5, z + 0.5, 0.0, 0.0, 0.0);
+         }
+-
+         if (!state.isCollisionShapeFullBlock(this, pos)) {
+             for (AmbientParticle particle : this.environmentAttributes().getValue(EnvironmentAttributes.AMBIENT_PARTICLES, pos)) {
+                 if (particle.canSpawn(this.random)) {
+-                    this.addParticle(
+-                        particle.particle(),
+-                        pos.getX() + this.random.nextDouble(),
+-                        pos.getY() + this.random.nextDouble(),
+-                        pos.getZ() + this.random.nextDouble(),
+-                        0.0,
+-                        0.0,
+-                        0.0
+-                    );
++                    this.addParticle(particle.particle(), pos.getX() + this.random.nextDouble(), pos.getY() + this.random.nextDouble(), pos.getZ() + this.random.nextDouble(), 0.0, 0.0, 0.0);
+                 }
+             }
          }
      }
  
@@ -501,17 +664,21 @@
          if (state.getFluidState().isEmpty()) {
              VoxelShape collisionShape = state.getCollisionShape(this, pos);
              double topSideHeight = collisionShape.max(Direction.Axis.Y);
-@@ -653,7 +702,7 @@
+@@ -654,134 +675,99 @@
          }
      }
  
 -    private void spawnParticle(final BlockPos pos, final ParticleOptions dripParticle, final VoxelShape dripShape, final double height) {
+-        this.spawnFluidParticle(
+-            pos.getX() + dripShape.min(Direction.Axis.X),
+-            pos.getX() + dripShape.max(Direction.Axis.X),
+-            pos.getZ() + dripShape.min(Direction.Axis.Z),
+-            pos.getZ() + dripShape.max(Direction.Axis.Z),
+-            height,
+-            dripParticle
+-        );
 +    private void spawnParticle(BlockPos pos, ParticleOptions dripParticle, VoxelShape dripShape, double height) {
-         this.spawnFluidParticle(
-             pos.getX() + dripShape.min(Direction.Axis.X),
-             pos.getX() + dripShape.max(Direction.Axis.X),
-@@ -664,12 +713,12 @@
-         );
++        this.spawnFluidParticle(pos.getX() + dripShape.min(Direction.Axis.X), pos.getX() + dripShape.max(Direction.Axis.X), pos.getZ() + dripShape.min(Direction.Axis.Z), pos.getZ() + dripShape.max(Direction.Axis.Z), height, dripParticle);
      }
  
 -    private void spawnFluidParticle(final double x1, final double x2, final double z1, final double z2, final double y, final ParticleOptions dripParticle) {
@@ -524,8 +691,13 @@
 +    public CrashReportCategory fillReportDetails(CrashReport report) {
          CrashReportCategory category = super.fillReportDetails(report);
          category.setDetail("Server brand", () -> this.minecraft.player.connection.serverBrand());
-         category.setDetail(
-@@ -681,74 +730,61 @@
+-        category.setDetail(
+-            "Server type", () -> this.minecraft.getSingleplayerServer() == null ? "Non-integrated multiplayer server" : "Integrated singleplayer server"
+-        );
++        category.setDetail("Server type", () -> this.minecraft.getSingleplayerServer() == null ? "Non-integrated multiplayer server" : "Integrated singleplayer server");
+         category.setDetail("Tracked entity count", () -> String.valueOf(this.getEntityCount()));
+         category.setDetail("Client weather", () -> String.format(Locale.ROOT, "Raining: %b, thundering: %b", this.isRaining(), this.isThundering()));
+         return category;
      }
  
      @Override
@@ -540,19 +712,17 @@
 -        final float pitch,
 -        final long seed
 -    ) {
-+    public void playSeededSound(Entity except, double x, double y, double z, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed) {
++    public void playSeededSound(@Nullable Entity except, double x, double y, double z, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed) {
 +        if (Reflector.ForgeEventFactory_onPlaySoundAtPosition.exists()) {
 +            Object event = Reflector.ForgeEventFactory_onPlaySoundAtPosition.call(this, x, y, z, sound, source, volume, pitch);
 +            if (event == null || Reflector.call(event, Reflector.PlayLevelSoundEvent_getSound) == null) {
 +                return;
 +            }
-+
-+            sound = (Holder<SoundEvent>)Reflector.call(event, Reflector.PlayLevelSoundEvent_getSound);
-+            source = (SoundSource)Reflector.call(event, Reflector.PlayLevelSoundEvent_getSource);
++            sound = (Holder<SoundEvent>) Reflector.call(event, Reflector.PlayLevelSoundEvent_getSound);
++            source = (SoundSource) Reflector.call(event, Reflector.PlayLevelSoundEvent_getSource);
 +            volume = Reflector.callFloat(event, Reflector.PlayLevelSoundEvent_getNewVolume);
 +            pitch = Reflector.callFloat(event, Reflector.PlayLevelSoundEvent_getNewPitch);
 +        }
-+
          if (except == this.minecraft.player) {
              this.playSound(x, y, z, sound.value(), source, volume, pitch, false, seed);
          }
@@ -568,19 +738,17 @@
 -        final float pitch,
 -        final long seed
 -    ) {
-+    public void playSeededSound(Entity except, Entity sourceEntity, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed) {
++    public void playSeededSound(@Nullable Entity except, Entity sourceEntity, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed) {
 +        if (Reflector.ForgeEventFactory_onPlaySoundAtEntity.exists()) {
 +            Object event = Reflector.ForgeEventFactory_onPlaySoundAtEntity.call(sourceEntity, sound, source, volume, pitch);
 +            if (event == null || Reflector.call(event, Reflector.PlayLevelSoundEvent_getSound) == null) {
 +                return;
 +            }
-+
-+            sound = (Holder<SoundEvent>)Reflector.call(event, Reflector.PlayLevelSoundEvent_getSound);
-+            source = (SoundSource)Reflector.call(event, Reflector.PlayLevelSoundEvent_getSource);
++            sound = (Holder<SoundEvent>) Reflector.call(event, Reflector.PlayLevelSoundEvent_getSound);
++            source = (SoundSource) Reflector.call(event, Reflector.PlayLevelSoundEvent_getSource);
 +            volume = Reflector.callFloat(event, Reflector.PlayLevelSoundEvent_getNewVolume);
 +            pitch = Reflector.callFloat(event, Reflector.PlayLevelSoundEvent_getNewPitch);
 +        }
-+
          if (except == this.minecraft.player) {
              this.minecraft.getSoundManager().play(new EntityBoundSoundInstance(sound.value(), source, volume, pitch, sourceEntity, seed));
          }
@@ -630,21 +798,33 @@
          double distanceToSqr = this.minecraft.gameRenderer.mainCamera().position().distanceToSqr(x, y, z);
          SimpleSoundInstance instance = new SimpleSoundInstance(sound, source, volume, pitch, RandomSource.create(seed), x, y, z);
          if (distanceDelay && distanceToSqr > 100.0) {
-@@ -760,20 +796,18 @@
+             double delayInSeconds = Math.sqrt(distanceToSqr) / 40.0;
+-            this.minecraft.getSoundManager().playDelayed(instance, (int)(delayInSeconds * 20.0));
++            this.minecraft.getSoundManager().playDelayed(instance, (int) (delayInSeconds * 20.0));
+         } else {
+             this.minecraft.getSoundManager().play(instance);
+         }
      }
  
      @Override
 -    public void createFireworks(
--        final double x, final double y, final double z, final double xd, final double yd, final double zd, final List<FireworkExplosion> explosions
+-        final double x,
+-        final double y,
+-        final double z,
+-        final double xd,
+-        final double yd,
+-        final double zd,
+-        final List<FireworkExplosion> explosions,
+-        final boolean playSound
 -    ) {
-+    public void createFireworks(double x, double y, double z, double xd, double yd, double zd, List<FireworkExplosion> explosions) {
++    public void createFireworks(double x, double y, double z, double xd, double yd, double zd, List<FireworkExplosion> explosions, boolean playSound) {
          if (explosions.isEmpty()) {
              for (int i = 0; i < this.random.nextInt(3) + 2; i++) {
                  this.addParticle(ParticleTypes.POOF, x, y, z, this.random.nextGaussian() * 0.05, 0.005, this.random.nextGaussian() * 0.05);
              }
          } else {
--            this.minecraft.particleEngine.add(new FireworkParticles.Starter(this, x, y, z, xd, yd, zd, this.minecraft.particleEngine, explosions));
-+            this.minecraft.particleEngine.add(new Starter(this, x, y, z, xd, yd, zd, this.minecraft.particleEngine, explosions));
+-            this.minecraft.particleEngine.add(new FireworkParticles.Starter(this, x, y, z, xd, yd, zd, this.minecraft.particleEngine, explosions, playSound));
++            this.minecraft.particleEngine.add(new Starter(this, x, y, z, xd, yd, zd, this.minecraft.particleEngine, explosions, playSound));
          }
      }
  
@@ -654,7 +834,7 @@
          this.connection.send(packet);
      }
  
-@@ -816,11 +850,41 @@
+@@ -830,11 +816,42 @@
      }
  
      @Override
@@ -689,6 +869,7 @@
 +    }
 +
 +    @Override
++    @Nullable
 +    public MapItemSavedData getMapData(MapId id) {
          return this.mapData.get(id);
      }
@@ -698,26 +879,26 @@
          this.mapData.put(id, data);
      }
  
-@@ -830,27 +894,29 @@
+@@ -844,38 +861,38 @@
      }
  
      @Override
 -    public void sendBlockUpdated(final BlockPos pos, final BlockState old, final BlockState current, final @Block.UpdateFlags int updateFlags) {
 +    public void sendBlockUpdated(BlockPos pos, BlockState old, BlockState current, @UpdateFlags int updateFlags) {
-+        net.optifine.shaders.vulkan.VulkanRayTracingScene.invalidate();
++        net.optifine.shaders.backend.ShaderWorldState.invalidate();
          this.levelExtractor.blockChanged(pos, updateFlags);
      }
  
      @Override
 -    public void setBlocksDirty(final BlockPos pos, final BlockState oldState, final BlockState newState) {
 +    public void setBlocksDirty(BlockPos pos, BlockState oldState, BlockState newState) {
-+        net.optifine.shaders.vulkan.VulkanRayTracingScene.invalidate();
++        net.optifine.shaders.backend.ShaderWorldState.invalidate();
          this.levelExtractor.setBlockDirty(pos, oldState, newState);
      }
  
 -    public void setSectionDirtyWithNeighbors(final int chunkX, final int chunkY, final int chunkZ) {
 +    public void setSectionDirtyWithNeighbors(int chunkX, int chunkY, int chunkZ) {
-+        net.optifine.shaders.vulkan.VulkanRayTracingScene.invalidate();
++        net.optifine.shaders.backend.ShaderWorldState.invalidate();
          this.levelExtractor.setSectionDirtyWithNeighbors(chunkX, chunkY, chunkZ);
      }
  
@@ -725,7 +906,7 @@
 -        final int minSectionX, final int minSectionY, final int minSectionZ, final int maxSectionX, final int maxSectionY, final int maxSectionZ
 -    ) {
 +    public void setSectionRangeDirty(int minSectionX, int minSectionY, int minSectionZ, int maxSectionX, int maxSectionY, int maxSectionZ) {
-+        net.optifine.shaders.vulkan.VulkanRayTracingScene.invalidate();
++        net.optifine.shaders.backend.ShaderWorldState.invalidate();
          this.levelExtractor.setSectionRangeDirty(minSectionX, minSectionY, minSectionZ, maxSectionX, maxSectionY, maxSectionZ);
      }
  
@@ -735,22 +916,33 @@
          if (progress >= 0 && progress < 10) {
              BlockDestructionProgress entry = this.destroyingBlocks.get(id);
              if (entry != null) {
-@@ -874,12 +940,12 @@
+                 this.removeProgress(entry);
+             }
+-
+             if (entry == null || entry.getPos().getX() != pos.getX() || entry.getPos().getY() != pos.getY() || entry.getPos().getZ() != pos.getZ()) {
+                 entry = new BlockDestructionProgress(id, pos);
+                 this.destroyingBlocks.put(id, entry);
+             }
+-
+             entry.setProgress(progress);
+             entry.updateTick(this.getGameTime());
+             this.destructionProgress.computeIfAbsent(entry.getPos().asLong(), k -> Sets.newTreeSet()).add(entry);
+@@ -888,12 +905,12 @@
      }
  
      @Override
--    public void globalLevelEvent(final int type, final BlockPos pos, final int data) {
-+    public void globalLevelEvent(int type, BlockPos pos, int data) {
+-    public void globalLevelEvent(final @LevelEvent.Value int type, final BlockPos pos, final int data) {
++    public void globalLevelEvent(@LevelEvent.Value int type, BlockPos pos, int data) {
          this.levelEventHandler.globalLevelEvent(type, pos, data);
      }
  
      @Override
--    public void levelEvent(final @Nullable Entity source, final int type, final BlockPos pos, final int data) {
-+    public void levelEvent(Entity source, int type, BlockPos pos, int data) {
+-    public void levelEvent(final @Nullable Entity source, final @LevelEvent.Value int type, final BlockPos pos, final int data) {
++    public void levelEvent(@Nullable Entity source, @LevelEvent.Value int type, BlockPos pos, int data) {
          try {
              this.levelEventHandler.levelEvent(type, pos, data);
          } catch (Throwable t) {
-@@ -894,65 +960,43 @@
+@@ -908,89 +925,60 @@
      }
  
      @Override
@@ -798,7 +990,7 @@
          this.doAddParticle(particle, particle.getType().getOverrideLimiter() || overrideLimiter, true, x, y, z, xd, yd, zd);
      }
  
-     private void doAddParticle(
+-    private void doAddParticle(
 -        final ParticleOptions particle,
 -        final boolean overrideLimiter,
 -        final boolean alwaysShowParticles,
@@ -808,8 +1000,8 @@
 -        final double xd,
 -        final double yd,
 -        final double zd
-+        ParticleOptions particle, boolean overrideLimiter, boolean alwaysShowParticles, double x, double y, double z, double xd, double yd, double zd
-     ) {
+-    ) {
++    private void doAddParticle(ParticleOptions particle, boolean overrideLimiter, boolean alwaysShowParticles, double x, double y, double z, double xd, double yd, double zd) {
          try {
              Camera camera = this.minecraft.gameRenderer.mainCamera();
              ParticleStatus particleLevel = this.calculateParticleLevel(alwaysShowParticles);
@@ -818,7 +1010,6 @@
 +                if (particle == ParticleTypes.CRIT) {
 +                    maxDistSq = 38416.0;
 +                }
-+
              if (overrideLimiter) {
 -                this.minecraft.particleEngine.createParticle(particle, x, y, z, xd, yd, zd);
 -            } else if (!(camera.position().distanceToSqr(x, y, z) > 1024.0)) {
@@ -832,7 +1023,15 @@
                  }
              }
          } catch (Throwable t) {
-@@ -967,7 +1011,7 @@
+             CrashReport report = CrashReport.forThrowable(t, "Exception while adding particle");
+             CrashReportCategory category = report.addCategory("Particle being added");
+             category.setDetail("ID", BuiltInRegistries.PARTICLE_TYPE.getKey(particle.getType()));
+-            category.setDetail(
+-                "Parameters", () -> ParticleTypes.CODEC.encodeStart(this.registryAccess().createSerializationContext(NbtOps.INSTANCE), particle).toString()
+-            );
++            category.setDetail("Parameters", () -> ParticleTypes.CODEC.encodeStart(this.registryAccess().createSerializationContext(NbtOps.INSTANCE), particle).toString());
+             category.setDetail("Position", () -> CrashReportCategory.formatLocation(this, x, y, z));
+             throw new ReportedException(report);
          }
      }
  
@@ -841,7 +1040,16 @@
          ParticleStatus particleLevel = this.minecraft.options.particles().get();
          if (alwaysShowParticles && particleLevel == ParticleStatus.MINIMAL && this.random.nextInt(10) == 0) {
              particleLevel = ParticleStatus.DECREASED;
-@@ -990,34 +1034,35 @@
+         }
+-
+         if (particleLevel == ParticleStatus.DECREASED && this.random.nextInt(3) == 0) {
+             particleLevel = ParticleStatus.MINIMAL;
+         }
+-
+         return particleLevel;
+     }
+ 
+@@ -1004,61 +992,59 @@
      }
  
      @Override
@@ -882,15 +1090,15 @@
 -            return colorResolver.getColor(this.getBiome(pos).value(), pos.getX(), pos.getZ());
 +            return colorResolver.getColor(CustomColors.fixBiome(this.getBiome(pos).value()), pos.getX(), pos.getZ());
          }
- 
+-
          int count = (dist * 2 + 1) * (dist * 2 + 1);
-@@ -1025,11 +1070,11 @@
+         int totalRed = 0;
          int totalGreen = 0;
          int totalBlue = 0;
          Cursor3D cursor = new Cursor3D(pos.getX() - dist, pos.getY(), pos.getZ() - dist, pos.getX() + dist, pos.getY(), pos.getZ() + dist);
 -        BlockPos.MutableBlockPos nextPos = new BlockPos.MutableBlockPos();
+-
 +        MutableBlockPos nextPos = new MutableBlockPos();
- 
          while (cursor.advance()) {
              nextPos.set(cursor.nextX(), cursor.nextY(), cursor.nextZ());
 -            int color = colorResolver.getColor(this.getBiome(nextPos).value(), nextPos.getX(), nextPos.getZ());
@@ -898,7 +1106,9 @@
              totalRed += ARGB.red(color);
              totalGreen += ARGB.green(color);
              totalBlue += ARGB.blue(color);
-@@ -1039,12 +1084,12 @@
+         }
+-
+         return ARGB.color(totalRed / count, totalGreen / count, totalBlue / count);
      }
  
      @Override
@@ -913,7 +1123,7 @@
          return this.levelData.getRespawnData();
      }
  
-@@ -1058,14 +1103,14 @@
+@@ -1072,14 +1058,14 @@
      }
  
      @Override
@@ -930,7 +1140,7 @@
          this.mapData.putAll(mapData);
      }
  
-@@ -1080,8 +1125,13 @@
+@@ -1094,19 +1080,21 @@
      }
  
      @Override
@@ -941,12 +1151,23 @@
 +        if (Reflector.ForgeHooksClient.exists()) {
 +            forgeSpawnTerrainParticles = !IClientBlockExtensions.of(blockState).addDestroyEffects(blockState, this, pos, this.minecraft.particleEngine);
 +        }
-+
 +        if (!blockState.isAir() && forgeSpawnTerrainParticles) {
              VoxelShape shape = blockState.getShape(this, pos);
              double density = 0.25;
-             shape.forAllBoxes(
-@@ -1102,22 +1152,30 @@
+-            shape.forAllBoxes(
+-                (x1, y1, z1, x2, y2, z2) -> {
++            shape.forAllBoxes((x1, y1, z1, x2, y2, z2) -> {
+                     double widthX = Math.min(1.0, x2 - x1);
+                     double widthY = Math.min(1.0, y2 - y1);
+                     double widthZ = Math.min(1.0, z2 - z1);
+                     int countX = Math.max(2, Mth.ceil(widthX / 0.25));
+                     int countY = Math.max(2, Mth.ceil(widthY / 0.25));
+                     int countZ = Math.max(2, Mth.ceil(widthZ / 0.25));
+-
+                     for (int xx = 0; xx < countX; xx++) {
+                         for (int yy = 0; yy < countY; yy++) {
+                             for (int zz = 0; zz < countZ; zz++) {
+@@ -1116,35 +1104,38 @@
                                  double x = relX * widthX + x1;
                                  double y = relY * widthY + y1;
                                  double z = relZ * widthZ + z1;
@@ -954,58 +1175,109 @@
 -                                    .particleEngine
 -                                    .add(
 -                                        new TerrainParticle(
-+                                TerrainParticle terrainParticle = new TerrainParticle(
-                                             this, pos.getX() + x, pos.getY() + y, pos.getZ() + z, relX - 0.5, relY - 0.5, relZ - 0.5, blockState, pos
+-                                            this, pos.getX() + x, pos.getY() + y, pos.getZ() + z, relX - 0.5, relY - 0.5, relZ - 0.5, blockState, pos
 -                                        )
-                                     );
-+                                if (Reflector.TerrainParticle_updateSprite.exists()) {
-+                                    terrainParticle = (TerrainParticle)Reflector.call(terrainParticle, Reflector.TerrainParticle_updateSprite, blockState, pos);
+-                                    );
++                            TerrainParticle terrainParticle = new TerrainParticle(this, pos.getX() + x, pos.getY() + y, pos.getZ() + z, relX - 0.5, relY - 0.5, relZ - 0.5, blockState, pos);
++                            if (Reflector.TerrainParticle_updateSprite.exists()) {
++                                terrainParticle = (TerrainParticle) Reflector.call(terrainParticle, Reflector.TerrainParticle_updateSprite, blockState, pos);
                              }
-+
-+                                this.minecraft.particleEngine.add(terrainParticle);
++                            this.minecraft.particleEngine.add(terrainParticle);
                          }
                      }
                  }
-+                }
-             );
+-            );
++            });
          }
      }
  
--    public void addBreakingBlockEffect(final BlockPos pos, final Direction direction) {
-+    public void addBreakingBlockEffect(BlockPos pos, BlockHitResult target) {
+-    public void addBreakingBlockEffects(final BlockPos pos, final Direction direction, final boolean playSound) {
++    public void addBreakingBlockEffects(BlockPos pos, BlockHitResult target) {
 +        BlockState state = this.getBlockState(pos);
 +        if (!IClientBlockExtensions.of(state).addHitEffects(state, this, target, this.minecraft.particleEngine)) {
-+            this.addBreakingBlockEffect(pos, target.getDirection());
++            this.addBreakingBlockEffects(pos, target.getDirection(), false);
 +        }
 +    }
 +
-+    public void addBreakingBlockEffect(BlockPos pos, Direction direction) {
++    public void addBreakingBlockEffects(BlockPos pos, Direction direction, boolean playSound) {
          BlockState blockState = this.getBlockState(pos);
-         if (blockState.getRenderShape() != RenderShape.INVISIBLE && blockState.shouldSpawnTerrainParticles()) {
-             int x = pos.getX();
-@@ -1152,11 +1210,16 @@
-                 xp = x + shape.maxX + 0.1F;
+         if (!blockState.isAir()) {
+             if (playSound) {
+                 this.playBreakingSound(pos, blockState);
              }
- 
--            this.minecraft.particleEngine.add(new TerrainParticle(this, xp, yp, zp, 0.0, 0.0, 0.0, blockState, pos).setPower(0.2F).scale(0.6F));
-+            TerrainParticle terrainParticle = new TerrainParticle(this, xp, yp, zp, 0.0, 0.0, 0.0, blockState, pos);
-+            if (Reflector.TerrainParticle_updateSprite.exists()) {
-+                terrainParticle = (TerrainParticle)Reflector.call(terrainParticle, Reflector.TerrainParticle_updateSprite, blockState, pos);
+-
+             if (blockState.getRenderShape() != RenderShape.INVISIBLE && blockState.shouldSpawnTerrainParticles()) {
+                 this.addBreakingParticles(pos, direction, blockState);
+             }
          }
-+
-+            this.minecraft.particleEngine.add(terrainParticle.setPower(0.2F).scale(0.6F));
      }
-+    }
+ 
+-    private void addBreakingParticles(final BlockPos pos, final Direction direction, final BlockState blockState) {
++    private void addBreakingParticles(BlockPos pos, Direction direction, BlockState blockState) {
+         int x = pos.getX();
+         int y = pos.getY();
+         int z = pos.getZ();
+@@ -1156,47 +1147,35 @@
+         if (direction == Direction.DOWN) {
+             yp = y + shape.minY - 0.1F;
+         }
+-
+         if (direction == Direction.UP) {
+             yp = y + shape.maxY + 0.1F;
+         }
+-
+         if (direction == Direction.NORTH) {
+             zp = z + shape.minZ - 0.1F;
+         }
+-
+         if (direction == Direction.SOUTH) {
+             zp = z + shape.maxZ + 0.1F;
+         }
+-
++        TerrainParticle terrainParticle = new TerrainParticle(this, xp, yp, zp, 0.0, 0.0, 0.0, blockState, pos);
++        if (Reflector.TerrainParticle_updateSprite.exists()) {
++            terrainParticle = (TerrainParticle) Reflector.call(terrainParticle, Reflector.TerrainParticle_updateSprite, blockState, pos);
++        }
++        this.minecraft.particleEngine.add(terrainParticle.setPower(0.2F).scale(0.6F));
+         if (direction == Direction.WEST) {
+             xp = x + shape.minX - 0.1F;
+         }
+-
+         if (direction == Direction.EAST) {
+             xp = x + shape.maxX + 0.1F;
+         }
+-
+         this.minecraft.particleEngine.add(new TerrainParticle(this, xp, yp, zp, 0.0, 0.0, 0.0, blockState, pos).setPower(0.2F).scale(0.6F));
+     }
+ 
+-    private void playBreakingSound(final BlockPos pos, final BlockState blockState) {
++    private void playBreakingSound(BlockPos pos, BlockState blockState) {
+         SoundType soundType = blockState.getSoundType();
+-        this.minecraft
+-            .getSoundManager()
+-            .play(
+-                new SimpleSoundInstance(
+-                    soundType.getHitSound(),
+-                    SoundSource.BLOCKS,
+-                    (soundType.getVolume() + 1.0F) / 8.0F,
+-                    soundType.getPitch() * 0.5F,
+-                    SoundInstance.createUnseededRandom(),
+-                    pos
+-                )
+-            );
++        this.minecraft.getSoundManager().play(new SimpleSoundInstance(soundType.getHitSound(), SoundSource.BLOCKS, (soundType.getVolume() + 1.0F) / 8.0F, soundType.getPitch() * 0.5F, SoundInstance.createUnseededRandom(), pos));
+     }
  
 -    public void setServerSimulationDistance(final int serverSimulationDistance) {
 +    public void setServerSimulationDistance(int serverSimulationDistance) {
          this.serverSimulationDistance = serverSimulationDistance;
      }
  
-@@ -1181,19 +1244,19 @@
+@@ -1210,21 +1189,7 @@
+     }
  
      @Override
-     public void explode(
+-    public void explode(
 -        final @Nullable Entity source,
 -        final @Nullable DamageSource damageSource,
 -        final @Nullable ExplosionDamageCalculator damageCalculator,
@@ -1019,28 +1291,17 @@
 -        final ParticleOptions largeExplosionParticles,
 -        final WeightedList<ExplosionParticleInfo> secondaryParticles,
 -        final Holder<SoundEvent> explosionSound
-+        Entity source,
-+        DamageSource damageSource,
-+        ExplosionDamageCalculator damageCalculator,
-+        double x,
-+        double y,
-+        double z,
-+        float r,
-+        boolean fire,
-+        ExplosionInteraction interactionType,
-+        ParticleOptions smallExplosionParticles,
-+        ParticleOptions largeExplosionParticles,
-+        WeightedList<ExplosionParticleInfo> secondaryParticles,
-+        Holder<SoundEvent> explosionSound
-     ) {
+-    ) {
++    public void explode(@Nullable Entity source, @Nullable DamageSource damageSource, @Nullable ExplosionDamageCalculator damageCalculator, double x, double y, double z, float r, boolean fire, ExplosionInteraction interactionType, ParticleOptions smallExplosionParticles, ParticleOptions largeExplosionParticles, WeightedList<ExplosionParticleInfo> secondaryParticles, Holder<SoundEvent> explosionSound) {
      }
  
-@@ -1202,39 +1265,50 @@
+     @Override
+@@ -1232,39 +1197,57 @@
          return this.seaLevel;
      }
  
 +    public EntitySectionStorage getSectionStorage() {
-+        return (EntitySectionStorage)Reflector.getFieldValue(this.entityStorage, Reflector.TransientEntitySectionManager_sectionStorage);
++        return (EntitySectionStorage) Reflector.getFieldValue(this.entityStorage, Reflector.TransientEntitySectionManager_sectionStorage);
 +    }
 +
      @Override
@@ -1062,7 +1323,7 @@
          this.explosionTracker.track(center, radius, blockCount, blockParticles);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
 +    public Collection<PartEntity<?>> getPartEntities() {
 +        return this.partEntities.values();
 +    }
@@ -1072,12 +1333,18 @@
 +    }
 +
      public static class ClientLevelData implements WritableLevelData {
++
          private final boolean hardcore;
++
          private final boolean isFlat;
 -        private LevelData.RespawnData respawnData;
++
 +        private RespawnData respawnData;
++
          private long gameTime;
++
          private Difficulty difficulty;
++
          private boolean difficultyLocked;
  
 -        public ClientLevelData(final Difficulty difficulty, final boolean hardcore, final boolean isFlat) {
@@ -1093,7 +1360,7 @@
              return this.respawnData;
          }
  
-@@ -1243,12 +1317,12 @@
+@@ -1273,12 +1256,12 @@
              return this.gameTime;
          }
  
@@ -1108,7 +1375,7 @@
              this.respawnData = respawnData;
          }
  
-@@ -1268,19 +1342,20 @@
+@@ -1298,19 +1281,20 @@
          }
  
          @Override
@@ -1133,13 +1400,12 @@
              return this.isFlat ? level.getMinY() : 63.0;
          }
  
-@@ -1289,23 +1364,22 @@
-         }
-     }
+@@ -1321,22 +1305,23 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      private final class EntityCallbacks implements LevelCallback<Entity> {
 -        public void onCreated(final Entity entity) {
++
 +        public void onCreated(Entity entity) {
          }
  
@@ -1158,20 +1424,20 @@
          }
  
 -        public void onTrackingStart(final Entity entity) {
+-            switch (entity) {
 +        public void onTrackingStart(Entity entity) {
-             switch (entity) {
++            switch(entity) {
                  case AbstractClientPlayer player:
                      ClientLevel.this.players.add(player);
-@@ -1315,9 +1389,20 @@
+                     break;
+@@ -1345,11 +1330,20 @@
                      break;
                  default:
              }
-+
 +            if (Reflector.IForgeEntity_isMultipartEntity.exists() && Reflector.IForgeEntity_getParts.exists()) {
 +                boolean multipartEntity = Reflector.callBoolean(entity, Reflector.IForgeEntity_isMultipartEntity);
 +                if (multipartEntity) {
-+                    PartEntity[] parts = (PartEntity[])Reflector.call(entity, Reflector.IForgeEntity_getParts);
-+
++                    PartEntity[] parts = (PartEntity[]) Reflector.call(entity, Reflector.IForgeEntity_getParts);
 +                    for (PartEntity part : parts) {
 +                        ClientLevel.this.partEntities.put(part.getId(), part);
          }
@@ -1182,39 +1448,37 @@
 -        public void onTrackingEnd(final Entity entity) {
 +        public void onTrackingEnd(Entity entity) {
              entity.unRide();
-             switch (entity) {
+-            switch (entity) {
++            switch(entity) {
                  case AbstractClientPlayer player:
-@@ -1328,9 +1413,30 @@
+                     ClientLevel.this.players.remove(player);
+                     break;
+@@ -1358,9 +1352,25 @@
                      break;
                  default:
              }
-+
 +            if (Reflector.IForgeEntity_onRemovedFromWorld.exists()) {
 +                Reflector.call(entity, Reflector.IForgeEntity_onRemovedFromWorld);
          }
- 
--        public void onSectionChange(final Entity entity) {
 +            if (Reflector.ForgeEventFactory_onEntityLeaveLevel.exists()) {
 +                Reflector.ForgeEventFactory_onEntityLeaveLevel.callVoid(entity, ClientLevel.this);
-         }
-+
++            }
 +            if (Reflector.IForgeEntity_isMultipartEntity.exists() && Reflector.IForgeEntity_getParts.exists()) {
 +                boolean multipartEntity = Reflector.callBoolean(entity, Reflector.IForgeEntity_isMultipartEntity);
 +                if (multipartEntity) {
-+                    PartEntity[] parts = (PartEntity[])Reflector.call(entity, Reflector.IForgeEntity_getParts);
-+
++                    PartEntity[] parts = (PartEntity[]) Reflector.call(entity, Reflector.IForgeEntity_getParts);
 +                    for (PartEntity part : parts) {
 +                        ClientLevel.this.partEntities.remove(part.getId(), part);
++                    }
++                }
++            }
++            ClientLevel.this.onEntityRemoved(entity);
++        }
+ 
+-        public void onSectionChange(final Entity entity) {
++        public void onSectionChange(Entity entity) {
+         }
      }
 -}
 \ No newline at end of file
-+                }
-+            }
-+
-+            ClientLevel.this.onEntityRemoved(entity);
-+        }
-+
-+        public void onSectionChange(Entity entity) {
-+        }
-+    }
 +}

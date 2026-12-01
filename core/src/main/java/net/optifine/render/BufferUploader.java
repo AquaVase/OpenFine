@@ -1,23 +1,19 @@
 package net.optifine.render;
 
-import com.mojang.blaze3d.IndexType;
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.opengl.GlBuffer;
-import com.mojang.blaze3d.opengl.GlConst;
-import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import net.optifine.shaders.backend.ShaderBackends;
+import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.GpuDevice;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.ScissorState;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -79,7 +75,7 @@ public class BufferUploader {
         GpuTextureView gputextureview = RenderSystem.outputColorTextureOverride != null
             ? RenderSystem.outputColorTextureOverride
             : rendertarget.getColorTextureView();
-        GpuTextureView gputextureview1 = rendertarget.useDepth
+        GpuTextureView gputextureview1 = rendertarget.hasDepth()
             ? (RenderSystem.outputDepthTextureOverride != null ? RenderSystem.outputDepthTextureOverride : rendertarget.getDepthTextureView())
             : null;
 
@@ -104,21 +100,10 @@ public class BufferUploader {
         }
     }
 
-    public static void draw(MeshData dataIn) {
-        try (MeshData meshdata = dataIn) {
-            MeshData.DrawState drawState = dataIn.drawState();
-            VertexFormat vertexFormat = drawState.format();
-            int indexCount = drawState.indexCount();
-            PrimitiveTopology drawMode = drawState.primitiveTopology();
-            GlBuffer vertexBuffer = (GlBuffer)uploadImmediateVertexBuffer(dataIn.vertexBuffer());
-            VertexFormat[] vertexFormats = new VertexFormat[]{vertexFormat};
-            GpuBufferSlice[] vertexBuffers = new GpuBufferSlice[]{vertexBuffer.slice()};
-            RenderSystem.getGlDevice().vertexArrayCache().bindVertexArray(vertexFormats, vertexBuffers, null);
-            RenderSystem.AutoStorageIndexBuffer autoIndexBuffer = RenderSystem.getSequentialBuffer(drawMode);
-            GlBuffer indexBuffer = (GlBuffer)autoIndexBuffer.getBuffer(indexCount);
-            IndexType indexType = autoIndexBuffer.type();
-            GlStateManager._glBindBuffer(34963, indexBuffer.getHandle());
-            GlStateManager._drawElements(GlConst.toGl(drawMode), indexCount, GlConst.toGl(indexType), 0L);
+    public static void draw(MeshData meshData) {
+        try (MeshData owned = meshData) {
+            MeshData.DrawState state = meshData.drawState();
+            ShaderBackends.get().draw().drawLegacyMesh(meshData, state);
         }
     }
 

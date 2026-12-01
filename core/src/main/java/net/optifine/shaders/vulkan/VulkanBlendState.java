@@ -1,7 +1,7 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.vulkan.VulkanConst;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;

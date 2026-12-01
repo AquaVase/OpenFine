@@ -5,7 +5,7 @@ version = "HD_U_${build_version}"
 
 patchgen {
     minecraftVersion = mc_version
-    mcpConfig = '26.2-20260616.103818'
+    mcpConfig = '26.3-20260918.230105'
     javaVersion = 25
     patchRoot = 'patch/'
     notchPrefix = 'notch/'
@@ -35,20 +35,31 @@ configurations {
 
 dependencies {
     implementation 'net.minecraftforge:forgespi:8.0.0'
+    // Loader adapters and optional instrumentation must understand Java 25 class files.
+    implementation 'org.ow2.asm:asm:9.10.1'
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.0'
     testImplementation 'org.ow2.asm:asm-tree:9.10.1'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.0'
     implementation project(':core')
     coreArchive project(':core')
     runtimeOnly project(':installer')
-    runtimeOnly files('installer/src/main/resources/launchwrapper-of-2.3.jar')
+    runtimeOnly files(providers.provider { project(':installer').launchwrapperArchive })
     installerArchive project(':installer')
 }
 
 tasks.withType(JavaCompile).configureEach { options.compilerArgs += ['-proc:none'] }
 
+// Architectural regressions are versioned separately from local mapped Minecraft sources.
+sourceSets.test.java.srcDir('tests/java')
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    systemProperty 'optifine.backend.classesDir', layout.buildDirectory.dir('classes/java/joint').get().asFile.absolutePath
+}
+
 // OptiFine sources use members added by the patched Minecraft sources.
 def jointCompile = tasks.named('compileJava', JavaCompile) {
+    // Restoration stays explicit, but can be combined with build in one invocation.
+    mustRunAfter tasks.named('restoreSourceFromPatches')
     source providers.provider { project(':core').sourceSets.main.java }
     // core is a real compile dependency for IDE import. Its sources are already
     // part of this javac invocation; resolving its output here would form a cycle.
@@ -60,6 +71,8 @@ def jointCompile = tasks.named('compileJava', JavaCompile) {
     }.files
     destinationDirectory = layout.buildDirectory.dir('classes/java/joint')
 }
+
+tasks.named('syncSources') { mustRunAfter tasks.named('restoreSourceFromPatches') }
 
 apply from: 'gradle/joint-class-outputs.gradle'
 

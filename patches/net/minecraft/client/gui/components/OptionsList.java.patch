@@ -1,17 +1,14 @@
 --- a/net/minecraft/client/gui/components/OptionsList.java
 +++ b/net/minecraft/client/gui/components/OptionsList.java
-@@ -11,52 +11,48 @@
- import net.minecraft.client.gui.screens.Screen;
- import net.minecraft.client.gui.screens.options.OptionsSubScreen;
- import net.minecraft.network.chat.Component;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+@@ -17,46 +17,49 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class OptionsList extends ContainerObjectSelectionList<OptionsList.AbstractEntry> {
++
      private static final int BIG_BUTTON_WIDTH = 310;
++
      private static final int DEFAULT_ITEM_HEIGHT = 25;
++
      private final OptionsSubScreen screen;
  
 -    public OptionsList(final Minecraft minecraft, final int width, final OptionsSubScreen screen) {
@@ -47,12 +44,12 @@
      }
  
 -    public void addSmall(final AbstractWidget firstOption, final @Nullable AbstractWidget secondOption) {
-+    public void addSmall(AbstractWidget firstOption, AbstractWidget secondOption) {
++    public void addSmall(AbstractWidget firstOption, @Nullable AbstractWidget secondOption) {
          this.addEntry(OptionsList.Entry.small(firstOption, secondOption, this.screen));
      }
  
 -    public void addSmall(final AbstractWidget firstOption, final OptionInstance<?> firstOptionInstance, final @Nullable AbstractWidget secondOption) {
-+    public void addSmall(AbstractWidget firstOption, OptionInstance<?> firstOptionInstance, AbstractWidget secondOption) {
++    public void addSmall(AbstractWidget firstOption, OptionInstance<?> firstOptionInstance, @Nullable AbstractWidget secondOption) {
          this.addEntry(OptionsList.Entry.small(firstOption, firstOptionInstance, secondOption, this.screen));
      }
  
@@ -60,17 +57,36 @@
 +    public void addHeader(Component text) {
          int lineHeight = 9;
          int paddingTop = this.children().isEmpty() ? 0 : lineHeight * 2;
-         this.addEntry(new OptionsList.HeaderEntry(this.screen, text, paddingTop), paddingTop + lineHeight + 4);
-@@ -67,7 +63,7 @@
+         this.addEntry(new OptionsList.HeaderEntry(this.screen, text, paddingTop), paddingTop + lineHeight * 2);
+@@ -67,7 +70,8 @@
          return 310;
      }
  
 -    public @Nullable AbstractWidget findOption(final OptionInstance<?> option) {
++    @Nullable
 +    public AbstractWidget findOption(OptionInstance<?> option) {
          for (OptionsList.AbstractEntry child : this.children()) {
              if (child instanceof OptionsList.Entry entry) {
                  AbstractWidget widgetForOption = entry.findOption(option);
-@@ -93,12 +89,11 @@
+@@ -76,7 +80,6 @@
+                 }
+             }
+         }
+-
+         return null;
+     }
+ 
+@@ -84,8 +87,7 @@
+         for (OptionsList.AbstractEntry child : this.children()) {
+             if (child instanceof OptionsList.Entry entry) {
+                 for (OptionsList.OptionInstanceWidget optionInstanceWidget : entry.children) {
+-                    if (optionInstanceWidget.optionInstance() != null
+-                        && optionInstanceWidget.widget() instanceof OptionInstance.OptionInstanceSliderButton<?> optionSlider) {
++                    if (optionInstanceWidget.optionInstance() != null && optionInstanceWidget.widget() instanceof OptionInstance.OptionInstanceSliderButton<?> optionSlider) {
+                         optionSlider.applyUnsavedValue();
+                     }
+                 }
+@@ -93,12 +95,11 @@
          }
      }
  
@@ -85,18 +101,15 @@
                          resettableOptionWidget.resetValue();
                          return;
                      }
-@@ -107,68 +102,64 @@
-         }
-     }
+@@ -113,62 +114,50 @@
  
--    @OnlyIn(Dist.CLIENT)
-     protected abstract static class AbstractEntry extends ContainerObjectSelectionList.Entry<OptionsList.AbstractEntry> {
-     }
- 
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      protected static class Entry extends OptionsList.AbstractEntry {
++
          private final List<OptionsList.OptionInstanceWidget> children;
++
          private final Screen screen;
++
          private static final int X_OFFSET = 160;
  
 -        private Entry(final List<OptionsList.OptionInstanceWidget> widgets, final Screen screen) {
@@ -117,39 +130,40 @@
          }
  
 -        public static OptionsList.Entry small(final AbstractWidget leftWidget, final @Nullable AbstractWidget rightWidget, final Screen screen) {
-+        public static OptionsList.Entry small(AbstractWidget leftWidget, AbstractWidget rightWidget, Screen screen) {
-             return rightWidget == null
-                 ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget)), screen)
-                 : new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget), new OptionsList.OptionInstanceWidget(rightWidget)), screen);
+-            return rightWidget == null
+-                ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget)), screen)
+-                : new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget), new OptionsList.OptionInstanceWidget(rightWidget)), screen);
++        public static OptionsList.Entry small(AbstractWidget leftWidget, @Nullable AbstractWidget rightWidget, Screen screen) {
++            return rightWidget == null ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget)), screen) : new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget), new OptionsList.OptionInstanceWidget(rightWidget)), screen);
          }
  
 -        public static OptionsList.Entry small(
 -            final AbstractWidget leftWidget, final OptionInstance<?> leftWidgetOptionInstance, final @Nullable AbstractWidget rightWidget, final Screen screen
 -        ) {
-+        public static OptionsList.Entry small(AbstractWidget leftWidget, OptionInstance<?> leftWidgetOptionInstance, AbstractWidget rightWidget, Screen screen) {
-             return rightWidget == null
-                 ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget, leftWidgetOptionInstance)), screen)
-                 : new OptionsList.Entry(
+-            return rightWidget == null
+-                ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget, leftWidgetOptionInstance)), screen)
+-                : new OptionsList.Entry(
 -                    List.of(new OptionsList.OptionInstanceWidget(leftWidget, leftWidgetOptionInstance), new OptionsList.OptionInstanceWidget(rightWidget)),
 -                    screen
-+                    List.of(new OptionsList.OptionInstanceWidget(leftWidget, leftWidgetOptionInstance), new OptionsList.OptionInstanceWidget(rightWidget)), screen
-                 );
+-                );
++        public static OptionsList.Entry small(AbstractWidget leftWidget, OptionInstance<?> leftWidgetOptionInstance, @Nullable AbstractWidget rightWidget, Screen screen) {
++            return rightWidget == null ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget, leftWidgetOptionInstance)), screen) : new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(leftWidget, leftWidgetOptionInstance), new OptionsList.OptionInstanceWidget(rightWidget)), screen);
          }
  
 -        public static OptionsList.Entry small(
 -            final Options options, final OptionInstance<?> optionA, final @Nullable OptionInstance<?> optionB, final OptionsSubScreen screen
 -        ) {
-+        public static OptionsList.Entry small(Options options, OptionInstance<?> optionA, OptionInstance<?> optionB, OptionsSubScreen screen) {
++        public static OptionsList.Entry small(Options options, OptionInstance<?> optionA, @Nullable OptionInstance<?> optionB, OptionsSubScreen screen) {
              AbstractWidget buttonA = optionA.createButton(options);
-             return optionB == null
-                 ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(buttonA, optionA)), screen)
-                 : new OptionsList.Entry(
+-            return optionB == null
+-                ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(buttonA, optionA)), screen)
+-                : new OptionsList.Entry(
 -                    List.of(
 -                        new OptionsList.OptionInstanceWidget(buttonA, optionA), new OptionsList.OptionInstanceWidget(optionB.createButton(options), optionB)
 -                    ),
-+                    List.of(new OptionsList.OptionInstanceWidget(buttonA, optionA), new OptionsList.OptionInstanceWidget(optionB.createButton(options), optionB)),
-                     screen
-                 );
+-                    screen
+-                );
++            return optionB == null ? new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(buttonA, optionA)), screen) : new OptionsList.Entry(List.of(new OptionsList.OptionInstanceWidget(buttonA, optionA), new OptionsList.OptionInstanceWidget(optionB.createButton(options), optionB)), screen);
          }
  
          @Override
@@ -157,58 +171,69 @@
 +        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a) {
              int xOffset = 0;
              int x = this.screen.width / 2 - 155;
- 
+-
              for (OptionsList.OptionInstanceWidget optionInstanceWidget : this.children) {
                  optionInstanceWidget.widget().setPosition(x + xOffset, this.getContentY());
 +                AbstractWidget widget = optionInstanceWidget.widget();
 +                if (widget.getWidth() == 200) {
 +                    widget.setPosition(this.screen.width / 2 - widget.getWidth() / 2, this.getContentY());
 +                }
-+
                  optionInstanceWidget.widget().extractRenderState(graphics, mouseX, mouseY, a);
                  xOffset += 160;
              }
-@@ -184,7 +175,7 @@
+@@ -184,30 +173,30 @@
              return Lists.transform(this.children, OptionsList.OptionInstanceWidget::widget);
          }
  
 -        public @Nullable AbstractWidget findOption(final OptionInstance<?> option) {
++        @Nullable
 +        public AbstractWidget findOption(OptionInstance<?> option) {
              for (OptionsList.OptionInstanceWidget child : this.children) {
                  if (child.optionInstance == option) {
                      return child.widget();
-@@ -195,13 +186,12 @@
+                 }
+             }
+-
+             return null;
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      protected static class HeaderEntry extends OptionsList.AbstractEntry {
++
          private final Screen screen;
++
          private final int paddingTop;
-         private final StringWidget widget;
++
+         private final FocusableTextWidget widget;
  
 -        protected HeaderEntry(final Screen screen, final Component text, final int paddingTop) {
 +        protected HeaderEntry(Screen screen, Component text, int paddingTop) {
              this.screen = screen;
              this.paddingTop = paddingTop;
-             this.widget = new StringWidget(text, screen.getFont());
-@@ -213,7 +203,7 @@
+-            this.widget = FocusableTextWidget.builder(text, screen.getFont())
+-                .alwaysShowBorder(false)
+-                .backgroundFill(FocusableTextWidget.BackgroundFill.ON_FOCUS)
+-                .build();
++            this.widget = FocusableTextWidget.builder(text, screen.getFont()).alwaysShowBorder(false).backgroundFill(FocusableTextWidget.BackgroundFill.ON_FOCUS).build();
+         }
+ 
+         @Override
+@@ -216,7 +205,7 @@
          }
  
          @Override
 -        public void extractContent(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final boolean hovered, final float a) {
 +        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a) {
-             this.widget.setPosition(this.screen.width / 2 - 155, this.getContentY() + this.paddingTop);
+             this.widget.setPosition(this.screen.width / 2 - this.widget.getWidth() / 2, this.getContentY() + this.paddingTop);
              this.widget.extractRenderState(graphics, mouseX, mouseY, a);
          }
-@@ -224,10 +214,9 @@
-         }
-     }
+@@ -229,8 +218,9 @@
  
--    @OnlyIn(Dist.CLIENT)
--    public record OptionInstanceWidget(AbstractWidget widget, @Nullable OptionInstance<?> optionInstance) {
+     @OnlyIn(Dist.CLIENT)
+     public record OptionInstanceWidget(AbstractWidget widget, @Nullable OptionInstance<?> optionInstance) {
 -        public OptionInstanceWidget(final AbstractWidget widget) {
-+    public record OptionInstanceWidget(AbstractWidget widget, OptionInstance<?> optionInstance) {
++
 +        public OptionInstanceWidget(AbstractWidget widget) {
              this(widget, null);
          }

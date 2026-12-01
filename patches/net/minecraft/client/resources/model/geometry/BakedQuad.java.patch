@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/resources/model/geometry/BakedQuad.java
 +++ b/net/minecraft/client/resources/model/geometry/BakedQuad.java
-@@ -5,18 +5,25 @@
+@@ -5,55 +5,243 @@
  import java.lang.annotation.Retention;
  import java.lang.annotation.RetentionPolicy;
  import java.lang.annotation.Target;
@@ -14,8 +14,8 @@
 +import net.minecraft.client.resources.model.cuboid.FaceBakery;
 +import net.minecraft.client.resources.model.sprite.Material.Baked;
  import net.minecraft.core.Direction;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.model.BakedQuadRetextured;
 +import net.optifine.model.BlockModelCustomizer;
 +import net.optifine.model.PositionUv;
@@ -25,53 +25,74 @@
 +import net.optifine.render.VertexPosition;
 +import org.joml.Vector3f;
  import org.joml.Vector3fc;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
- public record BakedQuad(
-     Vector3fc position0,
-     Vector3fc position1,
-@@ -27,13 +34,29 @@
-     long packedUV2,
-     long packedUV3,
-     Direction direction,
+ @OnlyIn(Dist.CLIENT)
+-public record BakedQuad(
+-    Vector3fc position0,
+-    Vector3fc position1,
+-    Vector3fc position2,
+-    Vector3fc position3,
+-    long packedUV0,
+-    long packedUV1,
+-    long packedUV2,
+-    long packedUV3,
+-    Direction direction,
 -    BakedQuad.MaterialInfo materialInfo
-+    BakedQuad.MaterialInfo materialInfo,
-+    QuadProperties properties
- ) {
+-) {
++public record BakedQuad(Vector3fc position0, Vector3fc position1, Vector3fc position2, Vector3fc position3, long packedUV0, long packedUV1, long packedUV2, long packedUV3, Direction direction, BakedQuad.MaterialInfo materialInfo, QuadProperties properties) {
++
      public static final int VERTEX_COUNT = 4;
++
      public static final int FLAG_TRANSLUCENT = 1;
++
      public static final int FLAG_ANIMATED = 2;
  
 -    public Vector3fc position(final int vertex) {
-+    public BakedQuad(
-+        Vector3fc position0,
-+        Vector3fc position1,
-+        Vector3fc position2,
-+        Vector3fc position3,
-+        long packedUV0,
-+        long packedUV1,
-+        long packedUV2,
-+        long packedUV3,
-+        Direction direction,
-+        BakedQuad.MaterialInfo materialInfo
-+    ) {
+-        return switch (vertex) {
+-            case 0 -> this.position0;
+-            case 1 -> this.position1;
+-            case 2 -> this.position2;
+-            case 3 -> this.position3;
+-            default -> throw new IndexOutOfBoundsException(vertex);
++    public BakedQuad(Vector3fc position0, Vector3fc position1, Vector3fc position2, Vector3fc position3, long packedUV0, long packedUV1, long packedUV2, long packedUV3, Direction direction, BakedQuad.MaterialInfo materialInfo) {
 +        this(position0, position1, position2, position3, packedUV0, packedUV1, packedUV2, packedUV3, direction, materialInfo, new QuadProperties());
 +    }
 +
 +    public Vector3fc position(int vertex) {
-         return switch (vertex) {
-             case 0 -> this.position0;
-             case 1 -> this.position1;
-@@ -43,7 +66,7 @@
++        return switch(vertex) {
++            case 0 ->
++                this.position0;
++            case 1 ->
++                this.position1;
++            case 2 ->
++                this.position2;
++            case 3 ->
++                this.position3;
++            default ->
++                throw new IndexOutOfBoundsException(vertex);
          };
      }
  
 -    public long packedUV(final int vertex) {
+-        return switch (vertex) {
+-            case 0 -> this.packedUV0;
+-            case 1 -> this.packedUV1;
+-            case 2 -> this.packedUV2;
+-            case 3 -> this.packedUV3;
+-            default -> throw new IndexOutOfBoundsException(vertex);
 +    public long packedUV(int vertex) {
-         return switch (vertex) {
-             case 0 -> this.packedUV0;
-             case 1 -> this.packedUV1;
-@@ -53,17 +76,200 @@
++        return switch(vertex) {
++            case 0 ->
++                this.packedUV0;
++            case 1 ->
++                this.packedUV1;
++            case 2 ->
++                this.packedUV2;
++            case 3 ->
++                this.packedUV3;
++            default ->
++                throw new IndexOutOfBoundsException(vertex);
          };
      }
  
@@ -91,7 +112,6 @@
 +        if (posUvs.length != 4) {
 +            throw new IllegalArgumentException("Invalid vertex data length: " + posUvs.length);
 +        }
-+
 +        Vector3f pos0 = posUvs[0].position();
 +        Vector3f pos1 = posUvs[1].position();
 +        Vector3f pos2 = posUvs[2].position();
@@ -111,14 +131,11 @@
 +        if (uvs.length != 4) {
 +            throw new IllegalArgumentException("Invalid vertex data length: " + uvs.length);
 +        }
-+
 +        long uv0 = uvs[0];
 +        long uv1 = uvs[1];
 +        long uv2 = uvs[2];
 +        long uv3 = uvs[3];
-+        BakedQuad.MaterialInfo mi2 = new BakedQuad.MaterialInfo(
-+            spriteIn, layerIn, this.materialInfo.itemRenderType, this.materialInfo.tintIndex, this.materialInfo.shade, this.materialInfo.lightEmission
-+        );
++        BakedQuad.MaterialInfo mi2 = new BakedQuad.MaterialInfo(spriteIn, layerIn, this.materialInfo.itemRenderType, this.materialInfo.itemGlintRenderType, this.materialInfo.itemGlintSpecialRenderType, this.materialInfo.tintIndex, this.materialInfo.shadeDirectionOverride, this.materialInfo.lightEmission);
 +        return new BakedQuad(this.position0, this.position1, this.position2, this.position3, uv0, uv1, uv2, uv3, this.direction, mi2);
 +    }
 +
@@ -135,36 +152,32 @@
 +    }
 +
 +    public long[] getPackedUVs() {
-+        return new long[]{this.packedUV0, this.packedUV1, this.packedUV2, this.packedUV3};
++        return new long[] { this.packedUV0, this.packedUV1, this.packedUV2, this.packedUV3 };
 +    }
 +
 +    private static Direction fixFace(Direction faceIn, Vector3fc pos0, Vector3fc pos1, Vector3fc pos2, Vector3fc pos3) {
 +        if (faceIn == null) {
-+            faceIn = FaceBakery.calculateFacing(new Vector3fc[]{pos0, pos1, pos2, pos3});
++            faceIn = FaceBakery.calculateFacing(new Vector3fc[] { pos0, pos1, pos2, pos3 });
 +        }
-+
 +        if (faceIn == null) {
 +            faceIn = Direction.UP;
 +        }
-+
 +        return faceIn;
 +    }
 +
 +    private static TextureAtlasSprite fixSprite(TextureAtlasSprite spriteIn, long pUV0, long pUV1, long pUV2, long pUV3) {
-+        return spriteIn == null ? getSpriteByUv(spriteIn.getTextureAtlas(), new long[]{pUV0, pUV1, pUV2, pUV3}) : spriteIn;
++        return spriteIn == null ? getSpriteByUv(spriteIn.getTextureAtlas(), new long[] { pUV0, pUV1, pUV2, pUV3 }) : spriteIn;
 +    }
 +
 +    public long getPackedUvSingle(int indexIn) {
 +        if (this.properties.packedUvsSingle == null) {
-+            this.properties.packedUvsSingle = makePackedUvsSingle(new long[]{this.packedUV0, this.packedUV1, this.packedUV2, this.packedUV3}, this.sprite());
++            this.properties.packedUvsSingle = makePackedUvsSingle(new long[] { this.packedUV0, this.packedUV1, this.packedUV2, this.packedUV3 }, this.sprite());
 +        }
-+
 +        return this.properties.packedUvsSingle[indexIn];
 +    }
 +
 +    private static long[] makePackedUvsSingle(long[] packedUVs, TextureAtlasSprite sprite) {
 +        long[] packedUVsSingle = new long[packedUVs.length];
-+
 +        for (int i = 0; i < 4; i++) {
 +            float tu = UVPair.unpackU(packedUVs[i]);
 +            float tv = UVPair.unpackV(packedUVs[i]);
@@ -172,7 +185,6 @@
 +            float v = sprite.toSingleV(tv);
 +            packedUVsSingle[i] = UVPair.pack(u, v);
 +        }
-+
 +        return packedUVsSingle;
 +    }
 +
@@ -181,7 +193,6 @@
 +        float vMin = 1.0F;
 +        float uMax = 0.0F;
 +        float vMax = 0.0F;
-+
 +        for (int i = 0; i < 4; i++) {
 +            float tu = UVPair.unpackU(packedUVs[i]);
 +            float tv = UVPair.unpackV(packedUVs[i]);
@@ -190,7 +201,6 @@
 +            uMax = Math.max(uMax, tu);
 +            vMax = Math.max(vMax, tv);
 +        }
-+
 +        float uMid = (uMin + uMax) / 2.0F;
 +        float vMid = (vMin + vMax) / 2.0F;
 +        return atlasIn.getIconByUV(uMid, vMid);
@@ -198,9 +208,8 @@
 +
 +    public QuadBounds getQuadBounds() {
 +        if (this.properties.quadBounds == null) {
-+            this.properties.quadBounds = new QuadBounds(new Vector3fc[]{this.position0, this.position1, this.position2, this.position3});
++            this.properties.quadBounds = new QuadBounds(new Vector3fc[] { this.position0, this.position1, this.position2, this.position3 });
 +        }
-+
 +        return this.properties.quadBounds;
 +    }
 +
@@ -237,14 +246,12 @@
 +        if (this.properties.quadEmissiveChecked) {
 +            return this.properties.quadEmissive;
 +        }
-+
 +        if (this.properties.quadEmissive == null) {
 +            TextureAtlasSprite sprite = this.materialInfo.sprite;
 +            if (sprite != null && sprite.spriteEmissive != null) {
 +                this.properties.quadEmissive = BakedQuadRetextured.make(this, sprite.spriteEmissive, BlockModelCustomizer.getEmissiveLayer(this.materialInfo.layer));
 +            }
 +        }
-+
 +        this.properties.quadEmissiveChecked = true;
 +        return this.properties.quadEmissive;
 +    }
@@ -253,7 +260,6 @@
 +        if (this.properties.quadVertexPositions == null) {
 +            this.properties.quadVertexPositions = new QuadVertexPositions();
 +        }
-+
 +        return this.properties.quadVertexPositions.get(key);
 +    }
 +
@@ -264,20 +270,63 @@
 +
      @Retention(RetentionPolicy.CLASS)
      @Target(ElementType.TYPE_USE)
--    @OnlyIn(Dist.CLIENT)
-     public @interface MaterialFlags {
+     @OnlyIn(Dist.CLIENT)
+@@ -61,23 +249,9 @@
      }
  
--    @OnlyIn(Dist.CLIENT)
-     public record MaterialInfo(TextureAtlasSprite sprite, ChunkSectionLayer layer, RenderType itemRenderType, int tintIndex, boolean shade, int lightEmission) {
+     @OnlyIn(Dist.CLIENT)
+-    public record MaterialInfo(
+-        TextureAtlasSprite sprite,
+-        ChunkSectionLayer layer,
+-        RenderType itemRenderType,
+-        RenderType itemGlintRenderType,
+-        RenderType itemGlintSpecialRenderType,
+-        int tintIndex,
+-        @Nullable Direction shadeDirectionOverride,
+-        int lightEmission
+-    ) {
 -        public static BakedQuad.MaterialInfo of(
--            final Material.Baked material, final Transparency transparency, final int tintIndex, final boolean shade, final int lightEmission
+-            final Material.Baked material,
+-            final Transparency transparency,
+-            final int tintIndex,
+-            final @Nullable Direction shadeDirectionOverride,
+-            final int lightEmission
 -        ) {
-+        public static BakedQuad.MaterialInfo of(Baked material, Transparency transparency, int tintIndex, boolean shade, int lightEmission) {
++    public record MaterialInfo(TextureAtlasSprite sprite, ChunkSectionLayer layer, RenderType itemRenderType, RenderType itemGlintRenderType, RenderType itemGlintSpecialRenderType, int tintIndex, @Nullable Direction shadeDirectionOverride, int lightEmission) {
++
++        public static BakedQuad.MaterialInfo of(Baked material, Transparency transparency, int tintIndex, @Nullable Direction shadeDirectionOverride, int lightEmission) {
              ChunkSectionLayer layer = ChunkSectionLayer.byTransparency(transparency);
              RenderType itemRenderType;
+             RenderType itemGlintRenderType;
+@@ -85,28 +259,24 @@
              if (material.sprite().atlasLocation().equals(TextureAtlas.LOCATION_BLOCKS)) {
-@@ -85,4 +291,4 @@
+                 itemRenderType = transparency.hasTranslucent() ? Sheets.translucentBlockItemSheet() : Sheets.cutoutBlockItemSheet();
+                 itemGlintRenderType = transparency.hasTranslucent() ? Sheets.translucentBlockItemGlintSheet() : Sheets.cutoutBlockItemGlintSheet();
+-                itemGlintSpecialRenderType = transparency.hasTranslucent()
+-                    ? Sheets.translucentBlockItemGlintSpecialSheet()
+-                    : Sheets.cutoutBlockItemGlintSpecialSheet();
++                itemGlintSpecialRenderType = transparency.hasTranslucent() ? Sheets.translucentBlockItemGlintSpecialSheet() : Sheets.cutoutBlockItemGlintSpecialSheet();
+             } else {
+                 itemRenderType = transparency.hasTranslucent() ? Sheets.translucentItemSheet() : Sheets.cutoutItemSheet();
+                 itemGlintRenderType = transparency.hasTranslucent() ? Sheets.translucentItemGlintSheet() : Sheets.cutoutItemGlintSheet();
+                 itemGlintSpecialRenderType = transparency.hasTranslucent() ? Sheets.translucentItemGlintSpecialSheet() : Sheets.cutoutItemGlintSpecialSheet();
+             }
+-
+-            return new BakedQuad.MaterialInfo(
+-                material.sprite(), layer, itemRenderType, itemGlintRenderType, itemGlintSpecialRenderType, tintIndex, shadeDirectionOverride, lightEmission
+-            );
++            return new BakedQuad.MaterialInfo(material.sprite(), layer, itemRenderType, itemGlintRenderType, itemGlintSpecialRenderType, tintIndex, shadeDirectionOverride, lightEmission);
+         }
+ 
+         public boolean isTinted() {
+             return this.tintIndex != -1;
+         }
+ 
+-        public @BakedQuad.MaterialFlags int flags() {
++        @BakedQuad.MaterialFlags
++        public int flags() {
+             int flags = 0;
+             flags |= this.layer.translucent() ? 1 : 0;
              return flags | (this.sprite.contents().isAnimated() ? 2 : 0);
          }
      }

@@ -1,16 +1,15 @@
 --- a/net/minecraft/client/gui/components/debug/DebugEntrySimplePerformanceImpactors.java
 +++ b/net/minecraft/client/gui/components/debug/DebugEntrySimplePerformanceImpactors.java
-@@ -7,28 +7,21 @@
- import net.minecraft.client.TextureFilteringMethod;
- import net.minecraft.world.level.Level;
+@@ -9,41 +9,29 @@
  import net.minecraft.world.level.chunk.LevelChunk;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class DebugEntrySimplePerformanceImpactors implements DebugScreenEntry {
++
      @Override
 -    public void display(
 -        final DebugScreenDisplayer displayer,
@@ -18,23 +17,28 @@
 -        final @Nullable LevelChunk clientChunk,
 -        final @Nullable LevelChunk serverChunk
 -    ) {
-+    public void display(DebugScreenDisplayer displayer, Level serverOrClientLevel, LevelChunk clientChunk, LevelChunk serverChunk) {
++    public void display(DebugScreenDisplayer displayer, @Nullable Level serverOrClientLevel, @Nullable LevelChunk clientChunk, @Nullable LevelChunk serverChunk) {
          Minecraft minecraft = Minecraft.getInstance();
          Options options = minecraft.options;
-         displayer.addLine(
-             String.format(
-                 Locale.ROOT,
+-        displayer.addLine(
+-            String.format(
+-                Locale.ROOT,
 -                "%s%sB: %d",
-+                "%s%sB: %d U: %d",
-                 options.improvedTransparency().get() ? "improved-transparency " : "",
-                 options.cloudStatus().get() == CloudStatus.OFF ? "" : (options.cloudStatus().get() == CloudStatus.FAST ? "fast-clouds " : "fancy-clouds "),
+-                options.improvedTransparency().get() ? "improved-transparency " : "",
+-                options.cloudStatus().get() == CloudStatus.OFF ? "" : (options.cloudStatus().get() == CloudStatus.FAST ? "fast-clouds " : "fancy-clouds "),
 -                options.biomeBlendRadius().get()
-+                options.biomeBlendRadius().get(),
-+                Config.getChunkUpdates()
-             )
-         );
+-            )
+-        );
++        displayer.addLine(String.format(Locale.ROOT, "%s%sB: %d U: %d", options.improvedTransparency().get() ? "improved-transparency " : "", options.cloudStatus().get() == CloudStatus.OFF ? "" : (options.cloudStatus().get() == CloudStatus.FAST ? "fast-clouds " : "fancy-clouds "), options.biomeBlendRadius().get(), Config.getChunkUpdates()));
          TextureFilteringMethod filteringMethod = options.textureFiltering().get();
-@@ -40,7 +33,7 @@
+         if (filteringMethod == TextureFilteringMethod.ANISOTROPIC) {
+             displayer.addLine(String.format(Locale.ROOT, "Filtering: %s %dx", filteringMethod.caption().getString(), options.maxAnisotropyValue()));
+         } else {
+             displayer.addLine(String.format(Locale.ROOT, "Filtering: %s", filteringMethod.caption().getString()));
+         }
+-
+         boolean isMultiDrawIndirect = minecraft.levelRenderer.isChunkRenderingUsingMultiDrawIndirect();
+         displayer.addLine(String.format(Locale.ROOT, "Terrain Rendering: %s", isMultiDrawIndirect ? "multidrawindirect" : "naive"));
      }
  
      @Override

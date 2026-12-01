@@ -8,39 +8,42 @@
  import net.minecraft.client.resources.model.sprite.SpriteGetter;
  import net.minecraft.client.resources.model.sprite.SpriteId;
  import net.minecraft.core.component.DataComponentMap;
-@@ -19,36 +20,41 @@
- import net.minecraft.world.item.DyeColor;
- import net.minecraft.world.item.ItemStack;
+@@ -21,87 +22,67 @@
  import net.minecraft.world.level.block.entity.BannerPatternLayers;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.entity.model.CustomEntityModels;
 +import net.optifine.entity.model.CustomStaticModels;
 +import net.optifine.util.ArrayUtils;
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
--import org.jspecify.annotations.Nullable;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ShieldSpecialRenderer implements SpecialModelRenderer<DataComponentMap> {
++
      public static final Transformation DEFAULT_TRANSFORMATION = new Transformation(null, null, new Vector3f(1.0F, -1.0F, -1.0F), null);
++
      private final SpriteGetter sprites;
 -    private final ShieldModel model;
-+    private ShieldModel model;
-+    private boolean modelUpdated;
  
 -    public ShieldSpecialRenderer(final SpriteGetter sprites, final ShieldModel model) {
++    private ShieldModel model;
++
++    private boolean modelUpdated;
++
 +    public ShieldSpecialRenderer(SpriteGetter sprites, ShieldModel model) {
          this.sprites = sprites;
          this.model = model;
      }
  
 -    public @Nullable DataComponentMap extractArgument(final ItemStack stack) {
++    @Nullable
 +    public DataComponentMap extractArgument(ItemStack stack) {
          return stack.immutableComponents();
      }
  
-     public void submit(
+-    public void submit(
 -        final @Nullable DataComponentMap components,
 -        final PoseStack poseStack,
 -        final SubmitNodeCollector submitNodeCollector,
@@ -48,23 +51,58 @@
 -        final int overlayCoords,
 -        final boolean hasFoil,
 -        final int outlineColor
-+        DataComponentMap components,
-+        PoseStack poseStack,
-+        SubmitNodeCollector submitNodeCollector,
-+        int lightCoords,
-+        int overlayCoords,
-+        boolean hasFoil,
-+        int outlineColor
-     ) {
+-    ) {
+-        BannerPatternLayers patterns = components != null
+-            ? components.getOrDefault(DataComponents.BANNER_PATTERNS, BannerPatternLayers.EMPTY)
+-            : BannerPatternLayers.EMPTY;
++    public void submit(@Nullable DataComponentMap components, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, int overlayCoords, boolean hasFoil, int outlineColor) {
 +        if (CustomEntityModels.isActive() && !this.modelUpdated) {
 +            this.model = ArrayUtils.firstNonNull(CustomStaticModels.getShieldModel(), this.model);
 +            this.modelUpdated = true;
 +        }
-+
-         BannerPatternLayers patterns = components != null
-             ? components.getOrDefault(DataComponents.BANNER_PATTERNS, BannerPatternLayers.EMPTY)
-             : BannerPatternLayers.EMPTY;
-@@ -79,13 +85,12 @@
++        BannerPatternLayers patterns = components != null ? components.getOrDefault(DataComponents.BANNER_PATTERNS, BannerPatternLayers.EMPTY) : BannerPatternLayers.EMPTY;
+         DyeColor baseColor = components != null ? components.get(DataComponents.BASE_COLOR) : null;
+         boolean hasPatterns = !patterns.layers().isEmpty() || baseColor != null;
+         SpriteId base = hasPatterns ? Sheets.SHIELD_BASE : Sheets.SHIELD_BASE_NO_PATTERN;
+         if (hasFoil && !hasPatterns) {
+-            submitNodeCollector.submitModel(
+-                this.model,
+-                Unit.INSTANCE,
+-                poseStack,
+-                RenderTypes.entitySolidGlint(base.atlasLocation()),
+-                lightCoords,
+-                overlayCoords,
+-                -1,
+-                this.sprites.get(base),
+-                outlineColor
+-            );
++            submitNodeCollector.submitModel(this.model, Unit.INSTANCE, poseStack, RenderTypes.entitySolidGlint(base.atlasLocation()), lightCoords, overlayCoords, -1, this.sprites.get(base), outlineColor);
+         } else {
+             submitNodeCollector.submitModel(this.model, Unit.INSTANCE, poseStack, lightCoords, overlayCoords, -1, base, this.sprites, outlineColor);
+         }
+-
+         if (hasPatterns) {
+-            BannerRenderer.submitPatterns(
+-                this.sprites,
+-                poseStack,
+-                submitNodeCollector,
+-                lightCoords,
+-                overlayCoords,
+-                this.model,
+-                Unit.INSTANCE,
+-                false,
+-                Objects.requireNonNullElse(baseColor, DyeColor.WHITE),
+-                patterns
+-            );
++            BannerRenderer.submitPatterns(this.sprites, poseStack, submitNodeCollector, lightCoords, overlayCoords, this.model, Unit.INSTANCE, false, Objects.requireNonNullElse(baseColor, DyeColor.WHITE), patterns);
+             if (hasFoil) {
+-                submitNodeCollector.order(patterns.layers().size() + 2)
+-                    .submitModel(
+-                        this.model, Unit.INSTANCE, poseStack, RenderTypes.patternedShieldGlint(), lightCoords, overlayCoords, -1, this.sprites.get(base), 0
+-                    );
++                submitNodeCollector.order(patterns.layers().size() + 2).submitModel(this.model, Unit.INSTANCE, poseStack, RenderTypes.patternedShieldGlint(), lightCoords, overlayCoords, -1, this.sprites.get(base), 0);
+             }
+         }
      }
  
      @Override
@@ -74,13 +112,16 @@
          this.model.root().getExtentsForGui(poseStack, output);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
 -    public record Unbaked() implements SpecialModelRenderer.Unbaked<DataComponentMap> {
 +    public record Unbaked() implements net.minecraft.client.renderer.special.SpecialModelRenderer.Unbaked<DataComponentMap> {
++
          public static final ShieldSpecialRenderer.Unbaked INSTANCE = new ShieldSpecialRenderer.Unbaked();
++
          public static final MapCodec<ShieldSpecialRenderer.Unbaked> MAP_CODEC = MapCodec.unit(INSTANCE);
  
-@@ -94,8 +99,8 @@
+         @Override
+@@ -109,8 +90,8 @@
              return MAP_CODEC;
          }
  

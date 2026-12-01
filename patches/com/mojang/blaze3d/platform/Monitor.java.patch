@@ -1,109 +1,56 @@
 --- a/com/mojang/blaze3d/platform/Monitor.java
 +++ b/com/mojang/blaze3d/platform/Monitor.java
-@@ -1,48 +1,62 @@
- package com.mojang.blaze3d.platform;
+@@ -22,20 +22,21 @@
  
--import com.google.common.collect.ImmutableList;
--import com.google.common.collect.ImmutableList.Builder;
- import com.mojang.blaze3d.GLFWErrorCapture;
- import com.mojang.blaze3d.GLFWErrorScope;
-+import com.mojang.blaze3d.GLFWErrorCapture.Error;
- import com.mojang.logging.LogUtils;
-+import java.util.ArrayList;
- import java.util.HexFormat;
- import java.util.List;
- import java.util.Locale;
- import java.util.Objects;
- import java.util.Optional;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
-+import net.optifine.util.VideoModeComparator;
- import org.lwjgl.glfw.GLFW;
- import org.lwjgl.glfw.GLFWVidMode;
- import org.lwjgl.glfw.GLFWVidMode.Buffer;
- import org.slf4j.Logger;
- 
--@OnlyIn(Dist.CLIENT)
- public record Monitor(String monitorName, long monitor, List<VideoMode> videoModes, VideoMode currentMode, int x, int y) {
+ @OnlyIn(Dist.CLIENT)
+ public record Monitor(String name, int id, List<VideoMode> videoModes, VideoMode currentMode, int x, int y, int w, int h) {
++
      private static final Logger LOGGER = LogUtils.getLogger();
++
      private static final HexFormat HEX_FORMAT = HexFormat.of().withUpperCase();
  
--    public static @Nullable Monitor tryCreate(final long monitor) {
-+    public static Monitor tryCreate(long monitor) {
-         GLFWErrorCapture glfwErrors = new GLFWErrorCapture();
- 
-         try (GLFWErrorScope var3 = new GLFWErrorScope(glfwErrors)) {
-             String monitorName = queryMonitorName(monitor);
--            Builder<VideoMode> videoModes = ImmutableList.builder();
-+            List<VideoMode> videoModes = new ArrayList<>();
-             Buffer modes = GLFW.glfwGetVideoModes(monitor);
+-    public static @Nullable Monitor tryCreate(final int id) {
++    @Nullable
++    public static Monitor tryCreate(int id) {
+         String name = queryMonitorName(id);
+         Builder<VideoMode> videoModes = ImmutableList.builder();
+-
+         try (MemoryStack stack = MemoryStack.stackPush()) {
+             PointerBuffer modes = SDLVideo.SDL_GetFullscreenDisplayModes(id);
              if (modes == null) {
-                 LOGGER.warn("Failed to query video modes of monitor {}", monitorName);
+                 LOGGER.warn("Failed to query video modes of monitor {}: {}", name, SDLError.SDL_GetError());
                  return null;
              }
- 
-+            GLFWVidMode glCurrentMode = GLFW.glfwGetVideoMode(monitor);
-+            VideoMode currentVideoMode = new VideoMode(glCurrentMode);
-+            List<VideoMode> removedModes = new ArrayList<>();
-+
-             for (int i = modes.limit() - 1; i >= 0; i--) {
-                 modes.position(i);
-                 VideoMode mode = new VideoMode(modes);
-                 if (mode.getRedBits() >= 8 && mode.getGreenBits() >= 8 && mode.getBlueBits() >= 8) {
-+                    if (mode.getRefreshRate() < currentVideoMode.getRefreshRate()) {
-+                        removedModes.add(mode);
-+                    } else {
-                     videoModes.add(mode);
-                 }
+-
+             try {
+                 for (int i = 0; i < modes.limit(); i++) {
+                     VideoMode mode = new VideoMode(SDL_DisplayMode.create(modes.get(i)));
+@@ -46,7 +47,6 @@
+             } finally {
+                 SDLStdinc.SDL_free(modes);
              }
-+            }
- 
-+            removedModes.sort(new VideoModeComparator().reversed());
-+
-+            for (VideoMode vm : removedModes) {
-+                if (getVideoMode(videoModes, vm.getWidth(), vm.getHeight()) == null) {
-+                    videoModes.add(vm);
-+                }
-+            }
-+
-+            videoModes.sort(new VideoModeComparator());
-             int[] x = new int[1];
-             int[] y = new int[1];
-             GLFW.glfwGetMonitorPos(monitor, x, y);
-@@ -51,21 +65,21 @@
-                 LOGGER.warn("Failed to query current video mode of monitor {}", monitorName);
-                 return null;
-             } else {
--                return new Monitor(monitorName, monitor, videoModes.build(), new VideoMode(currentMode), x[0], y[0]);
-+                return new Monitor(monitorName, monitor, videoModes, new VideoMode(currentMode), x[0], y[0]);
-             }
-         } finally {
--            for (GLFWErrorCapture.Error error : glfwErrors) {
-+            for (Error error : glfwErrors) {
-                 LOGGER.error("GLFW error collected during monitor 0x{} query: {}", HEX_FORMAT.toHexDigits(monitor), error);
-             }
+-
+             SDL_Rect var14 = SDL_Rect.malloc(stack);
+             if (!SDLVideo.SDL_GetDisplayBounds(id, var14)) {
+                 LOGGER.warn("Failed to query monitor bounds of {}: {}", name, SDLError.SDL_GetError());
+@@ -63,20 +63,20 @@
          }
      }
  
--    private static String queryMonitorName(final long monitor) {
-+    private static String queryMonitorName(long monitor) {
-         String monitorName = Objects.requireNonNull(GLFW.glfwGetMonitorName(monitor), "unknown");
-         return monitorName + "[0x" + HEX_FORMAT.toHexDigits(monitor) + "]";
+-    private static String queryMonitorName(final int id) {
++    private static String queryMonitorName(int id) {
+         String monitorName = Objects.requireNonNullElse(SDLVideo.SDL_GetDisplayName(id), "unknown");
+         return monitorName + "[0x" + HEX_FORMAT.toHexDigits(id) + "]";
      }
  
--    public VideoMode getPreferredVidMode(final Optional<VideoMode> expectedMode) {
-+    public VideoMode getPreferredVidMode(Optional<VideoMode> expectedMode) {
-         if (expectedMode.isPresent()) {
-             VideoMode videoMode = expectedMode.get();
- 
-@@ -79,11 +93,11 @@
-         return this.currentMode;
+-    public VideoMode getPreferredVideoMode(final Optional<VideoMode> expectedMode) {
++    public VideoMode getPreferredVideoMode(Optional<VideoMode> expectedMode) {
+         return expectedMode.filter(this.videoModes::contains).orElse(this.currentMode);
      }
  
--    public int indexOfMode(final VideoMode videoMode) {
-+    public int indexOfMode(VideoMode videoMode) {
-         return this.videoModes.indexOf(videoMode);
+-    public int indexOfMode(final VideoMode expectedMode) {
++    public int indexOfMode(VideoMode expectedMode) {
+         return this.videoModes.indexOf(expectedMode);
      }
  
 -    public VideoMode mode(final int mode) {
@@ -111,20 +58,19 @@
          return this.videoModes.get(mode);
      }
  
-@@ -95,4 +109,14 @@
+@@ -88,4 +88,13 @@
      public String toString() {
-         return String.format(Locale.ROOT, "%s(%s at (%d,%d))", this.monitorName, this.currentMode, this.x, this.y);
+         return String.format(Locale.ROOT, "%s(%s at (%d,%d))", this.name, this.currentMode, this.x, this.y);
      }
 -}
 \ No newline at end of file
 +
-+    public static VideoMode getVideoMode(List<VideoMode> list, int width, int height) {
-+        for (VideoMode vm : list) {
-+            if (vm.getWidth() == width && vm.getHeight() == height) {
-+                return vm;
-+            }
++    public static VideoMode getVideoMode(List<VideoMode> modes, int width, int height) {
++        VideoMode best = null;
++        for (VideoMode mode : modes) {
++            if (mode.getWidth() == width && mode.getHeight() == height && (best == null || mode.getRefreshRate() > best.getRefreshRate()))
++                best = mode;
 +        }
-+
-+        return null;
++        return best;
 +    }
 +}

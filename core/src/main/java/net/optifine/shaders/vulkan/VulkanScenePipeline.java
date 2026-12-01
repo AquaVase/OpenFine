@@ -1,15 +1,13 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.vulkan.VulkanConst;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.vulkan.VulkanGpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
 import net.optifine.shaders.config.ShaderType;
-import net.optifine.shaders.Shaders;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -29,9 +27,9 @@ public class VulkanScenePipeline {
     private final VulkanVertexInputs vertexInputs;
     private final long pipeline;
 
-    public VulkanScenePipeline(VulkanDevice device, VulkanShaderRuntime.DeviceProgram program, RenderPipeline state, List<Integer> colorFormats, int depthFormat, boolean shadow, boolean shadowCull, Boolean cull, Boolean depthWrite, List<VulkanBlendState> blends) {
+    public VulkanScenePipeline(VulkanDevice device, VulkanShaderRuntime.DeviceProgram program, RenderPipeline state, List<Integer> colorFormats, int depthFormat, boolean shadow, boolean shadowCull, Boolean cull, Boolean depthWrite, List<VulkanColorState> colors) {
         this.device = device;
-        this.vertexInputs = new VulkanVertexInputs(program.source().getModules().get(ShaderType.VERTEX), state.getVertexFormatBindings());
+        this.vertexInputs = new VulkanVertexInputs(program.source().getModules().get(ShaderType.VERTEX), state.getVertexFormatBindings().toArray(com.mojang.renderpearl.api.vertex.VertexFormat[]::new));
         try (MemoryStack stack = MemoryStack.stackPush()) {
             var assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(VulkanConst.toVk(state.getPrimitiveTopology()));
             var raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default().polygonMode(VulkanConst.toVk(state.getPolygonMode()))
@@ -49,22 +47,9 @@ public class VulkanScenePipeline {
             if (shadow && depthFormat != VK12.VK_FORMAT_UNDEFINED) {
                 depth.depthTestEnable(true).depthWriteEnable(true).depthCompareOp(VK12.VK_COMPARE_OP_LESS_OR_EQUAL);
             }
-            var colorStates = state.getColorTargetStates();
             var attachments = VkPipelineColorBlendAttachmentState.calloc(colorFormats.size(), stack);
             for (int i = 0; i < colorFormats.size(); i++) {
-                var colorState = colorStates.length == 0 ? null : colorStates[Math.min(i, colorStates.length - 1)];
-                var attachment = attachments.get(i).colorWriteMask(colorFormats.get(i) == VK12.VK_FORMAT_UNDEFINED ? 0
-                    : shadow || colorState == null ? 15 : VulkanConst.toVk(colorState));
-                if (!shadow && colorState != null && colorState.blendFunction().isPresent()) {
-                    var blend = colorState.blendFunction().get();
-                    attachment.blendEnable(true).colorBlendOp(VulkanConst.toVk(blend.color().op())).alphaBlendOp(VulkanConst.toVk(blend.alpha().op()))
-                        .srcColorBlendFactor(VulkanConst.toVk(blend.color().sourceFactor())).dstColorBlendFactor(VulkanConst.toVk(blend.color().destFactor()))
-                        .srcAlphaBlendFactor(VulkanConst.toVk(blend.alpha().sourceFactor())).dstAlphaBlendFactor(VulkanConst.toVk(blend.alpha().destFactor()));
-                }
-                if (!shadow) {
-                    blends.get(i).apply(attachment);
-                }
-                VulkanBlendState.finish(attachment, colorFormats.get(i));
+                colors.get(i).apply(attachments.get(i), colorFormats.get(i));
             }
             var blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(attachments);
             var viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);

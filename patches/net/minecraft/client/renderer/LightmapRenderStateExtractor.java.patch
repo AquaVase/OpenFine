@@ -1,22 +1,27 @@
 --- a/net/minecraft/client/renderer/LightmapRenderStateExtractor.java
 +++ b/net/minecraft/client/renderer/LightmapRenderStateExtractor.java
-@@ -13,12 +13,11 @@
- import net.minecraft.world.attribute.EnvironmentAttributes;
- import net.minecraft.world.effect.MobEffects;
+@@ -14,36 +14,43 @@
  import net.minecraft.world.entity.LivingEntity;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.shaders.Shaders;
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class LightmapRenderStateExtractor {
++
      public static final Vector3fc WHITE = new Vector3f(1.0F, 1.0F, 1.0F);
++
      private boolean needsUpdate;
-@@ -27,7 +26,7 @@
++
+     private final GameRenderer renderer;
++
+     private final Minecraft minecraft;
++
      private final RandomSource randomSource = RandomSource.create();
++
      private float blockLightFlicker;
  
 -    public LightmapRenderStateExtractor(final GameRenderer renderer, final Minecraft minecraft) {
@@ -24,7 +29,12 @@
          this.renderer = renderer;
          this.minecraft = minecraft;
      }
-@@ -39,12 +38,12 @@
+ 
+     public void tick() {
+-        this.blockLightFlicker = this.blockLightFlicker
+-            + (this.randomSource.nextFloat() - this.randomSource.nextFloat()) * this.randomSource.nextFloat() * this.randomSource.nextFloat() * 0.1F;
++        this.blockLightFlicker = this.blockLightFlicker + (this.randomSource.nextFloat() - this.randomSource.nextFloat()) * this.randomSource.nextFloat() * this.randomSource.nextFloat() * 0.1F;
+         this.blockLightFlicker *= 0.9F;
          this.needsUpdate = true;
      }
  
@@ -39,7 +49,13 @@
          renderState.needsUpdate = this.needsUpdate;
          if (this.needsUpdate) {
              ClientLevel level = this.minecraft.level;
-@@ -72,8 +71,12 @@
+@@ -65,14 +72,16 @@
+                         renderState.skyFactor += intensity;
+                     }
+                 }
+-
+                 renderState.ambientColor = camera.attributeProbe().getValue(EnvironmentAttributes.AMBIENT_LIGHT_COLOR, partialTicks);
+                 float brightnessOption = this.minecraft.options.gamma().get().floatValue();
                  float darknessEffectScaleOption = this.minecraft.options.darknessEffectScale().get().floatValue();
                  float darknessEffectBrightnessModifier = player.getEffectBlendFactor(MobEffects.DARKNESS, partialTicks) * darknessEffectScaleOption;
                  renderState.brightness = Math.max(0.0F, brightnessOption - darknessEffectBrightnessModifier);
@@ -50,11 +66,18 @@
 +                    Shaders.setDarknessFactor(darknessEffectBrightnessModifier);
 +                    Shaders.setDarknessLightFactor(renderState.darknessEffectScale);
 +                }
-+
                  float waterVision = player.getWaterVision();
                  if (player.hasEffect(MobEffects.NIGHT_VISION)) {
                      renderState.nightVisionEffectIntensity = GameRenderer.nightVisionScale(player, partialTicks);
-@@ -90,4 +93,4 @@
+@@ -81,7 +90,6 @@
+                 } else {
+                     renderState.nightVisionEffectIntensity = 0.0F;
+                 }
+-
+                 renderState.nightVisionColor = camera.attributeProbe().getValue(EnvironmentAttributes.NIGHT_VISION_COLOR, partialTicks);
+                 renderState.bossOverlayWorldDarkening = this.renderer.bossOverlayWorldDarkening(partialTicks);
+                 profiler.pop();
+@@ -89,4 +97,4 @@
              }
          }
      }

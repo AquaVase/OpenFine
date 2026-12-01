@@ -14,7 +14,7 @@ public class VideoModeComparator implements Comparator<VideoMode> {
         }
 
         if (vm1.getRefreshRate() != vm2.getRefreshRate()) {
-            return vm1.getRefreshRate() - vm2.getRefreshRate();
+            return Float.compare(vm1.getRefreshRate(),vm2.getRefreshRate());
         }
 
         int cols1 = vm1.getRedBits() + vm1.getGreenBits() + vm1.getBlueBits();

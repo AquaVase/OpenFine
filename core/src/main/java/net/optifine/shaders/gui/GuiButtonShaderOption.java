@@ -15,7 +15,7 @@ public class GuiButtonShaderOption extends GuiButtonOF {
 
     @Override
     protected boolean isValidClickButton(MouseButtonInfo info) {
-        return this.shaderOption instanceof ShaderOptionScreen ? info.button() == 0 : true;
+        return this.shaderOption instanceof ShaderOptionScreen ? info.button() == org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LEFT : true;
     }
 
     public ShaderOption getShaderOption() {

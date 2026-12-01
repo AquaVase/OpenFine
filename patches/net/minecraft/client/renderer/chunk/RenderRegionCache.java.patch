@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/chunk/RenderRegionCache.java
 +++ b/net/minecraft/client/renderer/chunk/RenderRegionCache.java
-@@ -1,19 +1,24 @@
+@@ -1,19 +1,30 @@
  package net.minecraft.client.renderer.chunk;
  
 +import com.google.common.collect.ImmutableMap;
@@ -15,33 +15,44 @@
  import net.minecraft.world.level.Level;
 +import net.minecraft.world.level.block.entity.BlockEntity;
  import net.minecraft.world.level.chunk.LevelChunk;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class RenderRegionCache {
++
      private final Long2ObjectMap<SectionCopy> sectionCopyCache = new Long2ObjectOpenHashMap<>();
-+    private final Map<LevelChunk, Map<BlockPos, BlockEntity>> blockEntityCache = new IdentityHashMap<>();
-+    private AtomicInteger countCompileTasks = new AtomicInteger();
  
 -    public RenderSectionRegion createRegion(final ClientLevel level, final long sectionNode) {
++    private final Map<LevelChunk, Map<BlockPos, BlockEntity>> blockEntityCache = new IdentityHashMap<>();
++
++    private AtomicInteger countCompileTasks = new AtomicInteger();
++
 +    public RenderSectionRegion createRegion(ClientLevel level, long sectionNode) {
          int sectionX = SectionPos.x(sectionNode);
          int sectionY = SectionPos.y(sectionNode);
          int sectionZ = SectionPos.z(sectionNode);
-@@ -34,13 +39,42 @@
+@@ -24,7 +35,6 @@
+         int maxSectionY = sectionY + 1;
+         int maxSectionZ = sectionZ + 1;
+         SectionCopy[] regionSections = new SectionCopy[27];
+-
+         for (int regionSectionZ = minSectionZ; regionSectionZ <= maxSectionZ; regionSectionZ++) {
+             for (int regionSectionY = minSectionY; regionSectionY <= maxSectionY; regionSectionY++) {
+                 for (int regionSectionX = minSectionX; regionSectionX <= maxSectionX; regionSectionX++) {
+@@ -33,14 +43,42 @@
+                 }
              }
          }
++        return new RenderSectionRegion(level, minSectionX, minSectionY, minSectionZ, regionSections, SectionPos.of(sectionNode), this);
++    }
  
 -        return new RenderSectionRegion(level, minSectionX, minSectionY, minSectionZ, regionSections);
-+        return new RenderSectionRegion(level, minSectionX, minSectionY, minSectionZ, regionSections, SectionPos.of(sectionNode), this);
++    public void compileStarted() {
++        this.countCompileTasks.incrementAndGet();
      }
  
 -    private SectionCopy getSectionDataCopy(final Level level, final int sectionX, final int sectionY, final int sectionZ) {
-+    public void compileStarted() {
-+        this.countCompileTasks.incrementAndGet();
-+    }
-+
 +    public void compileFinished() {
 +        int count = this.countCompileTasks.decrementAndGet();
 +        if (count <= 0) {

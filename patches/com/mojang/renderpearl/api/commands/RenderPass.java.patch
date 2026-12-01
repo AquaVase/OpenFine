@@ -1,0 +1,37 @@
+--- a/com/mojang/renderpearl/api/commands/RenderPass.java
++++ b/com/mojang/renderpearl/api/commands/RenderPass.java
+@@ -80,8 +80,14 @@
+         int firstIndex,
+         int indexCount,
+         int baseVertex,
+-        @Nullable BiConsumer<T, RenderPass.UniformUploader> uniformUploaderConsumer
++        @Nullable BiConsumer<T, RenderPass.UniformUploader> uniformUploaderConsumer,
++        net.optifine.render.RegionRenderData regionRenderData,
++        net.optifine.render.MultiTextureData multiTextureData
+     ) {
++        public Draw(int slot, GpuBuffer vertexBuffer, GpuBuffer indexBuffer, IndexType indexType, int firstIndex,
++                    int indexCount, int baseVertex, BiConsumer<T, RenderPass.UniformUploader> uploader) {
++            this(slot, vertexBuffer, indexBuffer, indexType, firstIndex, indexCount, baseVertex, uploader, null, null);
++        }
+         public Draw(
+             final int slot,
+             final GpuBuffer vertexBuffer,
+@@ -104,8 +110,16 @@
+ 
+     @OnlyIn(Dist.CLIENT)
+     interface UniformUploader {
++        default void upload(String name, GpuBufferSlice buffer) { setUniform(name,buffer); }
++
+         void setUniform(String name, GpuBufferSlice buffer);
+ 
+         void pushConstants(ByteBuffer buffer);
+     }
+-}
+\ No newline at end of file
++
++    default void bindTexture(String name, GpuTextureView texture, GpuSampler sampler) { setUniform(name,texture,sampler); }
++    default void setPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline) {
++        setPipeline(com.mojang.blaze3d.systems.RenderSystem.getCompiledPipeline(pipeline));
++    }
++
++}

@@ -1,0 +1,59 @@
+--- a/com/mojang/renderpearl/frontend/shaders/PipelineBuilder.java
++++ b/com/mojang/renderpearl/frontend/shaders/PipelineBuilder.java
+@@ -67,7 +67,8 @@
+         final RenderPipeline pipeline,
+         final ShaderSource shaderSource,
+         final ReferenceArrayList<BackendRenderPipeline.CreateInfo.Shader> shaderCreateInfos,
+-        final Object2IntOpenHashMap<String> uniformBindings
++        final Object2IntOpenHashMap<String> uniformBindings,
++        final List<VertexFormat> vertexBindings
+     ) {
+         try {
+             EnumMap<ShaderType, SpvModule> shaderSources = new EnumMap<>(ShaderType.class);
+@@ -94,7 +95,6 @@
+                 String vertexStageName = pipeline.getShaders().get(ShaderType.VERTEX).toString();
+                 Map<String, SpvModule.Reflection.InterfaceVariable> vertexShaderInputsByName = vertexShaderInputs.stream()
+                     .collect(Collectors.toUnmodifiableMap(SpvModule.Reflection.InterfaceVariable::name, Function.identity()));
+-                List<VertexFormat> vertexBindings = pipeline.getVertexFormatBindings();
+                 String previousElementName = null;
+                 int previousElementLocation = 0;
+ 
+@@ -361,6 +361,7 @@
+     public CompletableFuture<CompiledRenderPipeline.Pending> compilePipeline(
+         final RenderPipeline pipeline, final ShaderSource shaderSource, final Executor executor
+     ) {
++        final List<VertexFormat> vertexBindings = net.optifine.render.VertexFormatSnapshot.capture(pipeline.getVertexFormatBindings());
+         if (pipeline.getPolygonMode() == PolygonMode.WIREFRAME && !this.backendDevice.getDeviceInfo().features().wireframeFillMode()) {
+             LOGGER.error("Pipeline {} uses {} fill mode, not supported by device", pipeline.getLocation(), PolygonMode.WIREFRAME);
+             return CompletableFuture.completedFuture(CompiledRenderPipeline.Pending.NULL);
+@@ -373,7 +374,7 @@
+                     BackendRenderPipeline.CreateInfo createInfo;
+                     try (Zone tracyZone = TracyClient.beginZone("Frontend Compile and reflection", false)) {
+                         tracyZone.addText(pipeline.getLocation().toString());
+-                        createInfo = this.generateBackendCreateInfo(pipeline, shaderSource, shaderCreateInfos, uniformBindings);
++                        createInfo = this.generateBackendCreateInfo(pipeline, shaderSource, shaderCreateInfos, uniformBindings, vertexBindings);
+                     }
+ 
+                     if (createInfo == null) {
+@@ -399,12 +400,12 @@
+                             : new FrontendRenderPipeline(
+                                 pipeline.getLocation().toString(),
+                                 backendPipeline,
+-                                ReferenceLists.unmodifiable(new ReferenceArrayList<>(pipeline.getVertexFormatBindings())),
++                                vertexBindings,
+                                 Object2IntMaps.unmodifiable(uniformBindings),
+                                 BindGroupLayout.flattenUniforms(pipeline.getBindGroupLayouts()),
+                                 ReferenceLists.unmodifiable(new ReferenceArrayList<>(pipeline.getColorTargetStates())),
+                                 pipeline.wantsDepthTexture(),
+-                                pipeline.pushConstantSize()
++                                pipeline.pushConstantSize(), pipeline
+                             );
+                     };
+                 },
+@@ -485,4 +486,4 @@
+     @OnlyIn(Dist.CLIENT)
+     private record InterfaceVariableInfo(int baseType, int vectorLength, boolean flatInterpolated) {
+     }
+-}
+\ No newline at end of file
++}

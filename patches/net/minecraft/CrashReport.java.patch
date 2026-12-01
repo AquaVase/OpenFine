@@ -1,6 +1,6 @@
 --- a/net/minecraft/CrashReport.java
 +++ b/net/minecraft/CrashReport.java
-@@ -15,9 +15,10 @@
+@@ -15,23 +15,37 @@
  import java.util.concurrent.CompletionException;
  import net.minecraft.util.FileUtil;
  import net.minecraft.util.MemoryReserve;
@@ -8,27 +8,39 @@
 +import net.optifine.reflect.Reflector;
  import org.apache.commons.io.IOUtils;
  import org.apache.commons.lang3.ArrayUtils;
--import org.jspecify.annotations.Nullable;
+ import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
  public class CrashReport {
-@@ -26,12 +27,13 @@
++
+     private static final Logger LOGGER = LogUtils.getLogger();
++
+     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT);
++
      private final String title;
++
      private final Throwable exception;
++
      private final List<CrashReportCategory> details = Lists.newArrayList();
 -    private @Nullable Path saveFile;
++
++    @Nullable
 +    private Path saveFile;
++
      private boolean trackingStackTrace = true;
++
      private StackTraceElement[] uncategorizedStackTrace = new StackTraceElement[0];
++
      private final SystemReport systemReport = new SystemReport();
-+    private boolean reported = false;
  
 -    public CrashReport(final String title, final Throwable t) {
++    private boolean reported = false;
++
 +    public CrashReport(String title, Throwable t) {
          this.title = title;
          this.exception = t;
      }
-@@ -50,7 +52,7 @@
+@@ -50,29 +64,31 @@
          return builder.toString();
      }
  
@@ -37,7 +49,7 @@
          if (this.uncategorizedStackTrace.length <= 0 && !this.details.isEmpty()) {
              this.uncategorizedStackTrace = ArrayUtils.subarray(this.details.get(0).getStacktrace(), 0, 1);
          }
-@@ -58,6 +60,11 @@
+-
          if (this.uncategorizedStackTrace.length > 0) {
              builder.append("-- Head --\n");
              builder.append("Thread: ").append(Thread.currentThread().getName()).append("\n");
@@ -47,26 +59,30 @@
 +                builder.append(Reflector.CrashReportExtender_generateEnhancedStackTraceSTE.callString1(this.uncategorizedStackTrace));
 +            } else {
              builder.append("Stacktrace:\n");
- 
+-
              for (StackTraceElement element : this.uncategorizedStackTrace) {
-@@ -67,12 +74,14 @@
- 
+                 builder.append("\t").append("at ").append(element);
+                 builder.append("\n");
+             }
+-
              builder.append("\n");
          }
+-
 +        }
- 
          for (CrashReportCategory entry : this.details) {
              entry.getDetails(builder);
              builder.append("\n\n");
          }
- 
+-
 +        Reflector.CrashReportExtender_extendSystemReport.call(this.systemReport);
          this.systemReport.appendToCrashReportString(builder);
      }
  
-@@ -85,6 +94,14 @@
+@@ -83,8 +99,14 @@
+         if (exception.getMessage() == null) {
+             exception = replaceMessage(exception, this.title);
          }
- 
+-
          try {
 +            if (Reflector.CrashReportExtender_generateEnhancedStackTraceT.exists()) {
 +                return Reflector.CrashReportExtender_generateEnhancedStackTraceT.callString(exception);
@@ -74,12 +90,11 @@
 +        } catch (Throwable e) {
 +            e.printStackTrace();
 +        }
-+
 +        try {
              writer = new StringWriter();
              printWriter = new PrintWriter(writer);
              exception.printStackTrace(printWriter);
-@@ -95,7 +112,7 @@
+@@ -95,19 +117,16 @@
          }
      }
  
@@ -88,16 +103,38 @@
          try {
              Throwable cause = original.getCause();
              if (cause != null) {
-@@ -115,7 +132,7 @@
+                 copy.initCause(cause);
+             }
+-
+             Throwable[] suppressed = original.getSuppressed();
+-
+             for (Throwable throwable : suppressed) {
+                 copy.addSuppressed(throwable);
+             }
+-
+             copy.setStackTrace(original.getStackTrace());
+             return copy;
+         } catch (Throwable e) {
+@@ -115,16 +134,24 @@
          }
      }
  
 -    private static Throwable replaceMessage(final Throwable original, final String title) {
+-        return switch (original) {
+-            case NullPointerException var4 -> copyProperties(original, new NullPointerException(title));
+-            case StackOverflowError var5 -> copyProperties(original, new StackOverflowError(title));
+-            case OutOfMemoryError var6 -> copyProperties(original, new OutOfMemoryError(title));
+-            default -> original;
 +    private static Throwable replaceMessage(Throwable original, String title) {
-         return switch (original) {
-             case NullPointerException var4 -> copyProperties(original, new NullPointerException(title));
-             case StackOverflowError var5 -> copyProperties(original, new StackOverflowError(title));
-@@ -124,7 +141,12 @@
++        return switch(original) {
++            case NullPointerException var4 ->
++                copyProperties(original, new NullPointerException(title));
++            case StackOverflowError var5 ->
++                copyProperties(original, new StackOverflowError(title));
++            case OutOfMemoryError var6 ->
++                copyProperties(original, new OutOfMemoryError(title));
++            default ->
++                original;
          };
      }
  
@@ -107,11 +144,20 @@
 +            this.reported = true;
 +            CrashReporter.onCrashReport(this, this.systemReport);
 +        }
-+
          StringBuilder builder = new StringBuilder();
          reportType.appendHeader(builder, extraComments);
          builder.append("Time: ");
-@@ -145,15 +167,15 @@
+@@ -135,38 +162,34 @@
+         builder.append("\n\n");
+         builder.append(this.getExceptionMessage());
+         builder.append("\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\n");
+-
+         for (int i = 0; i < 87; i++) {
+             builder.append("-");
+         }
+-
+         builder.append("\n\n");
+         this.getDetails(builder);
          return builder.toString();
      }
  
@@ -121,6 +167,7 @@
      }
  
 -    public @Nullable Path getSaveFile() {
++    @Nullable
 +    public Path getSaveFile() {
          return this.saveFile;
      }
@@ -130,7 +177,20 @@
          if (this.saveFile != null) {
              return false;
          }
-@@ -175,7 +197,7 @@
+-
+         try {
+             if (saveFile.getParent() != null) {
+                 FileUtil.createDirectoriesSafe(saveFile.getParent());
+             }
+-
+             try (Writer writer = Files.newBufferedWriter(saveFile, StandardCharsets.UTF_8)) {
+                 writer.write(this.getFriendlyReport(reportType, extraComments));
+             }
+-
+             this.saveFile = saveFile;
+             return true;
+         } catch (Throwable t) {
+@@ -175,7 +198,7 @@
          }
      }
  
@@ -139,7 +199,7 @@
          return this.saveToFile(file, reportType, List.of());
      }
  
-@@ -183,12 +205,14 @@
+@@ -183,12 +206,13 @@
          return this.systemReport;
      }
  
@@ -151,19 +211,33 @@
 -    public CrashReportCategory addCategory(final String name, final int nestedOffset) {
 +    public CrashReportCategory addCategory(String name, int nestedOffset) {
          CrashReportCategory category = new CrashReportCategory(name);
-+
 +        try {
          if (this.trackingStackTrace) {
              int size = category.fillInStackTrace(nestedOffset);
              StackTraceElement[] fullTrace = this.exception.getStackTrace();
-@@ -214,12 +238,15 @@
+@@ -198,14 +222,12 @@
+             if (traceIndex < 0) {
+                 LOGGER.error("Negative index in crash report handler ({}/{})", fullTrace.length, size);
+             }
+-
+             if (0 <= traceIndex && traceIndex < fullTrace.length) {
+                 source = fullTrace[traceIndex];
+                 if (fullTrace.length + 1 - size < fullTrace.length) {
+                     next = fullTrace[fullTrace.length + 1 - size];
+                 }
+             }
+-
+             this.trackingStackTrace = category.validateStackTrace(source, next);
+             if (fullTrace.length >= size && 0 <= traceIndex && traceIndex < fullTrace.length) {
+                 this.uncategorizedStackTrace = new StackTraceElement[traceIndex];
+@@ -214,23 +236,23 @@
                  this.trackingStackTrace = false;
              }
          }
+-
 +        } catch (Throwable e) {
 +            e.printStackTrace();
 +        }
- 
          this.details.add(category);
          return category;
      }
@@ -173,7 +247,18 @@
          while (t instanceof CompletionException && t.getCause() != null) {
              t = t.getCause();
          }
-@@ -238,4 +265,4 @@
+-
+         CrashReport report;
+         if (t instanceof ReportedException reportedException) {
+             report = reportedException.getReport();
+         } else {
+             report = new CrashReport(title, t);
+         }
+-
+         return report;
+     }
+ 
+@@ -238,4 +260,4 @@
          MemoryReserve.allocate();
          new CrashReport("Don't panic!", new Throwable()).getFriendlyReport(ReportType.CRASH);
      }

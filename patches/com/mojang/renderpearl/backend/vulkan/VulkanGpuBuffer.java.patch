@@ -1,0 +1,139 @@
+--- a/com/mojang/renderpearl/backend/vulkan/VulkanGpuBuffer.java
++++ b/com/mojang/renderpearl/backend/vulkan/VulkanGpuBuffer.java
+@@ -18,9 +18,10 @@
+ 
+ @OnlyIn(Dist.CLIENT)
+ public abstract class VulkanGpuBuffer extends BaseGpuBuffer implements Destroyable {
++
+     private final long vkBuffer;
+ 
+-    public VulkanGpuBuffer(final long vkBuffer, final @GpuBuffer.Usage int usage, final long size) {
++    public VulkanGpuBuffer(long vkBuffer, @GpuBuffer.Usage int usage, long size) {
+         super(usage, size);
+         this.vkBuffer = vkBuffer;
+     }
+@@ -31,25 +32,22 @@
+ 
+     @OnlyIn(Dist.CLIENT)
+     public static class Direct extends VulkanGpuBuffer {
++
+         private boolean closed;
++
+         protected final VulkanDevice device;
++
+         private final long vmaAllocation;
++
+         private int mappingRefCount;
+ 
+-        public Direct(
+-            final VulkanDevice device,
+-            final @Nullable Supplier<String> label,
+-            final @GpuBuffer.Usage int usage,
+-            final long size,
+-            final boolean forceHostVisibleAllocation
+-        ) {
++        public Direct(VulkanDevice device, @Nullable Supplier<String> label, @GpuBuffer.Usage int usage, long size, boolean forceHostVisibleAllocation) {
+             this.device = device;
+-
+             long vkBuffer;
+             try (MemoryStack stack = MemoryStack.stackPush()) {
+                 VkBufferCreateInfo bufferCreateInfo = VkBufferCreateInfo.calloc(stack).sType$Default();
+                 bufferCreateInfo.size(size);
+-                bufferCreateInfo.usage(VulkanConst.bufferUsageToVk(usage));
++                bufferCreateInfo.usage(VulkanConst.bufferUsageToVk(usage) | ((usage & net.optifine.shaders.vulkan.VulkanShaderBuffers.USAGE_STORAGE) != 0 ? org.lwjgl.vulkan.VK12.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0) | ((usage & net.optifine.shaders.vulkan.VulkanTexelBuffer.USAGE_STORAGE_TEXEL) != 0 ? org.lwjgl.vulkan.VK12.VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT : 0));
+                 bufferCreateInfo.sharingMode(0);
+                 bufferCreateInfo.pQueueFamilyIndices(null);
+                 VmaAllocationCreateInfo allocCreateInfo = VmaAllocationCreateInfo.calloc(stack);
+@@ -57,7 +55,6 @@
+                 if (forceHostVisibleAllocation) {
+                     allocCreateInfo.requiredFlags(allocCreateInfo.requiredFlags() | 2);
+                 }
+-
+                 if (VulkanUtils.hasAnyBit(usage, 3)) {
+                     allocCreateInfo.requiredFlags(allocCreateInfo.requiredFlags() | 2 | 4);
+                     if (VulkanUtils.hasAnyBit(usage, 1)) {
+@@ -67,11 +64,9 @@
+                         allocCreateInfo.flags(allocCreateInfo.flags() | 1024);
+                     }
+                 }
+-
+                 if (VulkanUtils.hasAnyBit(usage, 5)) {
+                     allocCreateInfo.usage(9);
+                 }
+-
+                 LongBuffer bufferPtr = stack.callocLong(1);
+                 PointerBuffer allocPtr = stack.callocPointer(1);
+                 int result = Vma.vmaCreateBuffer(device.vma(), bufferCreateInfo, allocCreateInfo, bufferPtr, allocPtr, null);
+@@ -82,7 +77,6 @@
+                     device.instance().debug().setObjectName(device.vkDevice(), 9, vkBuffer, label);
+                 }
+             }
+-
+             super(vkBuffer, usage, size);
+             this.closed = false;
+             this.mappingRefCount = 0;
+@@ -105,53 +99,38 @@
+                 if (this.mappingRefCount != 0) {
+                     throw new IllegalStateException("Attempt to close a mapped buffer");
+                 }
+-
+                 this.device.createCommandEncoder().queueForDestroy(this);
+             }
+         }
+ 
+         @Override
+-        public GpuBufferSlice.MappedView map(final long offset, final long length, final boolean read, final boolean write) {
++        public GpuBufferSlice.MappedView map(long offset, long length, boolean read, boolean write) {
+             if (this.isClosed()) {
+                 throw new IllegalStateException("Buffer already closed");
+             }
+-
+             if (!read && !write) {
+                 throw new IllegalArgumentException("At least read or write must be true");
+             }
+-
+             if (read && (this.usage() & 1) == 0) {
+                 throw new IllegalStateException("Buffer is not readable");
+             }
+-
+             if (write && (this.usage() & 2) == 0) {
+                 throw new IllegalStateException("Buffer is not writable");
+             }
+-
+             if (offset + length > this.size()) {
+-                throw new IllegalArgumentException(
+-                    "Cannot map more data than this buffer can hold (attempting to map "
+-                        + length
+-                        + " bytes at offset "
+-                        + offset
+-                        + " from "
+-                        + this.size()
+-                        + " size buffer)"
+-                );
++                throw new IllegalArgumentException("Cannot map more data than this buffer can hold (attempting to map " + length + " bytes at offset " + offset + " from " + this.size() + " size buffer)");
+             }
+-
+             if (length > 2147483647L) {
+                 throw new IllegalArgumentException("Mapping buffer slice larger than 2GB is not supported");
+             }
+-
+             if (offset >= 0L && length >= 0L) {
+                 this.mappingRefCount++;
+-
+                 try (MemoryStack stack = MemoryStack.stackPush()) {
+                     PointerBuffer pointer = stack.callocPointer(1);
+                     VulkanUtils.crashIfFailure(this.device, Vma.vmaMapMemory(this.device.vma(), this.vmaAllocation, pointer), "Failed to map buffer");
+-                    ByteBuffer byteBuffer = MemoryUtil.memByteBuffer(pointer.get(0) + offset, (int)length);
++                    ByteBuffer byteBuffer = MemoryUtil.memByteBuffer(pointer.get(0) + offset, (int) length);
+                     return new GpuBufferSlice.MappedView(this.slice(offset, length), byteBuffer, new Runnable() {
++
+                         private boolean closed = false;
+ 
+                         @Override
+@@ -169,4 +148,4 @@
+             }
+         }
+     }
+-}
+\ No newline at end of file
++}

@@ -1,0 +1,92 @@
+--- a/com/mojang/renderpearl/backend/opengl/GlSampler.java
++++ b/com/mojang/renderpearl/backend/opengl/GlSampler.java
+@@ -10,23 +10,24 @@
+ 
+ @OnlyIn(Dist.CLIENT)
+ public class GlSampler implements GpuSampler {
++
+     private final int id;
++
+     private final AddressMode addressModeU;
++
+     private final AddressMode addressModeV;
++
+     private final FilterMode minFilter;
++
+     private final FilterMode magFilter;
++
+     private final int maxAnisotropy;
++
+     private final OptionalDouble maxLod;
++
+     private boolean closed;
+ 
+-    public GlSampler(
+-        final AddressMode addressModeU,
+-        final AddressMode addressModeV,
+-        final FilterMode minFilter,
+-        final FilterMode magFilter,
+-        final int maxAnisotropy,
+-        final OptionalDouble maxLod
+-    ) {
++    public GlSampler(AddressMode addressModeU, AddressMode addressModeV, FilterMode minFilter, FilterMode magFilter, int maxAnisotropy, OptionalDouble maxLod) {
+         this.addressModeU = addressModeU;
+         this.addressModeV = addressModeV;
+         this.minFilter = minFilter;
+@@ -39,25 +40,22 @@
+         if (maxAnisotropy > 1) {
+             GL33C.glSamplerParameterf(this.id, 34046, maxAnisotropy);
+         }
+-
+-        switch (minFilter) {
++        switch(minFilter) {
+             case NEAREST:
+                 GL33C.glSamplerParameteri(this.id, 10241, 9986);
+                 break;
+             case LINEAR:
+                 GL33C.glSamplerParameteri(this.id, 10241, 9987);
+         }
+-
+-        switch (magFilter) {
++        switch(magFilter) {
+             case NEAREST:
+                 GL33C.glSamplerParameteri(this.id, 10240, 9728);
+                 break;
+             case LINEAR:
+                 GL33C.glSamplerParameteri(this.id, 10240, 9729);
+         }
+-
+         if (maxLod.isPresent()) {
+-            GL33C.glSamplerParameterf(this.id, 33083, (float)maxLod.getAsDouble());
++            GL33C.glSamplerParameterf(this.id, 33083, (float) maxLod.getAsDouble());
+         }
+     }
+ 
+@@ -107,4 +105,25 @@
+     public boolean isClosed() {
+         return this.closed;
+     }
+-}
+\ No newline at end of file
++
++    public boolean matches(GlSampler sampler) {
++        if (sampler == null) {
++            return false;
++        } else if (this.addressModeU != sampler.getAddressModeU()) {
++            return false;
++        } else if (this.addressModeV != sampler.getAddressModeV()) {
++            return false;
++        } else if (this.minFilter != sampler.getMinFilter()) {
++            return false;
++        } else if (this.magFilter != sampler.getMagFilter()) {
++            return false;
++        } else {
++            return this.maxAnisotropy != sampler.getMaxAnisotropy() ? false : this.maxLod.equals(sampler.getMaxLod());
++        }
++    }
++
++    @Override
++    public String toString() {
++        return "modeU: " + this.addressModeU + ", modeV: " + this.addressModeV + ", min: " + this.minFilter + ", mag: " + this.magFilter + ", aniso: " + this.maxAnisotropy + ", lod: " + this.maxLod;
++    }
++}

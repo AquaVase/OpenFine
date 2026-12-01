@@ -1,22 +1,23 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.opengl.GlConst;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.GpuDevice;
-import com.mojang.blaze3d.systems.RenderPass;
-import com.mojang.blaze3d.systems.RenderPassDescriptor;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.vulkan.VulkanConst;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.vulkan.VulkanGpuTexture;
-import com.mojang.blaze3d.vulkan.VulkanGpuTextureView;
+import com.mojang.renderpearl.api.GpuFormat;
+import net.optifine.shaders.backend.LegacyTextureFormats;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import java.awt.Dimension;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.IdentityHashMap;
 import net.optifine.shaders.DrawBuffers;
 import net.optifine.util.DynamicDimension;
 import org.joml.Vector4f;
@@ -40,11 +41,13 @@ public class VulkanFramebuffer implements AutoCloseable {
     private final int[] colorMinFilters;
     private final int[] colorMagFilters;
     private final Map<SamplerKey, VulkanTextureSampler> samplers = new LinkedHashMap<>();
+    private final Map<GpuTexture, VulkanMipmaps.DepthChain> depthMipmaps = new IdentityHashMap<>();
     private Texture depthTarget;
     private final boolean separateDepthTarget;
     private boolean drawMain = true;
     private boolean depthAttached = true;
     private boolean closed;
+    private RenderPassDescriptor sceneDescriptor;
 
     public VulkanFramebuffer(
         GpuDevice device, String name, int width, int height, int[] formats, int colorCount, int depthCount,
@@ -92,37 +95,7 @@ public class VulkanFramebuffer implements AutoCloseable {
     }
 
     public static GpuFormat getFormat(int internalFormat) {
-        // Unsized legacy formats use their sized equivalents, as with glTexImage2D.
-        int sizedFormat = switch (internalFormat) {
-            case 6403 -> 33321;
-            case 33319 -> 33323;
-            case 6407 -> 32849;
-            case 6408 -> 32856;
-            default -> internalFormat;
-        };
-        GpuFormat rgbFormat = switch (sizedFormat) {
-            case 32849 -> GpuFormat.RGB8_UNORM;
-            case 32852 -> GpuFormat.RGB16_UNORM;
-            case 36758 -> GpuFormat.RGB8_SNORM;
-            case 36762 -> GpuFormat.RGB16_SNORM;
-            case 34843 -> GpuFormat.RGB16_FLOAT;
-            case 34837 -> GpuFormat.RGB32_FLOAT;
-            case 36239 -> GpuFormat.RGB8_SINT;
-            case 36221 -> GpuFormat.RGB8_UINT;
-            case 36233 -> GpuFormat.RGB16_SINT;
-            case 36215 -> GpuFormat.RGB16_UINT;
-            default -> null;
-        };
-        if (rgbFormat != null) {
-            return rgbFormat;
-        }
-        for (GpuFormat format : GpuFormat.values()) {
-            if (format.hasColorAspect() && GlConst.toGlInternalId(format) == sizedFormat) {
-                return format;
-            }
-        }
-
-        throw new IllegalArgumentException("Unsupported shader color format: " + internalFormat);
+        return LegacyTextureFormats.decode(internalFormat);
     }
 
     private Texture createTexture(String label, GpuFormat format, int width, int height) {
@@ -231,7 +204,8 @@ public class VulkanFramebuffer implements AutoCloseable {
     }
 
     public void generateDepthMipmaps(int index) {
-        VulkanMipmaps.generateDepth((VulkanDevice)this.device.getBackend(), this.getDepth(index).texture());
+        GpuTexture texture = this.getDepth(index).texture();
+        this.depthMipmaps.computeIfAbsent(texture, value -> new VulkanMipmaps.DepthChain((VulkanDevice)this.device.getBackend(), value)).generate();
         this.depthMinFilters[index] = this.depthFilterNearest[index] ? 9984 : 9987;
     }
 
@@ -280,9 +254,26 @@ public class VulkanFramebuffer implements AutoCloseable {
         }
     }
 
+    /** Borrowed scene descriptor; composite callers must use the fresh descriptor below. */
+    public RenderPassDescriptor getSceneRenderPassDescriptor(DrawBuffers drawBuffers) {
+        this.checkOpen();
+        var cached = this.sceneDescriptor;
+        GpuTextureView depth = this.depthAttached && this.depthTarget != null ? this.depthTarget.attachment() : null;
+        boolean unchanged = cached != null && cached.colorAttachments().size() == drawBuffers.limit()
+            && (cached.depthAttachment() == null ? null : cached.depthAttachment().textureView()) == depth;
+        for (int i = 0; unchanged && i < drawBuffers.limit(); i++) {
+            int index = drawBuffers.get(i);
+            GpuTextureView color = index == 0 ? null : this.getColor(this.drawMain, index - 36064).attachment();
+            var attachment = cached.colorAttachments().get(i);
+            unchanged = (attachment == null ? null : attachment.textureView()) == color;
+        }
+        if (!unchanged) this.sceneDescriptor = this.createRenderPassDescriptor(drawBuffers);
+        return this.sceneDescriptor;
+    }
+
     public RenderPassDescriptor createRenderPassDescriptor(DrawBuffers drawBuffers) {
         this.checkOpen();
-        RenderPassDescriptor descriptor = RenderPassDescriptor.create(() -> this.name);
+        RenderPassDescriptor.Builder descriptor = RenderPassDescriptor.builder(() -> this.name);
         int width = this.width;
         int height = this.height;
         for (int i = 0; i < drawBuffers.limit(); i++) {
@@ -299,7 +290,7 @@ public class VulkanFramebuffer implements AutoCloseable {
         if (this.depthAttached && this.depthTarget != null) {
             descriptor.withDepthAttachment(this.depthTarget.attachment());
         }
-        return descriptor.withRenderArea(new RenderPass.RenderArea(0, 0, width, height));
+        return descriptor.withRenderArea(new RenderPass.RenderArea(0, 0, width, height)).build();
     }
 
     public void clearColors(boolean[] clear, Vector4f[] colors) {
@@ -335,6 +326,9 @@ public class VulkanFramebuffer implements AutoCloseable {
     public void close() {
         if (!this.closed) {
             this.closed = true;
+            this.sceneDescriptor = null;
+            this.depthMipmaps.values().forEach(VulkanMipmaps.DepthChain::close);
+            this.depthMipmaps.clear();
             for (Texture texture : this.ownedTextures) {
                 texture.attachment().close();
                 texture.sampled().close();

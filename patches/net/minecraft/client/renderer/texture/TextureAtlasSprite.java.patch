@@ -1,30 +1,27 @@
 --- a/net/minecraft/client/renderer/texture/TextureAtlasSprite.java
 +++ b/net/minecraft/client/renderer/texture/TextureAtlasSprite.java
-@@ -1,33 +1,156 @@
+@@ -1,41 +1,195 @@
  package net.minecraft.client.renderer.texture;
  
-+import com.mojang.blaze3d.GpuFormat;
- import com.mojang.blaze3d.buffers.GpuBufferSlice;
  import com.mojang.blaze3d.buffers.Std140Builder;
-+import com.mojang.blaze3d.opengl.GlStateManager;
 +import com.mojang.blaze3d.platform.NativeImage;
  import com.mojang.blaze3d.platform.Transparency;
 +import com.mojang.blaze3d.systems.RenderSystem;
- import com.mojang.blaze3d.textures.GpuTexture;
- import com.mojang.blaze3d.vertex.VertexConsumer;
++import com.mojang.renderpearl.api.GpuFormat;
+ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+ import com.mojang.renderpearl.api.textures.GpuTexture;
 +import java.io.IOException;
  import java.nio.ByteBuffer;
 +import java.util.List;
 +import java.util.Optional;
- import net.minecraft.client.renderer.SpriteCoordinateExpander;
 +import net.minecraft.client.resources.metadata.animation.AnimationMetadataSection;
 +import net.minecraft.client.resources.metadata.animation.FrameSize;
  import net.minecraft.resources.Identifier;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.minecraft.server.packs.resources.Resource;
 +import net.minecraft.server.packs.resources.ResourceManager;
 +import net.minecraft.server.packs.resources.ResourceMetadata;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.TextureProperties;
 +import net.optifine.shaders.Shaders;
@@ -32,11 +29,11 @@
 +import net.optifine.util.CounterInt;
 +import net.optifine.util.TextureUtils;
  import org.joml.Matrix4f;
--import org.jspecify.annotations.Nullable;
+ import org.jspecify.annotations.Nullable;
  import org.lwjgl.system.MemoryUtil;
  
--@OnlyIn(Dist.CLIENT)
- public class TextureAtlasSprite implements AutoCloseable {
+ @OnlyIn(Dist.CLIENT)
+ public class TextureAtlasSprite implements UvMapping, AutoCloseable {
 -    private final Identifier atlasLocation;
 -    private final SpriteContents contents;
 -    private final int x;
@@ -46,44 +43,82 @@
 -    private final float v0;
 -    private final float v1;
 -    private final int padding;
-+    private Identifier atlasLocation;
-+    private SpriteContents contents;
-+    private int x;
-+    private int y;
-+    private float u0;
-+    private float u1;
-+    private float v0;
-+    private float v1;
-+    private int padding;
-+    private int indexInMap = -1;
-+    public float baseU;
-+    public float baseV;
-+    public int sheetWidth;
-+    public int sheetHeight;
-+    private final Identifier name;
-+    private GpuTexture spriteTexture;
-+    public TextureAtlasSprite spriteSingle = null;
-+    public boolean isSpriteSingle = false;
-+    public static final String SUFFIX_SPRITE_SINGLE = ".sprite_single";
-+    public TextureAtlasSprite spriteNormal = null;
-+    public TextureAtlasSprite spriteSpecular = null;
-+    public ShadersTextureType spriteShadersType = null;
-+    public TextureAtlasSprite spriteEmissive = null;
-+    public boolean isSpriteEmissive = false;
-+    protected int animationIndex = -1;
-+    private boolean terrain;
-+    private boolean shaders;
-+    private boolean multiTexture;
-+    private ResourceManager resourceManager;
-+    private int imageWidth;
-+    private int imageHeight;
-+    private TextureAtlas atlasTexture;
-+    private SpriteContents.AnimationState spriteContentsTicker;
-+    protected TextureAtlasSprite parentSprite;
-+    protected boolean usesParentAnimationTime = false;
  
+-    protected TextureAtlasSprite(
+-        final Identifier atlasLocation, final SpriteContents contents, final int atlasWidth, final int atlasHeight, final int x, final int y, final int padding
+-    ) {
++    private Identifier atlasLocation;
++
++    private SpriteContents contents;
++
++    private int x;
++
++    private int y;
++
++    private float u0;
++
++    private float u1;
++
++    private float v0;
++
++    private float v1;
++
++    private int padding;
++
++    private int indexInMap = -1;
++
++    public float baseU;
++
++    public float baseV;
++
++    public int sheetWidth;
++
++    public int sheetHeight;
++
++    private final Identifier name;
++
++    private GpuTexture spriteTexture;
++
++    public TextureAtlasSprite spriteSingle = null;
++
++    public boolean isSpriteSingle = false;
++
++    public static final String SUFFIX_SPRITE_SINGLE = ".sprite_single";
++
++    public TextureAtlasSprite spriteNormal = null;
++
++    public TextureAtlasSprite spriteSpecular = null;
++
++    public ShadersTextureType spriteShadersType = null;
++
++    public TextureAtlasSprite spriteEmissive = null;
++
++    public boolean isSpriteEmissive = false;
++
++    protected int animationIndex = -1;
++
++    private boolean terrain;
++
++    private boolean shaders;
++
++    private boolean multiTexture;
++
++    private ResourceManager resourceManager;
++
++    private int imageWidth;
++
++    private int imageHeight;
++
++    private TextureAtlas atlasTexture;
++
++    private SpriteContents.AnimationState spriteContentsTicker;
++
++    protected TextureAtlasSprite parentSprite;
++
++    protected boolean usesParentAnimationTime = false;
++
 +    public TextureAtlasSprite(Identifier atlasLocation, Identifier name) {
-+        this.atlasLocation = atlasLocation;
+         this.atlasLocation = atlasLocation;
 +        this.name = name;
 +        this.contents = null;
 +        this.atlasTexture = null;
@@ -101,14 +136,7 @@
 +        this.atlasTexture = parent.atlasTexture;
 +        this.name = parent.getName();
 +        SpriteContents parentContents = parent.contents;
-+        this.contents = new SpriteContents(
-+            parentContents.name(),
-+            new FrameSize(parentContents.width, parentContents.height),
-+            parentContents.getOriginalImage(),
-+            parentContents.getAnimMetadata(),
-+            parentContents.getAdditionalMetadata(),
-+            parentContents.getTextureMetadata()
-+        );
++        this.contents = new SpriteContents(parentContents.name(), new FrameSize(parentContents.width, parentContents.height), parentContents.getOriginalImage(), parentContents.getAnimMetadata(), parentContents.getAdditionalMetadata(), parentContents.getTextureMetadata());
 +        this.contents.setSprite(this);
 +        this.contents.setScaleFactor(parentContents.getScaleFactor());
 +        this.imageWidth = parent.imageWidth;
@@ -145,10 +173,10 @@
 +        this.padding = paddingIn;
 +        this.x = xIn;
 +        this.y = yIn;
-+        this.u0 = (float)(xIn + paddingIn) / atlasWidthIn;
-+        this.u1 = (float)(xIn + paddingIn + contentsIn.width()) / atlasWidthIn;
-+        this.v0 = (float)(yIn + paddingIn) / atlasHeightIn;
-+        this.v1 = (float)(yIn + paddingIn + contentsIn.height()) / atlasHeightIn;
++        this.u0 = (float) (xIn + paddingIn) / atlasWidthIn;
++        this.u1 = (float) (xIn + paddingIn + contentsIn.width()) / atlasWidthIn;
++        this.v0 = (float) (yIn + paddingIn) / atlasHeightIn;
++        this.v1 = (float) (yIn + paddingIn + contentsIn.height()) / atlasHeightIn;
 +        this.baseU = Math.min(this.u0, this.u1);
 +        this.baseV = Math.min(this.v0, this.v1);
 +    }
@@ -157,24 +185,20 @@
 +        this(atlasLocation, contents, atlasWidth, atlasHeight, x, y, padding, null, null);
 +    }
 +
-     protected TextureAtlasSprite(
--        final Identifier atlasLocation, final SpriteContents contents, final int atlasWidth, final int atlasHeight, final int x, final int y, final int padding
-+        Identifier atlasLocation,
-+        SpriteContents contents,
-+        int atlasWidth,
-+        int atlasHeight,
-+        int x,
-+        int y,
-+        int padding,
-+        TextureAtlas atlas,
-+        ShadersTextureType spriteShadersTypeIn
-     ) {
-         this.atlasLocation = atlasLocation;
++    protected TextureAtlasSprite(Identifier atlasLocation, SpriteContents contents, int atlasWidth, int atlasHeight, int x, int y, int padding, TextureAtlas atlas, ShadersTextureType spriteShadersTypeIn) {
++        this.atlasLocation = atlasLocation;
          this.contents = contents;
-@@ -38,6 +161,16 @@
-         this.u1 = (float)(x + padding + contents.width()) / atlasWidth;
-         this.v0 = (float)(y + padding) / atlasHeight;
-         this.v1 = (float)(y + padding + contents.height()) / atlasHeight;
+         this.padding = padding;
+         this.x = x;
+         this.y = y;
+-        this.u0 = (float)(x + padding) / atlasWidth;
+-        this.u1 = (float)(x + padding + contents.width()) / atlasWidth;
+-        this.v0 = (float)(y + padding) / atlasHeight;
+-        this.v1 = (float)(y + padding + contents.height()) / atlasHeight;
++        this.u0 = (float) (x + padding) / atlasWidth;
++        this.u1 = (float) (x + padding + contents.width()) / atlasWidth;
++        this.v0 = (float) (y + padding) / atlasHeight;
++        this.v1 = (float) (y + padding + contents.height()) / atlasHeight;
 +        this.atlasTexture = atlas;
 +        this.spriteShadersType = spriteShadersTypeIn;
 +        this.name = contents.name();
@@ -188,57 +212,45 @@
      }
  
      public int getX() {
-@@ -60,15 +193,20 @@
+@@ -58,16 +212,20 @@
          return this.contents;
      }
  
 -    public SpriteContents.@Nullable AnimationState createAnimationState(final GpuBufferSlice uboSlice, final int spriteUboSize) {
 -        return this.contents.createAnimationState(uboSlice, spriteUboSize);
-+    public SpriteContents.AnimationState createAnimationState(GpuBufferSlice uboSlice, int spriteUboSize) {
++    public SpriteContents.@Nullable AnimationState createAnimationState(GpuBufferSlice uboSlice, int spriteUboSize) {
 +        SpriteContents.AnimationState state = this.contents.createAnimationState(uboSlice, spriteUboSize);
 +        if (state != null) {
 +            state.setSprite(this);
      }
- 
 +        return state;
 +    }
-+
+ 
      public Transparency transparency() {
          return this.contents.transparency();
      }
  
+     @Override
 -    public float getU(final float offset) {
 +    public float getU(float offset) {
          float diff = this.u1 - this.u0;
          return this.u0 + diff * offset;
      }
-@@ -81,7 +219,7 @@
-         return this.v1;
+@@ -81,7 +239,7 @@
      }
  
+     @Override
 -    public float getV(final float offset) {
 +    public float getV(float offset) {
          float diff = this.v1 - this.v0;
          return this.v0 + diff * offset;
      }
-@@ -92,14 +230,26 @@
+@@ -92,10 +250,10 @@
  
      @Override
      public String toString() {
 -        return "TextureAtlasSprite{contents='" + this.contents + "', u0=" + this.u0 + ", u1=" + this.u1 + ", v0=" + this.v0 + ", v1=" + this.v1 + "}";
-+        return "TextureAtlasSprite{name="
-+            + this.name
-+            + ", contents='"
-+            + this.contents
-+            + "', u0="
-+            + this.u0
-+            + ", u1="
-+            + this.u1
-+            + ", v0="
-+            + this.v0
-+            + ", v1="
-+            + this.v1
-+            + "}";
++        return "TextureAtlasSprite{name=" + this.name + ", contents='" + this.contents + "', u0=" + this.u0 + ", u1=" + this.u1 + ", v0=" + this.v0 + ", v1=" + this.v1 + "}";
      }
  
 -    public void uploadFirstFrame(final GpuTexture destination, final int level) {
@@ -246,12 +258,7 @@
          this.contents.uploadFirstFrame(destination, level);
      }
  
--    public VertexConsumer wrap(final VertexConsumer buffer) {
-+    public VertexConsumer wrap(VertexConsumer buffer) {
-         return new SpriteCoordinateExpander(buffer, this);
-     }
- 
-@@ -107,9 +257,7 @@
+@@ -103,25 +261,398 @@
          return this.contents.isAnimated();
      }
  
@@ -260,9 +267,17 @@
 -    ) {
 +    public void uploadSpriteUbo(ByteBuffer uboBuffer, int startOffset, int maxMipLevel, int atlasWidth, int atlasHeight, int spriteUboSize) {
          for (int level = 0; level <= maxMipLevel; level++) {
-             Std140Builder.intoBuffer(MemoryUtil.memSlice(uboBuffer, startOffset + level * spriteUboSize, spriteUboSize))
-                 .putMat4f(new Matrix4f().ortho2D(0.0F, atlasWidth >> level, 0.0F, atlasHeight >> level))
-@@ -124,8 +272,442 @@
+-            Std140Builder.intoBuffer(MemoryUtil.memSlice(uboBuffer, startOffset + level * spriteUboSize, spriteUboSize))
+-                .putMat4f(new Matrix4f().ortho2D(0.0F, atlasWidth >> level, 0.0F, atlasHeight >> level))
+-                .putMat4f(
+-                    new Matrix4f()
+-                        .translate(this.x >> level, this.y >> level, 0.0F)
+-                        .scale(this.contents.width() + this.padding * 2 >> level, this.contents.height() + this.padding * 2 >> level, 1.0F)
+-                )
+-                .putFloat((float)this.padding / this.contents.width())
+-                .putFloat((float)this.padding / this.contents.height())
+-                .putInt(level);
++            Std140Builder.intoBuffer(MemoryUtil.memSlice(uboBuffer, startOffset + level * spriteUboSize, spriteUboSize)).putMat4f(new Matrix4f().ortho2D(0.0F, atlasWidth >> level, 0.0F, atlasHeight >> level)).putMat4f(new Matrix4f().translate(this.x >> level, this.y >> level, 0.0F).scale(this.contents.width() + this.padding * 2 >> level, this.contents.height() + this.padding * 2 >> level, 1.0F)).putFloat((float) this.padding / this.contents.width()).putFloat((float) this.padding / this.contents.height()).putInt(level);
          }
      }
  
@@ -278,7 +293,6 @@
 +                    this.indexInMap = registeredSprite.getIndexInMap();
 +                }
 +            }
-+
 +            if (this.indexInMap < 0) {
 +                this.indexInMap = counterInt.nextValue();
 +            }
@@ -294,11 +308,9 @@
 +        if (this.spriteSingle != null) {
 +            this.spriteSingle.setAnimationIndex(animationIndex);
 +        }
-+
 +        if (this.spriteNormal != null) {
 +            this.spriteNormal.setAnimationIndex(animationIndex);
 +        }
-+
 +        if (this.spriteSpecular != null) {
 +            this.spriteSpecular.setAnimationIndex(animationIndex);
 +        }
@@ -322,7 +334,6 @@
 +            long greenSum = 0L;
 +            long blueSum = 0L;
 +            long count = 0L;
-+
 +            for (int i = 0; i < data.length; i++) {
 +                int col = data[i];
 +                int alpha = col >> 24 & 0xFF;
@@ -336,13 +347,11 @@
 +                    count++;
 +                }
 +            }
-+
 +            if (count > 0L) {
-+                int redAvg = (int)(redSum / count);
-+                int greenAvg = (int)(greenSum / count);
-+                int blueAvg = (int)(blueSum / count);
++                int redAvg = (int) (redSum / count);
++                int greenAvg = (int) (greenSum / count);
++                int blueAvg = (int) (blueSum / count);
 +                int colAvg = redAvg << 16 | greenAvg << 8 | blueAvg;
-+
 +                for (int i = 0; i < data.length; i++) {
 +                    int col = data[i];
 +                    int alpha = col >> 24 & 0xFF;
@@ -367,27 +376,12 @@
 +            if (this.isSpriteSingle) {
 +                throw new IllegalArgumentException("Not allowed in spriteSingle");
 +            }
-+
 +            int mipmapLevels = this.getMipmapLevels();
-+            this.spriteTexture = RenderSystem.getDevice()
-+                .createTexture(this.name::toString, 7, GpuFormat.RGBA8_UNORM, this.getWidth(), this.getHeight(), 1, mipmapLevels + 1);
++            this.spriteTexture = RenderSystem.getDevice().createTexture(this.name::toString, 7, GpuFormat.RGBA8_UNORM, this.getWidth(), this.getHeight(), 1, mipmapLevels + 1);
 +            this.spriteTexture.setParentTexture(this.atlasTexture);
 +            this.spriteTexture.setShaderTextureBlend(this.atlasTexture.isTextureBlend(this.spriteShadersType));
-+            if (!Config.isVulkan()) {
-+                NativeImage.setMinMagFilters(false, mipmapLevels > 0);
-+                NativeImage.setClamp(true);
-+                boolean blend = this.atlasTexture.isTextureBlend(this.spriteShadersType);
-+                if (blend) {
-+                    TextureUtils.applyAnisotropicLevel();
-+                } else {
-+                    GlStateManager.texParameter(3553, 34046, 1.0F);
-+                    int minFilter = mipmapLevels > 0 ? 9984 : 9728;
-+                    GlStateManager.texParameter(3553, 10241, minFilter);
-+                    GlStateManager.texParameter(3553, 10240, 9728.0F);
-+                }
-+            }
++            net.optifine.shaders.backend.ShaderBackends.get().textures().configureSpriteTexture(this.atlasTexture.isTextureBlend(this.spriteShadersType), mipmapLevels > 0);
 +        }
-+
 +        return this.spriteTexture;
 +    }
 +
@@ -400,13 +394,13 @@
 +
 +    public float toSingleU(float u) {
 +        u -= this.baseU;
-+        float ku = (float)this.sheetWidth / this.getWidth();
++        float ku = (float) this.sheetWidth / this.getWidth();
 +        return u * ku;
 +    }
 +
 +    public float toSingleV(float v) {
 +        v -= this.baseV;
-+        float kv = (float)this.sheetHeight / this.getHeight();
++        float kv = (float) this.sheetHeight / this.getHeight();
 +        return v * kv;
 +    }
 +
@@ -438,12 +432,12 @@
 +
 +    public float getU16(double u16) {
 +        float f = this.u1 - this.u0;
-+        return this.u0 + f * (float)u16 / 16.0F;
++        return this.u0 + f * (float) u16 / 16.0F;
 +    }
 +
 +    public float getV16(double v16) {
 +        float f = this.v1 - this.v0;
-+        return this.v0 + f * (float)v16 / 16.0F;
++        return this.v0 + f * (float) v16 / 16.0F;
 +    }
 +
 +    public Identifier getName() {
@@ -459,11 +453,9 @@
 +        if (this.spriteSingle != null) {
 +            this.spriteSingle.setTextureAtlas(atlas);
 +        }
-+
 +        if (this.spriteNormal != null) {
 +            this.spriteNormal.setTextureAtlas(atlas);
 +        }
-+
 +        if (this.spriteSpecular != null) {
 +            this.spriteSpecular.setTextureAtlas(atlas);
 +        }
@@ -502,33 +494,25 @@
 +                        double scaleFactor = 1.0 * this.getWidth() / image.getWidth();
 +                        image.close();
 +                        image = imageScaled;
-+                        frameSize = new FrameSize((int)(frameSize.width() * scaleFactor), (int)(frameSize.height() * scaleFactor));
++                        frameSize = new FrameSize((int) (frameSize.width() * scaleFactor), (int) (frameSize.height() * scaleFactor));
 +                    }
 +                }
-+
 +                Optional<AnimationMetadataSection> optMeta = resMeta.getSection(AnimationMetadataSection.TYPE);
 +                SpriteContents contentsShaders = new SpriteContents(loc, frameSize, image, optMeta, List.of(), Optional.empty());
-+                ss = new TextureAtlasSprite(
-+                    this.atlasLocation, contentsShaders, this.sheetWidth, this.sheetHeight, this.x, this.y, this.padding, this.atlasTexture, type
-+                );
++                ss = new TextureAtlasSprite(this.atlasLocation, contentsShaders, this.sheetWidth, this.sheetHeight, this.x, this.y, this.padding, this.atlasTexture, type);
 +                ss.parentSprite = this;
 +            } catch (IOException var17) {
 +            }
 +        }
-+
 +        if (ss == null) {
 +            NativeImage image = new NativeImage(this.getWidth(), this.getHeight(), false);
 +            image.fillRect(0, 0, image.getWidth(), image.getHeight(), colDef);
 +            SpriteContents contentsShaders = new SpriteContents(loc, new FrameSize(this.getWidth(), this.getHeight()), image);
-+            ss = new TextureAtlasSprite(
-+                this.atlasLocation, contentsShaders, this.sheetWidth, this.sheetHeight, this.x, this.y, this.padding, this.atlasTexture, type
-+            );
++            ss = new TextureAtlasSprite(this.atlasLocation, contentsShaders, this.sheetWidth, this.sheetHeight, this.x, this.y, this.padding, this.atlasTexture, type);
 +        }
-+
 +        if (this.terrain && this.multiTexture && !this.isSpriteSingle) {
 +            ss.spriteSingle = ss.makeSpriteSingle();
 +        }
-+
 +        return ss;
 +    }
 +
@@ -548,36 +532,29 @@
 +            this.deleteSpriteTexture();
 +            this.spriteSingle = null;
 +        }
-+
 +        if (this.spriteNormal != null) {
 +            if (this.spriteNormal.spriteSingle != null) {
 +                this.spriteNormal.deleteSpriteTexture();
 +            }
-+
 +            this.spriteNormal.contents().close();
 +            this.spriteNormal = null;
 +        }
-+
 +        if (this.spriteSpecular != null) {
 +            if (this.spriteSpecular.spriteSingle != null) {
 +                this.spriteSpecular.deleteSpriteTexture();
 +            }
-+
 +            this.spriteSpecular.contents().close();
 +            this.spriteSpecular = null;
 +        }
-+
 +        this.multiTexture = Config.isMultiTexture();
 +        this.shaders = Config.isShaders();
 +        if (this.terrain && this.multiTexture && !this.isSpriteSingle) {
 +            this.spriteSingle = this.makeSpriteSingle();
 +        }
-+
 +        if (this.shaders && !this.isSpriteSingle) {
 +            if (this.spriteNormal == null && Shaders.configNormalMap) {
 +                this.spriteNormal = this.makeSpriteShaders(ShadersTextureType.NORMAL, -8421377, this.contents.getAnimatedTexture());
 +            }
-+
 +            if (this.spriteSpecular == null && Shaders.configSpecularMap) {
 +                this.spriteSpecular = this.makeSpriteShaders(ShadersTextureType.SPECULAR, 0, this.contents.getAnimatedTexture());
 +            }
@@ -588,40 +565,33 @@
 +        if (at1 == null || at2 == null) {
 +            return false;
 +        }
-+
 +        if (at1 == at2) {
 +            return true;
 +        }
-+
 +        boolean ip1 = at1.interpolateFrames;
 +        boolean ip2 = at2.interpolateFrames;
 +        if (ip1 != ip2) {
 +            return false;
 +        }
-+
 +        List<SpriteContents.FrameInfo> frames1 = at1.frames;
 +        List<SpriteContents.FrameInfo> frames2 = at2.frames;
 +        if (frames1 != null && frames2 != null) {
 +            if (frames1.size() != frames2.size()) {
 +                return false;
 +            }
-+
 +            for (int i = 0; i < frames1.size(); i++) {
 +                SpriteContents.FrameInfo fi1 = frames1.get(i);
 +                SpriteContents.FrameInfo fi2 = frames2.get(i);
 +                if (fi1 == null || fi2 == null) {
 +                    return false;
 +                }
-+
 +                if (fi1.index() != fi2.index()) {
 +                    return false;
 +                }
-+
 +                if (fi1.time() != fi2.time()) {
 +                    return false;
 +                }
 +            }
-+
 +            return true;
 +        } else {
 +            return false;
@@ -639,7 +609,6 @@
 +            x += this.contents.getAnimatedTexture().getFrameX(frameIndex) * this.contents.width;
 +            y += this.contents.getAnimatedTexture().getFrameY(frameIndex) * this.contents.height;
 +        }
-+
 +        return this.contents.getOriginalImage().getPixel(x, y);
 +    }
 +
@@ -651,7 +620,6 @@
 +        if (this.spriteContentsTicker != null) {
 +            this.spriteContentsTicker.close();
 +        }
-+
 +        this.spriteContentsTicker = spriteContentsTicker;
 +        if (this.spriteContentsTicker != null && this.parentSprite != null && this.parentSprite.contents != null) {
 +            this.usesParentAnimationTime = matchesTiming(this.contents.getAnimatedTexture(), this.parentSprite.contents.getAnimatedTexture());
@@ -667,7 +635,6 @@
 +        if (this.spriteNormal != null) {
 +            this.spriteNormal.increaseMipLevel(mipLevelIn);
 +        }
-+
 +        if (this.spriteSpecular != null) {
 +            this.spriteSpecular.increaseMipLevel(mipLevelIn);
 +        }
@@ -697,11 +664,9 @@
 +        if (this.spriteNormal != null) {
 +            this.spriteNormal.deleteSpriteTexture();
 +        }
-+
 +        if (this.spriteSpecular != null) {
 +            this.spriteSpecular.deleteSpriteTexture();
 +        }
-+
          this.contents.close();
      }
 -}

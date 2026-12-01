@@ -1,24 +1,25 @@
 --- a/net/minecraft/client/server/IntegratedServer.java
 +++ b/net/minecraft/client/server/IntegratedServer.java
-@@ -22,12 +22,17 @@
+@@ -19,13 +19,18 @@
+ import net.minecraft.client.gui.screens.WorldOptionsScreen;
+ import net.minecraft.core.BlockPos;
  import net.minecraft.core.GlobalPos;
- import net.minecraft.gizmos.Gizmos;
- import net.minecraft.gizmos.SimpleGizmoCollector;
 +import net.minecraft.gizmos.Gizmos.TemporaryCollection;
+ import net.minecraft.gizmos.Gizmos;
 +import net.minecraft.gizmos.SimpleGizmoCollector.GizmoInstance;
+ import net.minecraft.gizmos.SimpleGizmoCollector;
  import net.minecraft.nbt.CompoundTag;
  import net.minecraft.network.chat.Component;
++import net.minecraft.server.MinecraftServer.MultiplayerScope;
  import net.minecraft.server.MinecraftServer;
  import net.minecraft.server.Services;
  import net.minecraft.server.WorldStem;
-+import net.minecraft.server.MinecraftServer.MultiplayerScope;
 +import net.minecraft.server.level.ServerLevel;
- import net.minecraft.server.level.ServerPlayer;
 +import net.minecraft.server.level.ServerPlayer.SavedPosition;
+ import net.minecraft.server.level.ServerPlayer;
  import net.minecraft.server.level.progress.LevelLoadListener;
  import net.minecraft.server.notifications.NotificationManager;
- import net.minecraft.server.packs.repository.PackRepository;
-@@ -35,24 +40,24 @@
+@@ -35,63 +40,70 @@
  import net.minecraft.server.players.NameAndId;
  import net.minecraft.stats.Stats;
  import net.minecraft.util.ModCheck;
@@ -35,44 +36,53 @@
  import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
  import net.minecraft.world.level.gamerules.GameRules;
 -import net.minecraft.world.level.storage.LevelStorageSource;
++import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
  import net.minecraft.world.level.storage.TagValueInput;
  import net.minecraft.world.level.storage.ValueInput;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
-+import net.minecraft.world.level.storage.LevelStorageSource.LevelStorageAccess;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.reflect.Reflector;
+ import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class IntegratedServer extends MinecraftServer {
++
      private static final Logger LOGGER = LogUtils.getLogger();
++
      private static final int MIN_SIM_DISTANCE = 2;
-@@ -60,24 +65,28 @@
++
+     public static final int MAX_PLAYERS = 8;
++
      private final Minecraft minecraft;
++
      private boolean paused = true;
++
      private int publishedPort = -1;
--    private @Nullable GameType gameTypeForOtherPlayers;
--    private @Nullable Boolean commandsAllowedForOtherPlayers;
 -    private @Nullable LanServerPinger lanPinger;
 -    private @Nullable UUID uuid;
-+    private GameType gameTypeForOtherPlayers;
-+    private Boolean commandsAllowedForOtherPlayers;
++
++    @Nullable
 +    private LanServerPinger lanPinger;
++
++    @Nullable
 +    private UUID uuid;
++
      private int previousSimulationDistance = 0;
 -    private volatile List<SimpleGizmoCollector.GizmoInstance> latestTicksGizmos = new ArrayList<>();
++
 +    private volatile List<GizmoInstance> latestTicksGizmos = new ArrayList<>();
++
      private final SimpleGizmoCollector gizmoCollector = new SimpleGizmoCollector();
--    private MinecraftServer.MultiplayerScope multiplayerScope = MinecraftServer.MultiplayerScope.OFF;
-+    private MultiplayerScope multiplayerScope = MultiplayerScope.OFF;
-+    private long ticksSaveLast = 0L;
-+    public Level difficultyUpdateWorld = null;
-+    public BlockPos difficultyUpdatePos = null;
-+    public DifficultyInstance difficultyLast = null;
++
+     private MinecraftServer.MultiplayerScope multiplayerScope = MinecraftServer.MultiplayerScope.OFF;
++
+     private boolean guestCommandAccess = false;
++
+     private boolean forceGameMode = true;
  
-     public IntegratedServer(
+-    public IntegratedServer(
 -        final Thread serverThread,
 -        final Minecraft minecraft,
 -        final LevelStorageSource.LevelStorageAccess levelStorageAccess,
@@ -81,39 +91,51 @@
 -        final Optional<GameRules> gameRules,
 -        final Services services,
 -        final LevelLoadListener levelLoadListener
-+        Thread serverThread,
-+        Minecraft minecraft,
-+        LevelStorageAccess levelStorageAccess,
-+        PackRepository packRepository,
-+        WorldStem worldStem,
-+        Optional<GameRules> gameRules,
-+        Services services,
-+        LevelLoadListener levelLoadListener
-     ) {
-         super(
-             serverThread,
-@@ -103,12 +112,19 @@
+-    ) {
+-        super(
+-            serverThread,
+-            levelStorageAccess,
+-            packRepository,
+-            worldStem,
+-            gameRules,
+-            minecraft.getProxy(),
+-            minecraft.getFixerUpper(),
+-            services,
+-            levelLoadListener,
+-            false,
+-            new NotificationManager()
+-        );
++    private long ticksSaveLast = 0L;
++
++    public Level difficultyUpdateWorld = null;
++
++    public BlockPos difficultyUpdatePos = null;
++
++    public DifficultyInstance difficultyLast = null;
++
++    public IntegratedServer(Thread serverThread, Minecraft minecraft, LevelStorageAccess levelStorageAccess, PackRepository packRepository, WorldStem worldStem, Optional<GameRules> gameRules, Services services, LevelLoadListener levelLoadListener) {
++        super(serverThread, levelStorageAccess, packRepository, worldStem, gameRules, minecraft.getProxy(), minecraft.getFixerUpper(), services, levelLoadListener, false, new NotificationManager());
+         this.setSingleplayerProfile(minecraft.getGameProfile());
+         this.setDemo(minecraft.isDemo());
+         this.setPlayerList(new IntegratedPlayerList(this, this.registries(), this.playerDataStorage));
+@@ -103,12 +115,15 @@
          LOGGER.info("Starting integrated minecraft server version {}", SharedConstants.getCurrentVersion().name());
          this.setUsesAuthentication(true);
          this.initializeKeyPair();
-+        if (Reflector.ServerLifecycleHooks_handleServerAboutToStart.exists()
-+            && !Reflector.callBoolean(Reflector.ServerLifecycleHooks_handleServerAboutToStart, this)) {
++        if (Reflector.ServerLifecycleHooks_handleServerAboutToStart.exists() && !Reflector.callBoolean(Reflector.ServerLifecycleHooks_handleServerAboutToStart, this)) {
 +            return false;
 +        }
-+
          this.loadLevel();
          GameProfile host = this.getSingleplayerProfile();
          String levelName = this.getWorldData().getLevelName();
          this.setMotd(host != null ? host.name() + " - " + levelName : levelName);
          this.saveEverything(false, true, true);
 -        return true;
-+        return Reflector.ServerLifecycleHooks_handleServerStarting.exists()
-+            ? Reflector.callBoolean(Reflector.ServerLifecycleHooks_handleServerStarting, this)
-+            : true;
++        return Reflector.ServerLifecycleHooks_handleServerStarting.exists() ? Reflector.callBoolean(Reflector.ServerLifecycleHooks_handleServerStarting, this) : true;
      }
  
      @Override
-@@ -117,8 +133,8 @@
+@@ -117,18 +132,18 @@
      }
  
      @Override
@@ -123,8 +145,10 @@
 +        try (TemporaryCollection ignored = Gizmos.withCollector(this.gizmoCollector)) {
              super.processPacketsAndTick(sprinting);
          }
- 
-@@ -128,7 +144,8 @@
+-
+         if (this.tickRateManager().runsNormally()) {
+             this.latestTicksGizmos = this.gizmoCollector.drainGizmos();
+         }
      }
  
      @Override
@@ -134,7 +158,37 @@
          boolean wasPaused = this.paused;
          this.paused = Minecraft.getInstance().isPaused() || this.getPlayerList().getPlayers().isEmpty();
          ProfilerFiller profiler = Profiler.get();
-@@ -220,12 +237,12 @@
+@@ -138,21 +153,18 @@
+             this.saveEverything(false, false, false);
+             profiler.pop();
+         }
+-
+         if (this.paused) {
+             this.tickPaused();
+         } else {
+             if (wasPaused) {
+                 this.forceGameTimeSynchronization();
+             }
+-
+             super.tickServer(haveTime);
+             int serverViewDistance = Math.max(2, this.minecraft.options.renderDistance().get());
+             if (serverViewDistance != this.getPlayerList().getViewDistance()) {
+                 LOGGER.info("Changing view distance to {}, from {}", serverViewDistance, this.getPlayerList().getViewDistance());
+                 this.getPlayerList().setViewDistance(serverViewDistance);
+             }
+-
+             int serverSimulationDistance = Math.max(2, this.minecraft.options.simulationDistance().get());
+             if (serverSimulationDistance != this.previousSimulationDistance) {
+                 LOGGER.info("Changing simulation distance to {}, from {}", serverSimulationDistance, this.previousSimulationDistance);
+@@ -173,7 +185,6 @@
+ 
+     private void tickPaused() {
+         this.tickConnection();
+-
+         for (ServerPlayer player : this.getPlayerList().getPlayers()) {
+             player.awardStat(Stats.TOTAL_WORLD_TIME);
+         }
+@@ -220,12 +231,12 @@
      }
  
      @Override
@@ -149,16 +203,13 @@
          systemReport.setDetail("Type", "Integrated Server");
          systemReport.setDetail("Is Modded", () -> this.getModdedStatus().fullDescription());
          systemReport.setDetail("Launched Version", this.minecraft::getLaunchedVersion);
-@@ -238,7 +255,7 @@
+@@ -238,13 +249,13 @@
      }
  
      @Override
--    public boolean publishServer(final MinecraftServer.MultiplayerScope scope, final @Nullable GameType gameMode, final boolean allowCommands, final int port) {
-+    public boolean publishServer(MultiplayerScope scope, GameType gameMode, boolean allowCommands, int port) {
-         if (gameMode != null) {
-             this.setGameTypeForOtherPlayers(gameMode);
-         }
-@@ -247,8 +264,8 @@
+-    public boolean publishServer(final MinecraftServer.MultiplayerScope scope, final boolean allowCommands, final int port) {
++    public boolean publishServer(MultiplayerScope scope, boolean allowCommands, int port) {
+         this.setGuestCommandAccess(allowCommands);
          return this.publishServer(scope, port);
      }
  
@@ -169,76 +220,124 @@
              try {
                  this.minecraft.prepareForMultiplayer();
                  this.minecraft.getConnection().prepareKeyPair();
-@@ -268,7 +285,7 @@
+@@ -263,12 +274,12 @@
          }
      }
  
 -    public void setWorldGameType(final GameType gameMode) {
 +    public void setWorldGameType(GameType gameMode) {
          this.setDefaultGameType(gameMode);
-         this.applyGameTypeToPlayers(gameMode, true);
-         if (this.gameTypeForOtherPlayers == null) {
-@@ -280,12 +297,12 @@
-         return MoreObjects.firstNonNull(this.gameTypeForOtherPlayers, this.worldData.getGameType());
+         this.updateGameModeBasedOnPermission();
      }
  
--    public void setGameTypeForOtherPlayers(final GameType gameMode) {
-+    public void setGameTypeForOtherPlayers(GameType gameMode) {
-         this.gameTypeForOtherPlayers = gameMode;
-         this.applyGameTypeToPlayers(gameMode, false);
+-    public void setPersonalGameType(final GameType gameMode) {
++    public void setPersonalGameType(GameType gameMode) {
+         if (this.minecraft.player != null) {
+             ServerPlayer serverPlayer = this.getPlayerList().getPlayer(this.minecraft.player.getUUID());
+             if (serverPlayer != null) {
+@@ -278,21 +289,21 @@
      }
  
--    private void applyGameTypeToPlayers(final GameType gameMode, final boolean singleplayerOwner) {
-+    private void applyGameTypeToPlayers(GameType gameMode, boolean singleplayerOwner) {
-         for (ServerPlayer player : this.getPlayerList().getPlayers()) {
-             if (this.isSingleplayerOwner(player.nameAndId()) == singleplayerOwner) {
-                 player.setGameMode(gameMode);
-@@ -293,7 +310,7 @@
-         }
+     @Override
+-    public int enforceGameTypeForPlayers(final @Nullable GameType gameType) {
++    public int enforceGameTypeForPlayers(@Nullable GameType gameType) {
+         return gameType == null ? 0 : this.updateGameModeBasedOnPermission();
      }
  
 -    public void setWorldAllowCommands(final boolean allowCommands) {
 +    public void setWorldAllowCommands(boolean allowCommands) {
          this.getWorldData().setAllowCommands(allowCommands);
-         this.updateCommandsAllowedForOtherPlayers();
-     }
-@@ -302,7 +319,7 @@
-         return MoreObjects.firstNonNull(this.commandsAllowedForOtherPlayers, this.worldData.isAllowCommands());
+         this.updateGameModeBasedOnPermission();
+         this.updatePermissions();
      }
  
--    public void setCommandsAllowedForOtherPlayers(final boolean allowCommands) {
-+    public void setCommandsAllowedForOtherPlayers(boolean allowCommands) {
-         this.commandsAllowedForOtherPlayers = allowCommands;
-         this.updateCommandsAllowedForOtherPlayers();
-     }
-@@ -320,7 +337,7 @@
+-    public @Nullable GameType getPersonalGameMode() {
++    @Nullable
++    public GameType getPersonalGameMode() {
+         if (this.minecraft.player == null) {
+             return null;
          }
+-
+         ServerPlayer serverPlayer = this.getPlayerList().getPlayer(this.minecraft.player.getUUID());
+         return serverPlayer == null ? null : serverPlayer.gameMode();
+     }
+@@ -301,20 +312,17 @@
+         if (!this.forceGameMode()) {
+             return 0;
+         }
+-
+         int count = 0;
+-
+         for (ServerPlayer player : this.getPlayerList().getPlayers()) {
+             if (!player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) && player.setGameMode(this.getWorldData().getGameType())) {
+                 count++;
+             }
+         }
+-
+         return count;
      }
  
--    private void updatePermissionAndChatAbilities(final LocalPlayer player) {
-+    private void updatePermissionAndChatAbilities(LocalPlayer player) {
-         player.setPermissions(this.getProfilePermissions(player.nameAndId()));
-         player.refreshChatAbilities();
+     @Override
+-    public LevelBasedPermissionSet getProfilePermissions(final NameAndId nameAndId) {
++    public LevelBasedPermissionSet getProfilePermissions(NameAndId nameAndId) {
+         if (this.isSingleplayerOwner(nameAndId)) {
+             if (this.getPlayerList().isOp(nameAndId)) {
+                 return LevelBasedPermissionSet.OWNER;
+@@ -325,11 +333,11 @@
+                 return customPermissionLevel;
+             }
+         }
+-
+         return super.getProfilePermissions(nameAndId);
      }
-@@ -328,7 +345,7 @@
+ 
+-    protected @Nullable LevelBasedPermissionSet getCustomPermissionLevel() {
++    @Nullable
++    protected LevelBasedPermissionSet getCustomPermissionLevel() {
+         if (this.worldData.isAllowCommands()) {
+             return this.guestCommandAccess ? LevelBasedPermissionSet.GAMEMASTER : LevelBasedPermissionSet.ALL;
+         } else {
+@@ -341,7 +349,7 @@
+         return this.guestCommandAccess;
+     }
+ 
+-    public void setGuestCommandAccess(final boolean commandAccess) {
++    public void setGuestCommandAccess(boolean commandAccess) {
+         this.guestCommandAccess = commandAccess;
+         this.updatePermissions();
+         this.updateGameModeBasedOnPermission();
+@@ -356,7 +364,7 @@
      private void teardownPublishedState() {
          this.stopLanPinger();
          this.publishedPort = -1;
 -        this.setMultiplayerScope(MinecraftServer.MultiplayerScope.OFF);
 +        this.setMultiplayerScope(MultiplayerScope.OFF);
-         this.updateCommandsAllowedForOtherPlayers();
      }
  
-@@ -345,7 +362,7 @@
+     private void stopLanPinger() {
+@@ -371,20 +379,16 @@
+         if (!this.isPublished()) {
              return false;
          }
- 
+-
 -        if (this.multiplayerScope == MinecraftServer.MultiplayerScope.LAN) {
 +        if (this.multiplayerScope == MultiplayerScope.LAN) {
              LOGGER.info("Unpublishing integrated server (was on port {})", this.publishedPort);
          }
- 
-@@ -370,7 +387,8 @@
+-
+         this.getConnection().stopTcpServerListener();
+         Component reason = Component.translatable("multiplayer.disconnect.server_shutdown");
+-
+         for (ServerPlayer player : Lists.newArrayList(this.getPlayerList().getPlayers())) {
+             if (!player.getUUID().equals(this.uuid)) {
+                 player.connection.disconnect(reason);
+             }
+         }
+-
+         this.teardownPublishedState();
+         return true;
+     }
+@@ -396,7 +400,8 @@
      }
  
      @Override
@@ -248,12 +347,11 @@
          this.executeBlocking(() -> {
              for (ServerPlayer player : Lists.newArrayList(this.getPlayerList().getPlayers())) {
                  if (!player.getUUID().equals(this.uuid)) {
-@@ -378,13 +396,15 @@
+@@ -404,17 +409,18 @@
                  }
              }
          });
 +        }
-+
          super.halt(wait);
          this.stopLanPinger();
      }
@@ -265,7 +363,12 @@
      }
  
      @Override
-@@ -401,17 +421,17 @@
+-    public void setDefaultGameType(final GameType gameType) {
++    public void setDefaultGameType(GameType gameType) {
+         super.setDefaultGameType(gameType);
+         if (this.minecraft.gui.screen() instanceof WorldOptionsScreen worldOptionsScreen) {
+             worldOptionsScreen.onDefaultGameModeChanged(gameType);
+@@ -435,18 +441,18 @@
          return LevelBasedPermissionSet.GAMEMASTER;
      }
  
@@ -282,23 +385,41 @@
  
      @Override
 -    public int getScaledTrackingDistance(final int baseRange) {
+-        return (int)(this.minecraft.options.entityDistanceScaling().get() * baseRange);
 +    public int getScaledTrackingDistance(int baseRange) {
-         return (int)(this.minecraft.options.entityDistanceScaling().get() * baseRange);
++        return (int) (this.minecraft.options.entityDistanceScaling().get() * baseRange);
      }
  
-@@ -421,7 +441,7 @@
+     @Override
+@@ -455,7 +461,8 @@
      }
  
      @Override
 -    public @Nullable GameType getForcedGameType() {
++    @Nullable
 +    public GameType getForcedGameType() {
-         return this.isPublished() && !this.isHardcore() ? this.getGameTypeForOtherPlayers() : null;
+         return this.forceGameMode() && this.isPublished() && !this.isHardcore() ? this.worldData.getGameType() : null;
      }
  
-@@ -437,9 +457,9 @@
+@@ -465,7 +472,7 @@
+     }
+ 
+     @Override
+-    public void setForceGameMode(final boolean forceGameMode) {
++    public void setForceGameMode(boolean forceGameMode) {
+         this.forceGameMode = forceGameMode;
+         this.enforceGameTypeForPlayers(this.getDefaultGameType());
+     }
+@@ -476,20 +483,17 @@
+         if (lastSinglePlayerOwnerUUID == null) {
              return super.selectLevelLoadFocusPos();
          }
- 
+-
+         Optional<CompoundTag> playerData = this.playerDataStorage.load(new NameAndId(lastSinglePlayerOwnerUUID, "<single player owner>"));
+         if (playerData.isEmpty()) {
+             return super.selectLevelLoadFocusPos();
+         }
+-
 -        try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(LOGGER)) {
 +        try (ScopedCollector reporter = new ScopedCollector(LOGGER)) {
              ValueInput input = TagValueInput.create(reporter, this.registryAccess(), playerData.get());
@@ -307,7 +428,12 @@
              if (loadedPosition.dimension().isPresent() && loadedPosition.position().isPresent()) {
                  return new GlobalPos(loadedPosition.dimension().get(), BlockPos.containing(loadedPosition.position().get()));
              }
-@@ -455,14 +475,14 @@
+         }
+-
+         return super.selectLevelLoadFocusPos();
+     }
+ 
+@@ -500,14 +504,14 @@
      }
  
      @Override
@@ -324,7 +450,7 @@
          super.reportChunkSaveFailure(throwable, storageInfo, pos);
          this.warnOnLowDiskSpace();
          this.minecraft.execute(() -> SystemToast.onChunkSaveFailure(this.minecraft, pos));
-@@ -473,17 +493,92 @@
+@@ -518,17 +522,85 @@
          return 8;
      }
  
@@ -357,11 +483,9 @@
 +        if (!Config.isTimeDefault()) {
 +            this.fixWorldTime(ws);
 +        }
-+
 +        if (!Config.isWeatherEnabled()) {
 +            this.fixWorldWeather(ws);
 +        }
-+
 +        if (this.difficultyUpdateWorld == ws && this.difficultyUpdatePos != null) {
 +            this.difficultyLast = ws.getCurrentDifficultyAt(this.difficultyUpdatePos);
 +            this.difficultyUpdateWorld = null;
@@ -389,17 +513,14 @@
 +                if (timeOfDay <= 1000L) {
 +                    Config.setDayTime(ws, time - timeOfDay + 1001L);
 +                }
-+
 +                if (timeOfDay >= 11000L) {
 +                    Config.setDayTime(ws, time - timeOfDay + 24001L);
 +                }
 +            }
-+
 +            if (Config.isTimeNightOnly()) {
 +                if (timeOfDay <= 14000L) {
 +                    Config.setDayTime(ws, time - timeOfDay + 14001L);
 +                }
-+
 +                if (timeOfDay >= 22000L) {
 +                    Config.setDayTime(ws, time - timeOfDay + 24000L + 14001L);
 +                }
@@ -415,10 +536,8 @@
 +            if (ticks < this.ticksSaveLast + ticksSaveInterval) {
 +                return false;
 +            }
-+
 +            this.ticksSaveLast = ticks;
 +        }
-+
 +        return super.saveAllChunks(silentIn, flushIn, commandIn);
 +    }
 +}

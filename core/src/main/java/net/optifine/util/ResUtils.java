@@ -55,7 +55,7 @@ public class ResUtils {
                 return new String[0];
             }
 
-            if (rp instanceof VanillaPackResources) {
+            if (rp instanceof VanillaPackResources || rp instanceof net.minecraft.server.packs.FixedPathPackResources) {
                 return collectFilesFixed(rp, defaultPaths);
             }
 

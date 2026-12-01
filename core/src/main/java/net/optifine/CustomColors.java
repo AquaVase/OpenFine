@@ -42,7 +42,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.LeavesBlock;
-import net.minecraft.world.level.block.RedStoneWireBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.block.TallGrassBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -929,10 +929,10 @@ public class CustomColors {
 
     private static int getRedstoneLevel(BlockState state, int def) {
         Block block = state.getBlock();
-        if (!(block instanceof RedStoneWireBlock)) {
+        if (!(block instanceof RedstoneWireBlock)) {
             return def;
         } else {
-            return !(state.getValue(RedStoneWireBlock.POWER) instanceof Integer valInt) ? def : valInt;
+            return !(state.getValue(RedstoneWireBlock.POWER) instanceof Integer valInt) ? def : valInt;
         }
     }
 
@@ -1681,4 +1681,14 @@ public class CustomColors {
 
         boolean isColorConstant();
     }
+
+    public static org.joml.Vector3fc getWorldFogColor(org.joml.Vector3fc color,net.minecraft.world.level.Level level,net.minecraft.world.entity.Entity entity,float partialTicks){
+        var result=getWorldFogColor(new net.minecraft.world.phys.Vec3(color.x(),color.y(),color.z()),level,entity,partialTicks);
+        return new org.joml.Vector3f((float)result.x,(float)result.y,(float)result.z);
+    }
+    public static org.joml.Vector3fc getWorldSkyColor(org.joml.Vector3fc color,net.minecraft.world.level.Level level,net.minecraft.world.entity.Entity entity,float partialTicks){
+        var result=getWorldSkyColor(new net.minecraft.world.phys.Vec3(color.x(),color.y(),color.z()),level,entity,partialTicks);
+        return new org.joml.Vector3f((float)result.x,(float)result.y,(float)result.z);
+    }
+
 }

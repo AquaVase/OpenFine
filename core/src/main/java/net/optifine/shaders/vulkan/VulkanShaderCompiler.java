@@ -77,7 +77,6 @@ public class VulkanShaderCompiler implements AutoCloseable {
     }
 
     private VulkanShaderModule compileModule(String name, ShaderType type, String source) {
-        source = VulkanTransparency.adapt(name, type, source);
         String filename = name + "." + type.name().toLowerCase(java.util.Locale.ROOT);
         // Expanded shader packs can exceed LWJGL's thread-local stack size.
         ByteBuffer sourceBuffer = MemoryUtil.memUTF8(source, false);
@@ -98,7 +97,7 @@ public class VulkanShaderCompiler implements AutoCloseable {
             try {
                 checkInitializerResult(expanded);
                 String original = MemoryUtil.memUTF8(Shaderc.shaderc_result_get_bytes(expanded));
-                adapted = VulkanRectangleShaders.adapt(renameLegacyIdentifiers(original));
+                adapted = net.optifine.shaders.ShaderSourceCompatibility.removeDiscardedMainTail(VulkanRectangleShaders.adapt(renameLegacyIdentifiers(original)));
                 MemoryUtil.memFree(sourceBuffer);
                 sourceBuffer = null;
                 sourceBuffer = MemoryUtil.memUTF8(adapted, false);
@@ -122,7 +121,9 @@ public class VulkanShaderCompiler implements AutoCloseable {
                 throw new IllegalStateException("Vulkan shader compiler returned no SPIR-V: " + filename);
             }
 
-            return new VulkanShaderModule(filename, type, bytes, log, this.readInitializers(type, this.initializerSource(type, source, adapted, nameBuffer, entryBuffer), nameBuffer, entryBuffer));
+            return new VulkanShaderModule(filename, type, bytes, log,
+                this.readInitializers(type, this.initializerSource(type, source, adapted, nameBuffer, entryBuffer), nameBuffer, entryBuffer),
+                VulkanTextureBindings.explicitNames(adapted));
         } finally {
             if (result != 0L) {
                 Shaderc.shaderc_result_release(result);

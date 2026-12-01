@@ -8,27 +8,29 @@
  import java.util.HashMap;
  import java.util.List;
  import java.util.Map;
-@@ -22,25 +21,21 @@
- import net.minecraft.resources.Identifier;
- import net.minecraft.util.StrictJsonParser;
- import net.minecraft.util.datafix.DataFixTypes;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
- import org.apache.commons.io.FileUtils;
--import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
+@@ -30,17 +29,27 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class DebugScreenEntryList {
++
      private static final Logger LOGGER = LogUtils.getLogger();
++
      private static final int DEFAULT_DEBUG_PROFILE_VERSION = 4649;
++
      private final Map<Identifier, DebugScreenEntryStatus> allStatuses = new HashMap<>();
++
      private final List<Identifier> currentlyEnabled = new ArrayList<>();
++
      private boolean isOverlayVisible = false;
 -    private @Nullable DebugScreenProfile profile;
++
++    @Nullable
 +    private DebugScreenProfile profile;
++
      private final File debugProfileFile;
++
      private long currentlyEnabledVersion;
++
      private final Codec<DebugScreenEntryList.SerializedOptions> codec;
  
 -    public DebugScreenEntryList(final File workingDirectory, final DataFixer dataFixer) {
@@ -36,7 +38,27 @@
          this.debugProfileFile = new File(workingDirectory, "debug-profile.json");
          this.codec = DataFixTypes.DEBUG_PROFILE.wrapCodec(DebugScreenEntryList.SerializedOptions.CODEC, dataFixer, 4649);
          this.load();
-@@ -75,37 +70,37 @@
+@@ -53,13 +62,8 @@
+                 this.rebuildCurrentList();
+                 return;
+             }
+-
+-            Dynamic<JsonElement> data = new Dynamic<>(
+-                JsonOps.INSTANCE, StrictJsonParser.parse(FileUtils.readFileToString(this.debugProfileFile, StandardCharsets.UTF_8))
+-            );
+-            DebugScreenEntryList.SerializedOptions serializedOptions = this.codec
+-                .parse(data)
+-                .getOrThrow(error -> new IOException("Could not parse debug profile JSON: " + error));
++            Dynamic<JsonElement> data = new Dynamic<>(JsonOps.INSTANCE, StrictJsonParser.parse(FileUtils.readFileToString(this.debugProfileFile, StandardCharsets.UTF_8)));
++            DebugScreenEntryList.SerializedOptions serializedOptions = this.codec.parse(data).getOrThrow(error -> new IOException("Could not parse debug profile JSON: " + error));
+             if (serializedOptions.profile().isPresent()) {
+                 this.resetToProfile(serializedOptions.profile().get());
+             } else {
+@@ -71,43 +75,42 @@
+             this.resetToProfile(DebugScreenProfile.DEFAULT);
+             this.save();
+         }
+-
          this.rebuildCurrentList();
      }
  
@@ -79,9 +101,28 @@
 -    public boolean toggleStatus(final Identifier location) {
 +    public boolean toggleStatus(Identifier location) {
          DebugScreenEntryStatus status = this.allStatuses.get(location);
-         switch (status) {
+-        switch (status) {
++        switch(status) {
              case ALWAYS_ON:
-@@ -142,7 +137,7 @@
+                 this.setStatus(location, DebugScreenEntryStatus.NEVER);
+                 return false;
+@@ -116,7 +119,6 @@
+                     this.setStatus(location, DebugScreenEntryStatus.NEVER);
+                     return false;
+                 }
+-
+                 this.setStatus(location, DebugScreenEntryStatus.ALWAYS_ON);
+                 return true;
+             case NEVER:
+@@ -125,7 +127,6 @@
+                 } else {
+                     this.setStatus(location, DebugScreenEntryStatus.ALWAYS_ON);
+                 }
+-
+                 return true;
+             case null:
+             default:
+@@ -142,7 +143,7 @@
          this.setOverlayVisible(!this.isOverlayVisible);
      }
  
@@ -90,7 +131,7 @@
          if (this.isOverlayVisible != visible) {
              this.isOverlayVisible = visible;
              this.rebuildCurrentList();
-@@ -164,7 +159,7 @@
+@@ -164,7 +165,7 @@
                  }
              }
          });
@@ -99,7 +140,7 @@
          this.currentlyEnabledVersion++;
      }
  
-@@ -172,7 +167,7 @@
+@@ -172,19 +173,14 @@
          return this.currentlyEnabledVersion;
      }
  
@@ -108,17 +149,38 @@
          return this.profile == profile;
      }
  
-@@ -190,7 +185,6 @@
+     public void save() {
+-        DebugScreenEntryList.SerializedOptions serializedOptions = new DebugScreenEntryList.SerializedOptions(
+-            Optional.ofNullable(this.profile), this.profile == null ? Optional.of(this.allStatuses) : Optional.empty()
+-        );
+-
++        DebugScreenEntryList.SerializedOptions serializedOptions = new DebugScreenEntryList.SerializedOptions(Optional.ofNullable(this.profile), this.profile == null ? Optional.of(this.allStatuses) : Optional.empty());
+         try {
+-            FileUtils.writeStringToFile(
+-                this.debugProfileFile, this.codec.encodeStart(JsonOps.INSTANCE, serializedOptions).getOrThrow().toString(), StandardCharsets.UTF_8
+-            );
++            FileUtils.writeStringToFile(this.debugProfileFile, this.codec.encodeStart(JsonOps.INSTANCE, serializedOptions).getOrThrow().toString(), StandardCharsets.UTF_8);
+         } catch (IOException e) {
+             LOGGER.error("Failed to save debug profile file {}", this.debugProfileFile, e);
          }
-     }
+@@ -192,15 +188,9 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      private record SerializedOptions(Optional<DebugScreenProfile> profile, Optional<Map<Identifier, DebugScreenEntryStatus>> custom) {
-         private static final Codec<Map<Identifier, DebugScreenEntryStatus>> CUSTOM_ENTRIES_CODEC = Codec.unboundedMap(
-             Identifier.CODEC, DebugScreenEntryStatus.CODEC
-@@ -203,4 +197,4 @@
-                 .apply(i, DebugScreenEntryList.SerializedOptions::new)
-         );
+-        private static final Codec<Map<Identifier, DebugScreenEntryStatus>> CUSTOM_ENTRIES_CODEC = Codec.unboundedMap(
+-            Identifier.CODEC, DebugScreenEntryStatus.CODEC
+-        );
+-        public static final Codec<DebugScreenEntryList.SerializedOptions> CODEC = RecordCodecBuilder.create(
+-            i -> i.group(
+-                    DebugScreenProfile.CODEC.optionalFieldOf("profile").forGetter(DebugScreenEntryList.SerializedOptions::profile),
+-                    CUSTOM_ENTRIES_CODEC.optionalFieldOf("custom").forGetter(DebugScreenEntryList.SerializedOptions::custom)
+-                )
+-                .apply(i, DebugScreenEntryList.SerializedOptions::new)
+-        );
++
++        private static final Codec<Map<Identifier, DebugScreenEntryStatus>> CUSTOM_ENTRIES_CODEC = Codec.unboundedMap(Identifier.CODEC, DebugScreenEntryStatus.CODEC);
++
++        public static final Codec<DebugScreenEntryList.SerializedOptions> CODEC = RecordCodecBuilder.create(i -> i.group(DebugScreenProfile.CODEC.optionalFieldOf("profile").forGetter(DebugScreenEntryList.SerializedOptions::profile), CUSTOM_ENTRIES_CODEC.optionalFieldOf("custom").forGetter(DebugScreenEntryList.SerializedOptions::custom)).apply(i, DebugScreenEntryList.SerializedOptions::new));
      }
 -}
 \ No newline at end of file

@@ -1,11 +1,11 @@
 package net.optifine;
 
+import net.optifine.shaders.backend.ShaderBackends;
 import java.awt.Dimension;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import net.optifine.util.TextureUtils;
-import org.lwjgl.opengl.GL11;
 
 public class Mipmaps {
     private final String iconName;
@@ -157,18 +157,5 @@ public class Mipmaps {
         return mipmapBuffers;
     }
 
-    public static void allocateMipmapTextures(int width, int height, String name) {
-        if (Config.isVulkan()) {
-            throw new UnsupportedOperationException("Vulkan mip levels are allocated with their GpuTexture");
-        }
-        Dimension[] dims = makeMipmapDimensions(width, height, name);
-
-        for (int i = 0; i < dims.length; i++) {
-            Dimension dim = dims[i];
-            int mipWidth = dim.width;
-            int mipHeight = dim.height;
-            int level = i + 1;
-            GL11.glTexImage2D(3553, level, 6408, mipWidth, mipHeight, 0, 32993, 33639, (IntBuffer)null);
-        }
-    }
+    public static void allocateMipmapTextures(int width, int height, String name) { ShaderBackends.get().textures().allocateMipmapTextures(width,height,name); }
 }

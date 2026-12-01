@@ -2,7 +2,7 @@ package net.optifine.shaders.uniform;
 
 import java.util.ArrayList;
 import java.util.List;
-import net.optifine.shaders.vulkan.VulkanProgramUniforms;
+import net.optifine.shaders.backend.ShaderUniformBackend;
 
 public class ShaderUniforms {
     private final List<ShaderUniformBase> listUniforms = new ArrayList<>();
@@ -11,10 +11,10 @@ public class ShaderUniforms {
         this.setProgram(program, null);
     }
 
-    public void setProgram(int program, VulkanProgramUniforms vulkanUniforms) {
+    public void setProgram(int program, ShaderUniformBackend backend) {
         for (int i = 0; i < this.listUniforms.size(); i++) {
             ShaderUniformBase su = this.listUniforms.get(i);
-            su.setProgram(program, vulkanUniforms);
+            su.setProgram(program, backend);
         }
     }
 

@@ -1,23 +1,20 @@
 --- a/net/minecraft/client/renderer/entity/layers/RenderLayer.java
 +++ b/net/minecraft/client/renderer/entity/layers/RenderLayer.java
-@@ -10,26 +10,17 @@
- import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
- import net.minecraft.client.renderer.rendertype.RenderTypes;
- import net.minecraft.resources.Identifier;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -15,56 +15,31 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public abstract class RenderLayer<S extends EntityRenderState, M extends EntityModel<? super S>> {
++
      private final RenderLayerParent<S, M> renderer;
-+    public boolean custom = false;
  
 -    public RenderLayer(final RenderLayerParent<S, M> renderer) {
++    public boolean custom = false;
++
 +    public RenderLayer(RenderLayerParent<S, M> renderer) {
          this.renderer = renderer;
      }
  
-     protected static <S extends LivingEntityRenderState> void coloredCutoutModelCopyLayerRender(
+-    protected static <S extends LivingEntityRenderState> void coloredCutoutModelCopyLayerRender(
 -        final Model<? super S> model,
 -        final Identifier texture,
 -        final PoseStack poseStack,
@@ -26,14 +23,14 @@
 -        final S state,
 -        final int color,
 -        final int order
-+        Model<? super S> model, Identifier texture, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, S state, int color, int order
-     ) {
+-    ) {
++    protected static <S extends LivingEntityRenderState> void coloredCutoutModelCopyLayerRender(Model<? super S> model, Identifier texture, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, S state, int color, int order) {
          if (!state.isInvisible) {
              renderColoredCutoutModel(model, texture, poseStack, submitNodeCollector, lightCoords, state, color, order);
-@@ -37,15 +28,12 @@
+         }
      }
  
-     protected static <S extends LivingEntityRenderState> void renderColoredCutoutModel(
+-    protected static <S extends LivingEntityRenderState> void renderColoredCutoutModel(
 -        final Model<? super S> model,
 -        final Identifier texture,
 -        final PoseStack poseStack,
@@ -42,16 +39,27 @@
 -        final S state,
 -        final int color,
 -        final int order
-+        Model<? super S> model, Identifier texture, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, S state, int color, int order
-     ) {
+-    ) {
+-        submitNodeCollector.order(order)
+-            .submitModel(
+-                model,
+-                state,
+-                poseStack,
+-                RenderTypes.entityCutout(texture),
+-                lightCoords,
+-                LivingEntityRenderer.getOverlayCoords(state, 0.0F),
+-                color,
+-                null,
+-                state.outlineColor
+-            );
++    protected static <S extends LivingEntityRenderState> void renderColoredCutoutModel(Model<? super S> model, Identifier texture, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, S state, int color, int order) {
 +        if (model.locationTextureCustom != null) {
 +            texture = model.locationTextureCustom;
-+        }
-+
-         submitNodeCollector.order(order)
-             .submitModel(
-                 model,
-@@ -65,7 +53,5 @@
+     }
++        submitNodeCollector.order(order).submitModel(model, state, poseStack, RenderTypes.entityCutout(texture), lightCoords, LivingEntityRenderer.getOverlayCoords(state, 0.0F), color, null, state.outlineColor);
++    }
+ 
+     public M getParentModel() {
          return this.renderer.getModel();
      }
  

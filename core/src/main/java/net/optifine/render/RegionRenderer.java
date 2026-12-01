@@ -1,8 +1,8 @@
 package net.optifine.render;
 
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.systems.RenderPass;
-import com.mojang.blaze3d.systems.RenderPassBackend;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.backend.api.RenderPassBackend;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -109,6 +109,27 @@ public class RegionRenderer {
 
     public void renderRegion(PairInt positionIn) {
         this.renderRegion(positionIn, null);
+    }
+
+    public void prepareDraws(List<net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo> infos,
+            Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> draws) {
+        for (var entry : this.mapPosRegionBuffers.entrySet()) {
+            boolean hasDraws = false;
+            for (var region : entry.getValue().entrySet()) {
+                if (!region.getValue().isEmpty() && !region.getKey().isClosed()) {
+                    region.getKey().prepareDraw();
+                    hasDraws = true;
+                }
+            }
+            if (!hasDraws) continue;
+            var position = entry.getKey();
+            int index = infos.size();
+            infos.add(new net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo(
+                    position.getLeft(), 0, position.getRight(), 1.0F));
+            draws.get(this.layer).add(new RenderPass.Draw<>(0, null, null, null, 0, 0, 0,
+                    (buffers, uploader) -> uploader.setUniform("ChunkSection", buffers[index]),
+                    new RegionRenderData(this, position), null));
+        }
     }
 
     public void renderRegion(PairInt positionIn, RenderPassBackend pass) {

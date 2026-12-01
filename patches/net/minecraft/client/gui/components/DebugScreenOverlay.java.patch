@@ -1,53 +1,87 @@
 --- a/net/minecraft/client/gui/components/DebugScreenOverlay.java
 +++ b/net/minecraft/client/gui/components/DebugScreenOverlay.java
-@@ -7,7 +7,6 @@
- import com.mojang.datafixers.DataFixUtils;
+@@ -8,7 +8,6 @@
+ import com.mojang.renderpearl.api.textures.GpuTextureView;
  import java.util.ArrayList;
  import java.util.Collection;
 -import java.util.LinkedHashMap;
  import java.util.List;
  import java.util.Map;
  import java.util.Objects;
-@@ -44,20 +43,20 @@
- import net.minecraft.world.level.Level;
- import net.minecraft.world.level.chunk.LevelChunk;
+@@ -47,43 +46,73 @@
  import net.minecraft.world.level.chunk.status.ChunkStatus;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Lagometer;
 +import net.optifine.QuickInfo;
 +import net.optifine.render.GuiRenderCache;
 +import net.optifine.util.Mutable;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class DebugScreenOverlay {
++
      private static final int MARGIN_RIGHT = 2;
++
      private static final int MARGIN_LEFT = 2;
++
      private static final int MARGIN_TOP = 2;
++
      private final Minecraft minecraft;
++
      private final Font font;
 -    private @Nullable ChunkPos lastPos;
 -    private @Nullable LevelChunk clientChunk;
 -    private @Nullable CompletableFuture<LevelChunk> serverChunk;
++
++    @Nullable
 +    private ChunkPos lastPos;
++
++    @Nullable
 +    private LevelChunk clientChunk;
++
++    @Nullable
 +    private CompletableFuture<LevelChunk> serverChunk;
++
      private boolean renderProfilerChart;
++
      private boolean renderFpsCharts;
++
      private boolean renderNetworkCharts;
-@@ -72,8 +71,9 @@
++
+     private boolean renderLightmapTexture;
++
+     private final LocalSampleLogger frameTimeLogger = new LocalSampleLogger(1);
++
+     private final LocalSampleLogger tickTimeLogger = new LocalSampleLogger(TpsDebugDimensions.values().length);
++
+     private final LocalSampleLogger pingLogger = new LocalSampleLogger(1);
++
+     private final LocalSampleLogger bandwidthLogger = new LocalSampleLogger(1);
++
+     private final Map<RemoteDebugSampleType, LocalSampleLogger> remoteSupportingLoggers = Map.of(RemoteDebugSampleType.TICK_TIME, this.tickTimeLogger);
++
+     private final FpsDebugChart fpsChart;
++
+     private final TpsDebugChart tpsChart;
++
      private final PingDebugChart pingChart;
++
      private final BandwidthDebugChart bandwidthChart;
++
      private final ProfilerPieChart profilerPieChart;
-+    private GuiRenderCache renderCache;
  
 -    public DebugScreenOverlay(final Minecraft minecraft) {
++    private GuiRenderCache renderCache;
++
 +    public DebugScreenOverlay(Minecraft minecraft) {
          this.minecraft = minecraft;
          this.font = minecraft.font;
          this.fpsChart = new FpsDebugChart(this.font, this.frameTimeLogger);
-@@ -83,6 +83,7 @@
+-        this.tpsChart = new TpsDebugChart(
+-            this.font, this.tickTimeLogger, () -> minecraft.level == null ? 0.0F : minecraft.level.tickRateManager().millisecondsPerTick()
+-        );
++        this.tpsChart = new TpsDebugChart(this.font, this.tickTimeLogger, () -> minecraft.level == null ? 0.0F : minecraft.level.tickRateManager().millisecondsPerTick());
          this.pingChart = new PingDebugChart(this.font, this.pingLogger);
          this.bandwidthChart = new BandwidthDebugChart(this.font, this.bandwidthLogger);
          this.profilerPieChart = new ProfilerPieChart(this.font);
@@ -55,7 +89,7 @@
      }
  
      public void clearChunkCache() {
-@@ -90,10 +91,11 @@
+@@ -91,10 +120,11 @@
          this.clientChunk = null;
      }
  
@@ -68,20 +102,25 @@
              if (!visibleEntries.isEmpty()) {
                  graphics.nextStratum();
                  ProfilerFiller profiler = Profiler.get();
-@@ -111,80 +113,66 @@
+@@ -106,110 +136,73 @@
+                 } else {
+                     chunkPos = null;
+                 }
+-
+                 if (!Objects.equals(this.lastPos, chunkPos)) {
+                     this.lastPos = chunkPos;
                      this.clearChunkCache();
                  }
- 
--                final List<String> leftLines = new ArrayList<>();
--                final List<String> rightLines = new ArrayList<>();
+-
+                 final List<String> leftLines = new ArrayList<>();
+                 final List<String> rightLines = new ArrayList<>();
 -                final Map<Identifier, Collection<String>> groups = new LinkedHashMap<>();
 -                final List<String> regularLines = new ArrayList<>();
-+                List<String> leftLines = new ArrayList<>();
-+                List<String> rightLines = new ArrayList<>();
 +                final List<String> linesLeft = leftLines;
 +                final List<String> linesRight = rightLines;
 +                final Mutable<Identifier> debugLocation = new Mutable<>();
                  DebugScreenDisplayer displayer = new DebugScreenDisplayer() {
++
 +                    private int indexFps = -1;
 +
                      @Override
@@ -106,14 +145,12 @@
 +                                linesLeft.set(this.indexFps, lineFps);
 +                                return;
                      }
- 
 +                            this.indexFps = linesLeft.size();
 +                        }
-+
 +                        List<String> lines = DebugScreenEntries.isLineLeft(debugLocation.get()) ? linesLeft : linesRight;
 +                        lines.add(line);
 +                    }
-+
+ 
                      @Override
 -                    public void addToGroup(final Identifier group, final Collection<String> lines) {
 -                        groups.computeIfAbsent(group, k -> new ArrayList<>()).addAll(lines);
@@ -122,10 +159,9 @@
 +                        if (DebugScreenEntries.isNewLine(debugLocation.get())) {
 +                            lines2.add("");
                      }
- 
 +                        lines2.addAll(lines);
 +                    }
-+
+ 
                      @Override
 -                    public void addToGroup(final Identifier group, final String lines) {
 -                        groups.computeIfAbsent(group, k -> new ArrayList<>()).add(lines);
@@ -134,12 +170,11 @@
 +                        if (DebugScreenEntries.isNewLine(debugLocation.get())) {
 +                            lines2.add("");
                      }
-+
 +                        lines2.add(lines);
 +                    }
                  };
                  Level level = this.getLevel();
- 
+-
                  for (Identifier id : visibleEntries) {
 +                    debugLocation.set(id);
                      DebugScreenEntry entry = DebugScreenEntries.getEntry(id);
@@ -147,7 +182,7 @@
                          entry.display(displayer, level, this.getClientChunk(), this.getServerChunk());
                      }
                  }
- 
+-
 -                if (!leftLines.isEmpty()) {
 -                    leftLines.add("");
 -                }
@@ -187,30 +222,108 @@
                  if (this.minecraft.debugEntries.isOverlayVisible()) {
                      leftLines.add("");
                      boolean hasServer = this.minecraft.getSingleplayerServer() != null;
-@@ -211,12 +199,18 @@
- 
-                 this.extractLines(graphics, leftLines, true);
-                 this.extractLines(graphics, rightLines, false);
+                     KeyMapping keyDebugModifier = options.keyDebugModifier;
+-                    leftLines.add(
+-                        "Debug charts: "
+-                            + formatChart(keyDebugModifier, options.keyDebugPofilingChart, "Profiler", this.renderProfilerChart)
+-                            + "; "
+-                            + formatChart(keyDebugModifier, options.keyDebugFpsCharts, hasServer ? "fps + tps" : "fps", this.renderFpsCharts)
+-                            + ";"
+-                    );
+-                    leftLines.add(
+-                        formatChart(
+-                                keyDebugModifier,
+-                                options.keyDebugNetworkCharts,
+-                                !this.minecraft.isLocalServer() ? "Bandwidth + Ping" : "Ping",
+-                                this.renderNetworkCharts
+-                            )
+-                            + "; "
+-                            + formatChart(keyDebugModifier, options.keyDebugLightmapTexture, "Lightmap", this.renderLightmapTexture)
+-                    );
++                    leftLines.add("Debug charts: " + formatChart(keyDebugModifier, options.keyDebugPofilingChart, "Profiler", this.renderProfilerChart) + "; " + formatChart(keyDebugModifier, options.keyDebugFpsCharts, hasServer ? "fps + tps" : "fps", this.renderFpsCharts) + ";");
++                    leftLines.add(formatChart(keyDebugModifier, options.keyDebugNetworkCharts, !this.minecraft.isLocalServer() ? "Bandwidth + Ping" : "Ping", this.renderNetworkCharts) + "; " + formatChart(keyDebugModifier, options.keyDebugLightmapTexture, "Lightmap", this.renderLightmapTexture));
+                     leftLines.add("To edit: press " + formatKeybind(keyDebugModifier, options.keyDebugDebugOptions));
+                 }
+-
+                 Window window = this.minecraft.getWindow();
+                 int standardGuiScale = window.getGuiScale();
+                 int newScale = this.minecraft.options.debugGuiScale().get();
+@@ -221,56 +214,52 @@
+                 } else {
+                     newScale = window.calculateScale(newScale, this.minecraft.isEnforceUnicode());
+                 }
+-
+                 graphics.pose().pushMatrix();
+                 int scaledScreenHeight;
+                 int scaledScreenWidth;
+                 if (newScale < standardGuiScale && newScale > 0) {
+-                    graphics.pose().scale((float)newScale / standardGuiScale, (float)newScale / standardGuiScale);
++                    graphics.pose().scale((float) newScale / standardGuiScale, (float) newScale / standardGuiScale);
+                     scaledScreenWidth = window.getWidth() / newScale;
+                     scaledScreenHeight = window.getHeight() / newScale;
+                 } else {
+                     scaledScreenWidth = graphics.guiWidth();
+                     scaledScreenHeight = graphics.guiHeight();
+                 }
+-
+                 this.extractLines(graphics, leftLines, true, scaledScreenWidth);
+                 this.extractLines(graphics, rightLines, false, scaledScreenWidth);
 +                debugLinesRendered = !leftLines.isEmpty() || !rightLines.isEmpty();
                  graphics.nextStratum();
                  this.profilerPieChart.setBottomOffset(10);
                  if (this.showFpsCharts()) {
-                     int scaledWidth = graphics.guiWidth();
-                     int maxWidth = scaledWidth / 2;
+                     int maxWidth = scaledScreenWidth / 2;
 +                    if (Boolean.TRUE) {
 +                        Lagometer.renderLagometer(graphics, this.minecraft.getWindow().getGuiScale());
 +                    } else {
-                     this.fpsChart.extractRenderState(graphics, 0, this.fpsChart.getWidth(maxWidth));
+                     this.fpsChart.extractRenderState(graphics, 0, this.fpsChart.getWidth(maxWidth), scaledScreenHeight);
 +                    }
-+
                      if (this.tickTimeLogger.size() > 0) {
                          int width = this.tpsChart.getWidth(maxWidth);
-                         this.tpsChart.extractRenderState(graphics, scaledWidth - width, width);
-@@ -263,21 +257,26 @@
- 
+                         this.tpsChart.extractRenderState(graphics, scaledScreenWidth - width, width, scaledScreenHeight);
+                     }
+-
+                     this.profilerPieChart.setBottomOffset(this.tpsChart.getFullHeight());
+                 }
+-
+                 if (this.showNetworkCharts() && this.minecraft.getConnection() != null) {
+                     int maxWidth = scaledScreenWidth / 2;
+                     if (!this.minecraft.isLocalServer()) {
+                         this.bandwidthChart.extractRenderState(graphics, 0, this.bandwidthChart.getWidth(maxWidth), scaledScreenHeight);
+                     }
+-
+                     int width = this.pingChart.getWidth(maxWidth);
+                     this.pingChart.extractRenderState(graphics, scaledScreenWidth - width, width, scaledScreenHeight);
+                     this.profilerPieChart.setBottomOffset(this.pingChart.getFullHeight());
+                 }
+-
+                 if (this.showLightmapTexture()) {
+                     GpuTextureView lightmapTextureView = this.minecraft.gameRenderer.levelLightmap();
+                     int displaySize = 64;
+                     int x = scaledScreenWidth - 64 - 2;
+                     int y = scaledScreenHeight - 64 - 2;
+                     graphics.fill(x - 1, y - 1, x + 64 + 1, y + 64 + 1, -16777216);
+-                    graphics.blit(
+-                        lightmapTextureView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST), x, y, x + 64, y + 64, 0.0F, 1.0F, 1.0F, 0.0F
+-                    );
++                    graphics.blit(lightmapTextureView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST), x, y, x + 64, y + 64, 0.0F, 1.0F, 1.0F, 0.0F);
+                 }
+-
+                 if (this.minecraft.debugEntries.isCurrentlyEnabled(DebugScreenEntries.VISUALIZE_CHUNKS_ON_SERVER)) {
+                     IntegratedServer singleplayerServer = this.minecraft.getSingleplayerServer();
+                     if (singleplayerServer != null && this.minecraft.player != null) {
+@@ -279,31 +268,29 @@
+                         LevelLoadingScreen.extractChunksForRendering(graphics, scaledScreenWidth / 2, scaledScreenHeight / 2, 4, 1, statusView);
+                     }
+                 }
+-
+                 try (Zone ignored = profiler.zone("profilerPie")) {
+                     this.profilerPieChart.extractRenderState(graphics, scaledScreenWidth, scaledScreenHeight);
+                 }
+-
+                 graphics.pose().popMatrix();
                  profiler.pop();
              }
-+
 +            if (!debugLinesRendered && this.minecraft.options.ofQuickInfo) {
 +                graphics.nextStratum();
 +                QuickInfo.render(graphics);
@@ -224,55 +337,100 @@
      }
  
 -    private static String formatKeybind(final KeyMapping keyDebugModifier, final KeyMapping keybind) {
+-        return "["
+-            + (keyDebugModifier.isUnbound() ? "" : keyDebugModifier.getTranslatedKeyMessage().getString() + "+")
+-            + keybind.getTranslatedKeyMessage().getString()
+-            + "]";
 +    private static String formatKeybind(KeyMapping keyDebugModifier, KeyMapping keybind) {
-         return "["
-             + (keyDebugModifier.isUnbound() ? "" : keyDebugModifier.getTranslatedKeyMessage().getString() + "+")
-             + keybind.getTranslatedKeyMessage().getString()
-             + "]";
++        return "[" + (keyDebugModifier.isUnbound() ? "" : keyDebugModifier.getTranslatedKeyMessage().getString() + "+") + keybind.getTranslatedKeyMessage().getString() + "]";
      }
  
--    private void extractLines(final GuiGraphicsExtractor graphics, final List<String> lines, final boolean alignLeft) {
-+    private void extractLines(GuiGraphicsExtractor graphics, List<String> lines, boolean alignLeft) {
+-    private void extractLines(final GuiGraphicsExtractor graphics, final List<String> lines, final boolean alignLeft, final int scaledScreenWidth) {
++    private void extractLines(GuiGraphicsExtractor graphics, List<String> lines, boolean alignLeft, int scaledScreenWidth) {
          int height = 9;
- 
+-
          for (int i = 0; i < lines.size(); i++) {
-@@ -301,7 +300,7 @@
+             String line = lines.get(i);
+             if (!Strings.isNullOrEmpty(line)) {
+@@ -313,7 +300,6 @@
+                 graphics.fill(left - 1, top - 1, left + width + 1, top + height - 1, -1873784752);
+             }
+         }
+-
+         for (int i = 0; i < lines.size(); i++) {
+             String line = lines.get(i);
+             if (!Strings.isNullOrEmpty(line)) {
+@@ -325,49 +311,42 @@
          }
      }
  
 -    private @Nullable ServerLevel getServerLevel() {
++    @Nullable
 +    private ServerLevel getServerLevel() {
          if (this.minecraft.level == null) {
              return null;
          }
-@@ -310,7 +309,7 @@
+-
+         IntegratedServer server = this.minecraft.getSingleplayerServer();
          return server != null ? server.getLevel(this.minecraft.level.dimension()) : null;
      }
  
 -    private @Nullable Level getLevel() {
+-        return this.minecraft.level == null
+-            ? null
+-            : DataFixUtils.orElse(
+-                Optional.ofNullable(this.minecraft.getSingleplayerServer()).flatMap(s -> Optional.ofNullable(s.getLevel(this.minecraft.level.dimension()))),
+-                this.minecraft.level
+-            );
++    @Nullable
 +    private Level getLevel() {
-         return this.minecraft.level == null
-             ? null
-             : DataFixUtils.orElse(
-@@ -319,7 +318,7 @@
-             );
++        return this.minecraft.level == null ? null : DataFixUtils.orElse(Optional.ofNullable(this.minecraft.getSingleplayerServer()).flatMap(s -> Optional.ofNullable(s.getLevel(this.minecraft.level.dimension()))), this.minecraft.level);
      }
  
 -    private @Nullable LevelChunk getServerChunk() {
++    @Nullable
 +    private LevelChunk getServerChunk() {
          if (this.minecraft.level != null && this.lastPos != null) {
              if (this.serverChunk == null) {
                  ServerLevel level = this.getServerLevel();
-@@ -338,7 +337,7 @@
+                 if (level == null) {
+                     return null;
+                 }
+-
+-                this.serverChunk = level.getChunkSource()
+-                    .getChunkFuture(this.lastPos.x(), this.lastPos.z(), ChunkStatus.FULL, false)
+-                    .thenApply(chunkResult -> (LevelChunk)chunkResult.orElse(null));
++                this.serverChunk = level.getChunkSource().getChunkFuture(this.lastPos.x(), this.lastPos.z(), ChunkStatus.FULL, false).thenApply(chunkResult -> (LevelChunk) chunkResult.orElse(null));
+             }
+-
+             return this.serverChunk.getNow(null);
+         } else {
+             return null;
          }
      }
  
 -    private @Nullable LevelChunk getClientChunk() {
++    @Nullable
 +    private LevelChunk getClientChunk() {
          if (this.minecraft.level != null && this.lastPos != null) {
              if (this.clientChunk == null) {
                  this.clientChunk = this.minecraft.level.getChunk(this.lastPos.x(), this.lastPos.z());
-@@ -406,7 +405,7 @@
+             }
+-
+             return this.clientChunk;
+         } else {
+             return null;
+@@ -376,8 +355,7 @@
+ 
+     public boolean showDebugScreen() {
+         DebugScreenEntryList entries = this.minecraft.debugEntries;
+-        return (entries.isOverlayVisible() || !entries.getCurrentlyEnabled().isEmpty())
+-            && (!this.minecraft.gui.hud.isHidden() || this.minecraft.gui.screen() != null);
++        return (entries.isOverlayVisible() || !entries.getCurrentlyEnabled().isEmpty()) && (!this.minecraft.gui.hud.isHidden() || this.minecraft.gui.screen() != null);
+     }
+ 
+     public boolean showProfilerChart() {
+@@ -430,7 +408,7 @@
          }
      }
  
@@ -281,7 +439,7 @@
          this.frameTimeLogger.logSample(frameDuration);
      }
  
-@@ -426,7 +425,7 @@
+@@ -450,7 +428,7 @@
          return this.profilerPieChart;
      }
  
@@ -290,7 +448,7 @@
          LocalSampleLogger logger = this.remoteSupportingLoggers.get(type);
          if (logger != null) {
              logger.logFullSample(sample);
-@@ -438,4 +437,16 @@
+@@ -462,4 +440,16 @@
          this.pingLogger.reset();
          this.bandwidthLogger.reset();
      }

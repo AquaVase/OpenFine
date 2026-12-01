@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/SubmitNodeCollection.java
 +++ b/net/minecraft/client/renderer/SubmitNodeCollection.java
-@@ -5,28 +5,22 @@
+@@ -6,6 +6,7 @@
  import net.minecraft.client.Minecraft;
  import net.minecraft.client.gui.Font;
  import net.minecraft.client.model.Model;
@@ -8,46 +8,90 @@
  import net.minecraft.client.renderer.block.BlockModelRenderState;
  import net.minecraft.client.renderer.block.MovingBlockRenderState;
  import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
- import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
- import net.minecraft.client.renderer.entity.state.EntityRenderState;
--import net.minecraft.client.renderer.feature.BlockModelFeatureRenderer;
- import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
- import net.minecraft.client.renderer.feature.FlameFeatureRenderer;
--import net.minecraft.client.renderer.feature.GizmoFeatureRenderer;
- import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
--import net.minecraft.client.renderer.feature.LeashFeatureRenderer;
+@@ -19,6 +20,7 @@
+ import net.minecraft.client.renderer.feature.LeashFeatureRenderer;
  import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
--import net.minecraft.client.renderer.feature.MovingBlockFeatureRenderer;
--import net.minecraft.client.renderer.feature.NameTagFeatureRenderer;
--import net.minecraft.client.renderer.feature.QuadParticleFeatureRenderer;
+ import net.minecraft.client.renderer.feature.MovingBlockFeatureRenderer;
++
+ import net.minecraft.client.renderer.feature.QuadParticleFeatureRenderer;
  import net.minecraft.client.renderer.feature.ShadowFeatureRenderer;
--import net.minecraft.client.renderer.feature.ShapeOutlineFeatureRenderer;
--import net.minecraft.client.renderer.feature.TextFeatureRenderer;
-+import net.minecraft.client.renderer.feature.NameTagFeatureRenderer.Submit;
- import net.minecraft.client.renderer.feature.phase.FeatureRenderPhase;
+ import net.minecraft.client.renderer.feature.ShapeOutlineFeatureRenderer;
+@@ -27,7 +29,7 @@
  import net.minecraft.client.renderer.feature.phase.SimpleFeatureRenderPhase;
  import net.minecraft.client.renderer.feature.phase.TranslucentFeatureRenderPhase;
+ import net.minecraft.client.renderer.feature.submit.TranslucentSubmit;
 -import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives;
 +import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives.Group;
  import net.minecraft.client.renderer.item.ItemStackRenderState;
  import net.minecraft.client.renderer.rendertype.RenderType;
  import net.minecraft.client.renderer.rendertype.RenderTypes;
-@@ -43,13 +37,9 @@
- import net.minecraft.world.item.ItemDisplayContext;
- import net.minecraft.world.phys.Vec3;
- import net.minecraft.world.phys.shapes.VoxelShape;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
- import org.joml.Matrix4f;
- import org.joml.Quaternionf;
--import org.jspecify.annotations.Nullable;
+@@ -52,25 +54,42 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class SubmitNodeCollection implements OrderedSubmitNodeCollector {
++
      public final SimpleFeatureRenderPhase solid = new SimpleFeatureRenderPhase();
-     public final SimpleFeatureRenderPhase shadows = new SimpleFeatureRenderPhase();
-@@ -85,20 +75,14 @@
-     );
++
+     public final SimpleFeatureRenderPhase waterMask = new SimpleFeatureRenderPhase();
++
+     public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();
++
+     public final SimpleFeatureRenderPhase alwaysOnTopGizmos = new SimpleFeatureRenderPhase();
++
+     public final TranslucentFeatureRenderPhase seeThrough;
++
+     public final SimpleFeatureRenderPhase oitTranslucent = new SimpleFeatureRenderPhase();
++
+     public final SimpleFeatureRenderPhase shadows;
++
+     public final SimpleFeatureRenderPhase nameTags;
++
+     public final SimpleFeatureRenderPhase texts;
++
+     public final SimpleFeatureRenderPhase shapeOutlines;
++
+     public final FeatureRenderPhase<? super TranslucentSubmit> translucentBlocksAndItems;
++
+     public final FeatureRenderPhase<? super TranslucentSubmit> translucentModels;
++
+     public final SimpleFeatureRenderPhase translucentCustomGeometry;
++
+     public final SimpleFeatureRenderPhase breakingOverlay;
++
+     public final SimpleFeatureRenderPhase afterTerrain;
++
+     public final SimpleFeatureRenderPhase translucentGizmos;
++
+     private final List<FeatureRenderPhase<?>> allPhases;
+ 
+-    public SubmitNodeCollection(final boolean useImprovedTransparency, final TranslucentFeatureRenderPhase seeThrough) {
++    public SubmitNodeCollection(boolean useImprovedTransparency, TranslucentFeatureRenderPhase seeThrough) {
+         this.seeThrough = seeThrough;
+         if (useImprovedTransparency) {
+             this.shadows = this.oitTranslucent;
+@@ -95,41 +114,18 @@
+             this.breakingOverlay = new SimpleFeatureRenderPhase();
+             this.afterTerrain = new SimpleFeatureRenderPhase();
+             this.translucentGizmos = new SimpleFeatureRenderPhase();
+-            this.allPhases = List.of(
+-                this.solid,
+-                this.shadows,
+-                this.nameTags,
+-                this.texts,
+-                this.shapeOutlines,
+-                this.translucentBlocksAndItems,
+-                this.translucentModels,
+-                this.translucentCustomGeometry,
+-                this.translucentGizmos,
+-                this.breakingOverlay,
+-                this.waterMask,
+-                this.afterTerrain,
+-                this.alwaysOnTopGizmos,
+-                this.outline
+-            );
++            this.allPhases = List.of(this.solid, this.shadows, this.nameTags, this.texts, this.shapeOutlines, this.translucentBlocksAndItems, this.translucentModels, this.translucentCustomGeometry, this.translucentGizmos, this.breakingOverlay, this.waterMask, this.afterTerrain, this.alwaysOnTopGizmos, this.outline);
+         }
+     }
  
      @Override
 -    public void submitShadow(final PoseStack poseStack, final float radius, final List<EntityRenderState.ShadowPiece> pieces) {
@@ -57,7 +101,7 @@
      }
  
      @Override
-     public void submitNameTag(
+-    public void submitNameTag(
 -        final PoseStack poseStack,
 -        final @Nullable Vec3 nameTagAttachment,
 -        final int offset,
@@ -65,35 +109,63 @@
 -        final boolean seeThrough,
 -        final int lightCoords,
 -        final CameraRenderState camera
-+        PoseStack poseStack, Vec3 nameTagAttachment, int offset, Component name, boolean seeThrough, int lightCoords, CameraRenderState camera
-     ) {
+-    ) {
++    public void submitNameTag(PoseStack poseStack, @Nullable Vec3 nameTagAttachment, int offset, Component name, boolean seeThrough, int lightCoords, CameraRenderState camera) {
          if (nameTagAttachment != null) {
              Minecraft minecraft = Minecraft.getInstance();
-@@ -110,17 +94,10 @@
-             float x = -minecraft.font.width(name) / 2.0F;
-             int backgroundColor = ARGB.color(minecraft.gameRenderer.gameRenderState().optionsRenderState.getBackgroundOpacity(0.25F), -16777216);
+             poseStack.pushPose();
+@@ -144,33 +140,21 @@
+             int textColor = ARGB.color(textAlpha, -1);
+             FormattedCharSequence visualOrderName = name.getVisualOrderText();
              if (seeThrough) {
--                this.nameTags
--                    .submit(
--                        new NameTagFeatureRenderer.Submit(
--                            pose, x, offset, name, LightCoordsUtil.lightCoordsWithEmission(lightCoords, 2), -1, 0, Font.DisplayMode.NORMAL
--                        )
--                    );
--                this.seeThroughNameTags
--                    .submit(new NameTagFeatureRenderer.Submit(pose, x, offset, name, lightCoords, -2130706433, backgroundColor, Font.DisplayMode.SEE_THROUGH));
-+                this.nameTags.submit(new Submit(pose, x, offset, name, LightCoordsUtil.lightCoordsWithEmission(lightCoords, 2), -1, 0, Font.DisplayMode.NORMAL));
-+                this.seeThroughNameTags.submit(new Submit(pose, x, offset, name, lightCoords, -2130706433, backgroundColor, Font.DisplayMode.SEE_THROUGH));
+-                this.submitNameTagPart(
+-                    nameTag(pose, x, offset, visualOrderName, LightCoordsUtil.lightCoordsWithEmission(lightCoords, 2), -1, 0, Font.DisplayMode.NORMAL)
+-                );
++                this.submitNameTagPart(nameTag(pose, x, offset, visualOrderName, LightCoordsUtil.lightCoordsWithEmission(lightCoords, 2), -1, 0, Font.DisplayMode.NORMAL));
+                 this.seeThrough.submit(nameTag(pose, x, offset, visualOrderName, lightCoords, textColor, backgroundColor, Font.DisplayMode.SEE_THROUGH));
              } else {
--                this.nameTags
--                    .submit(new NameTagFeatureRenderer.Submit(pose, x, offset, name, lightCoords, -2130706433, backgroundColor, Font.DisplayMode.NORMAL));
-+                this.nameTags.submit(new Submit(pose, x, offset, name, lightCoords, -2130706433, backgroundColor, Font.DisplayMode.NORMAL));
+                 this.submitNameTagPart(nameTag(pose, x, offset, visualOrderName, lightCoords, textColor, backgroundColor, Font.DisplayMode.NORMAL));
              }
- 
+-
              poseStack.popPose();
-@@ -129,47 +106,47 @@
+         }
+     }
+ 
+-    private static TextFeatureRenderer.Submit nameTag(
+-        final Matrix4f pose,
+-        final float x,
+-        final float y,
+-        final FormattedCharSequence name,
+-        final int lightCoords,
+-        final int color,
+-        final int backgroundColor,
+-        final Font.DisplayMode displayMode
+-    ) {
++    private static TextFeatureRenderer.Submit nameTag(Matrix4f pose, float x, float y, FormattedCharSequence name, int lightCoords, int color, int backgroundColor, Font.DisplayMode displayMode) {
+         TextFeatureRenderer.Content content = new TextFeatureRenderer.Content.Text(x, y, name, false, color, backgroundColor, 0);
+         return new TextFeatureRenderer.Submit(pose, displayMode, lightCoords, content);
+     }
+ 
+-    private void submitNameTagPart(final TextFeatureRenderer.Submit nameTag) {
++    private void submitNameTagPart(TextFeatureRenderer.Submit nameTag) {
+         if (canRenderAsSolid(nameTag.content())) {
+             this.solid.submit(nameTag);
+         } else {
+@@ -178,47 +162,22 @@
+         }
+     }
+ 
+-    private static boolean canRenderAsSolid(final TextFeatureRenderer.Content content) {
+-        return content instanceof TextFeatureRenderer.Content.Text text
+-            && ARGB.alpha(text.color()) == 255
+-            && ARGB.alpha(text.backgroundColor()) == 0
+-            && RenderSystem.isRenderingLevel;
++    private static boolean canRenderAsSolid(TextFeatureRenderer.Content content) {
++        return content instanceof TextFeatureRenderer.Content.Text text && ARGB.alpha(text.color()) == 255 && ARGB.alpha(text.backgroundColor()) == 0 && RenderSystem.isRenderingLevel;
+     }
  
      @Override
-     public void submitText(
+-    public void submitText(
 -        final PoseStack poseStack,
 -        final float x,
 -        final float y,
@@ -104,24 +176,37 @@
 -        final int color,
 -        final int backgroundColor,
 -        final int outlineColor
-+        PoseStack poseStack,
-+        float x,
-+        float y,
-+        FormattedCharSequence string,
-+        boolean dropShadow,
-+        Font.DisplayMode displayMode,
-+        int lightCoords,
-+        int color,
-+        int backgroundColor,
-+        int outlineColor
-     ) {
-         this.texts
-             .submit(
--                new TextFeatureRenderer.Submit(
-+                new net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit(
-                     new Matrix4f(poseStack.last().pose()), x, y, string, dropShadow, displayMode, lightCoords, color, backgroundColor, outlineColor
-                 )
-             );
+-    ) {
+-        this.submitTextPart(
+-            poseStack, displayMode, lightCoords, new TextFeatureRenderer.Content.Text(x, y, string, dropShadow, color, backgroundColor, outlineColor)
+-        );
++    public void submitText(PoseStack poseStack, float x, float y, FormattedCharSequence string, boolean dropShadow, Font.DisplayMode displayMode, int lightCoords, int color, int backgroundColor, int outlineColor) {
++        this.submitTextPart(poseStack, displayMode, lightCoords, new TextFeatureRenderer.Content.Text(x, y, string, dropShadow, color, backgroundColor, outlineColor));
+     }
+ 
+     @Override
+-    public void submitTextBackground(
+-        final PoseStack poseStack,
+-        final float x0,
+-        final float y0,
+-        final float x1,
+-        final float y1,
+-        final int color,
+-        final Font.DisplayMode displayMode,
+-        final int lightCoords
+-    ) {
++    public void submitTextBackground(PoseStack poseStack, float x0, float y0, float x1, float y1, int color, Font.DisplayMode displayMode, int lightCoords) {
+         this.submitTextPart(poseStack, displayMode, lightCoords, new TextFeatureRenderer.Content.StandaloneBackground(x0, y0, x1, y1, color));
+     }
+ 
+-    private void submitTextPart(final PoseStack poseStack, final Font.DisplayMode displayMode, final int lightCoords, final TextFeatureRenderer.Content content) {
+-        TextFeatureRenderer.Submit submit = new TextFeatureRenderer.Submit(new Matrix4f(poseStack.last().pose()), displayMode, lightCoords, content);
++    private void submitTextPart(PoseStack poseStack, Font.DisplayMode displayMode, int lightCoords, TextFeatureRenderer.Content content) {
++        TextFeatureRenderer.Submit submit = new net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit(new Matrix4f(poseStack.last().pose()), displayMode, lightCoords, content);
+         if (displayMode == Font.DisplayMode.SEE_THROUGH) {
+             this.seeThrough.submit(submit);
+         } else if (canRenderAsSolid(content)) {
+@@ -229,32 +188,20 @@
      }
  
      @Override
@@ -138,7 +223,7 @@
      }
  
      @Override
-     public <S> void submitModel(
+-    public <S> void submitModel(
 -        final Model<? super S> model,
 -        final S state,
 -        final PoseStack poseStack,
@@ -146,62 +231,92 @@
 -        final int lightCoords,
 -        final int overlayCoords,
 -        final int tintedColor,
--        final @Nullable TextureAtlasSprite sprite,
--        final int outlineColor,
--        final ModelFeatureRenderer.@Nullable CrumblingOverlay crumblingOverlay
-+        Model<? super S> model,
-+        S state,
-+        PoseStack poseStack,
-+        RenderType renderType,
-+        int lightCoords,
-+        int overlayCoords,
-+        int tintedColor,
-+        TextureAtlasSprite sprite,
-+        int outlineColor,
-+        ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
-     ) {
+-        final @Nullable UvMapping uvMapping,
+-        final int outlineColor
+-    ) {
++    public <S> void submitModel(Model<? super S> model, S state, PoseStack poseStack, RenderType renderType, int lightCoords, int overlayCoords, int tintedColor, @Nullable UvMapping uvMapping, int outlineColor) {
          PoseStack.Pose pose = poseStack.last().copy();
          if (!renderType.isOutline()) {
-@@ -190,9 +167,7 @@
-             if (outlineRenderType != null) {
-                 this.outline
-                     .submit(
--                        new ModelFeatureRenderer.Submit<>(
--                            outlineRenderType, pose, model, state, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, sprite, null
--                        )
-+                        new ModelFeatureRenderer.Submit<>(outlineRenderType, pose, model, state, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, sprite, null)
-                     );
+-            ModelFeatureRenderer.Submit<S> submit = new ModelFeatureRenderer.Submit<>(
+-                renderType, pose, model, state, lightCoords, overlayCoords, tintedColor, uvMapping, null
+-            );
++            ModelFeatureRenderer.Submit<S> submit = new ModelFeatureRenderer.Submit<>(renderType, pose, model, state, lightCoords, overlayCoords, tintedColor, uvMapping, null);
+             if (renderType == RenderTypes.waterMask()) {
+                 this.waterMask.submit(submit);
+             } else if (!renderType.forceSolidModelPhase() && renderType.hasBlending()) {
+@@ -263,31 +210,16 @@
+                 this.solid.submit(submit);
              }
          }
-@@ -209,8 +184,10 @@
+-
+         if (outlineColor != 0) {
+             RenderType outlineRenderType = getOutlineRenderType(renderType);
+             if (outlineRenderType != null) {
+-                this.outline
+-                    .submit(
+-                        new ModelFeatureRenderer.Submit<>(
+-                            outlineRenderType, pose, model, state, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, uvMapping, null
+-                        )
+-                    );
++                this.outline.submit(new ModelFeatureRenderer.Submit<>(outlineRenderType, pose, model, state, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, uvMapping, null));
+             }
+         }
+     }
+ 
+     @Override
+-    public <S> void submitCrumblingOverlay(
+-        final Model<? super S> model,
+-        final S state,
+-        final PoseStack poseStack,
+-        final RenderType renderType,
+-        final int lightCoords,
+-        final int overlayCoords,
+-        final int tintedColor,
+-        final ModelFeatureRenderer.CrumblingOverlay crumblingOverlay
+-    ) {
++    public <S> void submitCrumblingOverlay(Model<? super S> model, S state, PoseStack poseStack, RenderType renderType, int lightCoords, int overlayCoords, int tintedColor, ModelFeatureRenderer.CrumblingOverlay crumblingOverlay) {
+         if (renderType.affectsCrumbling()) {
+             boolean translucent = renderType.hasBlending();
+             List<RenderType> destroyTypes;
+@@ -296,71 +228,48 @@
+             } else {
+                 destroyTypes = ModelBakery.DESTROY_TYPES;
+             }
+-
+             RenderType crumblingRenderType = destroyTypes.get(crumblingOverlay.progress());
+             SimpleFeatureRenderPhase targetPhase = translucent ? this.breakingOverlay : this.solid;
+-            targetPhase.submit(
+-                new ModelFeatureRenderer.Submit<>(
+-                    crumblingRenderType, poseStack.last().copy(), model, state, lightCoords, overlayCoords, tintedColor, null, crumblingOverlay.cameraPose()
+-                )
+-            );
++            targetPhase.submit(new ModelFeatureRenderer.Submit<>(crumblingRenderType, poseStack.last().copy(), model, state, lightCoords, overlayCoords, tintedColor, null, crumblingOverlay.cameraPose()));
+         }
      }
  
      @Override
 -    public void submitMovingBlock(final PoseStack poseStack, final MovingBlockRenderState movingBlockRenderState, final int outlineColor) {
--        MovingBlockFeatureRenderer.Submit submit = new MovingBlockFeatureRenderer.Submit(new Matrix4f(poseStack.last().pose()), movingBlockRenderState, 0);
 +    public void submitMovingBlock(PoseStack poseStack, MovingBlockRenderState movingBlockRenderState, int outlineColor) {
-+        net.minecraft.client.renderer.feature.MovingBlockFeatureRenderer.Submit submit = new net.minecraft.client.renderer.feature.MovingBlockFeatureRenderer.Submit(
-+            new Matrix4f(poseStack.last().pose()), movingBlockRenderState, 0
-+        );
          BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(movingBlockRenderState.blockState);
-         if (model.hasMaterialFlag(1)) {
+         boolean isTranslucent = model.hasMaterialFlag(1);
+-        MovingBlockFeatureRenderer.Submit submit = new MovingBlockFeatureRenderer.Submit(
+-            new Matrix4f(poseStack.last().pose()), movingBlockRenderState, 0, isTranslucent
+-        );
++        MovingBlockFeatureRenderer.Submit submit = new MovingBlockFeatureRenderer.Submit(new Matrix4f(poseStack.last().pose()), movingBlockRenderState, 0, isTranslucent);
+         if (isTranslucent) {
              this.translucentBlocksAndItems.submit(submit);
-@@ -219,23 +196,22 @@
+         } else {
+             this.solid.submit(submit);
          }
- 
+-
          if (outlineColor != 0) {
--            this.outline.submit(new MovingBlockFeatureRenderer.Submit(new Matrix4f(poseStack.last().pose()), movingBlockRenderState, outlineColor));
-+            this.outline
-+                .submit(
-+                    new net.minecraft.client.renderer.feature.MovingBlockFeatureRenderer.Submit(
-+                        new Matrix4f(poseStack.last().pose()), movingBlockRenderState, outlineColor
-+                    )
-+                );
+-            this.outline.submit(new MovingBlockFeatureRenderer.Submit(new Matrix4f(poseStack.last().pose()), movingBlockRenderState, outlineColor, false));
++            this.outline.submit(new net.minecraft.client.renderer.feature.MovingBlockFeatureRenderer.Submit(new Matrix4f(poseStack.last().pose()), movingBlockRenderState, outlineColor, false));
          }
      }
  
      @Override
-     public void submitBlockModel(
+-    public void submitBlockModel(
 -        final PoseStack poseStack,
 -        final RenderType renderType,
 -        final List<BlockStateModelPart> modelParts,
@@ -209,48 +324,59 @@
 -        final int lightCoords,
 -        final int overlayCoords,
 -        final int outlineColor
-+        PoseStack poseStack, RenderType renderType, List<BlockStateModelPart> modelParts, int[] tintLayers, int lightCoords, int overlayCoords, int outlineColor
-     ) {
+-    ) {
++    public void submitBlockModel(PoseStack poseStack, RenderType renderType, List<BlockStateModelPart> modelParts, int[] tintLayers, int lightCoords, int overlayCoords, int outlineColor) {
          PoseStack.Pose pose = poseStack.last().copy();
          if (!renderType.isOutline()) {
 -            BlockModelFeatureRenderer.Submit submit = new BlockModelFeatureRenderer.Submit(
-+            net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit submit = new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(
-                 pose, renderType, modelParts, tintLayers, lightCoords, overlayCoords, -1, null
-             );
+-                pose, renderType, modelParts, tintLayers, lightCoords, overlayCoords, -1, null
+-            );
++            net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit submit = new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(pose, renderType, modelParts, tintLayers, lightCoords, overlayCoords, -1, null);
              if (renderType.hasBlending()) {
-@@ -250,7 +226,7 @@
+                 this.translucentBlocksAndItems.submit(submit);
+             } else {
+                 this.solid.submit(submit);
+             }
+         }
+-
+         if (outlineColor != 0) {
+             RenderType outlineRenderType = getOutlineRenderType(renderType);
              if (outlineRenderType != null) {
-                 this.outline
-                     .submit(
+-                this.outline
+-                    .submit(
 -                        new BlockModelFeatureRenderer.Submit(
-+                        new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(
-                             pose, outlineRenderType, modelParts, BlockModelRenderState.EMPTY_TINTS, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, null
-                         )
-                     );
-@@ -258,7 +234,7 @@
+-                            pose, outlineRenderType, modelParts, BlockModelRenderState.EMPTY_TINTS, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, null
+-                        )
+-                    );
++                this.outline.submit(new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(pose, outlineRenderType, modelParts, BlockModelRenderState.EMPTY_TINTS, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, null));
+             }
          }
      }
  
 -    private static @Nullable RenderType getOutlineRenderType(final RenderType renderType) {
++    @Nullable
 +    private static RenderType getOutlineRenderType(RenderType renderType) {
          if (renderType.isOutline()) {
              return renderType;
          } else {
-@@ -267,11 +243,11 @@
+@@ -369,24 +278,16 @@
      }
  
      @Override
--    public void submitBreakingBlockModel(final PoseStack poseStack, final List<BlockStateModelPart> parts, final int progress) {
-+    public void submitBreakingBlockModel(PoseStack poseStack, List<BlockStateModelPart> parts, int progress) {
+-    public void submitBreakingBlockModel(final PoseStack poseStack, final List<BlockStateModelPart> parts, final int progress, final boolean isBlockTranslucent) {
++    public void submitBreakingBlockModel(PoseStack poseStack, List<BlockStateModelPart> parts, int progress, boolean isBlockTranslucent) {
          PoseStack.Pose pose = poseStack.last().copy();
-         this.breakingOverlay
-             .submit(
--                new BlockModelFeatureRenderer.Submit(
-+                new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(
-                     pose,
-                     ModelBakery.DESTROY_TYPES.get(progress),
-                     List.copyOf(parts),
-@@ -285,10 +261,10 @@
+-        List<RenderType> destroyTypes = Minecraft.getInstance().gameRenderer.useImprovedTransparency() && isBlockTranslucent
+-            ? ModelBakery.DESTROY_TYPES_OIT
+-            : ModelBakery.DESTROY_TYPES;
++        List<RenderType> destroyTypes = Minecraft.getInstance().gameRenderer.useImprovedTransparency() && isBlockTranslucent ? ModelBakery.DESTROY_TYPES_OIT : ModelBakery.DESTROY_TYPES;
+         SimpleFeatureRenderPhase targetPhase = isBlockTranslucent ? this.breakingOverlay : this.solid;
+-        targetPhase.submit(
+-            new BlockModelFeatureRenderer.Submit(
+-                pose, destroyTypes.get(progress), List.copyOf(parts), BlockModelRenderState.EMPTY_TINTS, 15728880, OverlayTexture.NO_OVERLAY, 0, pose
+-            )
+-        );
++        targetPhase.submit(new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(pose, destroyTypes.get(progress), List.copyOf(parts), BlockModelRenderState.EMPTY_TINTS, 15728880, OverlayTexture.NO_OVERLAY, 0, pose));
      }
  
      @Override
@@ -259,36 +385,52 @@
 -    ) {
 -        ShapeOutlineFeatureRenderer.Submit submit = new ShapeOutlineFeatureRenderer.Submit(poseStack.last().copy(), shape, renderType, color, width);
 +    public void submitShapeOutline(PoseStack poseStack, VoxelShape shape, RenderType renderType, int color, float width, boolean afterTerrain) {
-+        net.minecraft.client.renderer.feature.ShapeOutlineFeatureRenderer.Submit submit = new net.minecraft.client.renderer.feature.ShapeOutlineFeatureRenderer.Submit(
-+            poseStack.last().copy(), shape, renderType, color, width
-+        );
-         if (afterTerrain) {
-             this.afterTerrain.submit(submit);
-         } else {
-@@ -298,14 +274,14 @@
++        net.minecraft.client.renderer.feature.ShapeOutlineFeatureRenderer.Submit submit = new net.minecraft.client.renderer.feature.ShapeOutlineFeatureRenderer.Submit(poseStack.last().copy(), shape, renderType, color, width);
+         if (ARGB.alpha(color) == 255) {
+             this.solid.submit(submit);
+         } else if (afterTerrain) {
+@@ -397,47 +298,21 @@
+     }
  
      @Override
-     public void submitItem(
+-    public void submitItem(
 -        final PoseStack poseStack,
 -        final ItemDisplayContext displayContext,
 -        final int lightCoords,
 -        final int overlayCoords,
 -        final int outlineColor,
 -        final int[] tintLayers,
--        final List<BakedQuad> quads,
+-        final ItemQuads quads,
 -        final ItemStackRenderState.FoilType foilType
-+        PoseStack poseStack,
-+        ItemDisplayContext displayContext,
-+        int lightCoords,
-+        int overlayCoords,
-+        int outlineColor,
-+        int[] tintLayers,
-+        List<BakedQuad> quads,
-+        ItemStackRenderState.FoilType foilType
-     ) {
+-    ) {
++    public void submitItem(PoseStack poseStack, ItemDisplayContext displayContext, int lightCoords, int overlayCoords, int outlineColor, int[] tintLayers, ItemQuads quads, ItemStackRenderState.FoilType foilType) {
          PoseStack.Pose pose = poseStack.last().copy();
-         ItemFeatureRenderer.Submit submit = new ItemFeatureRenderer.Submit(pose, displayContext, lightCoords, overlayCoords, 0, tintLayers, quads, foilType);
-@@ -333,9 +309,7 @@
+         if (!quads.translucent().isEmpty()) {
+-            this.translucentBlocksAndItems
+-                .submit(new ItemFeatureRenderer.Submit(pose, displayContext, lightCoords, overlayCoords, 0, tintLayers, quads.translucent(), foilType));
++            this.translucentBlocksAndItems.submit(new ItemFeatureRenderer.Submit(pose, displayContext, lightCoords, overlayCoords, 0, tintLayers, quads.translucent(), foilType));
+         }
+-
+         if (!quads.solid().isEmpty()) {
+             this.solid.submit(new ItemFeatureRenderer.Submit(pose, displayContext, lightCoords, overlayCoords, 0, tintLayers, quads.solid(), foilType));
+         }
+-
+         if (outlineColor != 0) {
+-            this.outline
+-                .submit(
+-                    new ItemFeatureRenderer.Submit(
+-                        pose,
+-                        displayContext,
+-                        15728880,
+-                        OverlayTexture.NO_OVERLAY,
+-                        outlineColor,
+-                        ItemStackRenderState.LayerRenderState.EMPTY_TINTS,
+-                        quads.all(),
+-                        ItemStackRenderState.FoilType.NONE
+-                    )
+-                );
++            this.outline.submit(new ItemFeatureRenderer.Submit(pose, displayContext, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, ItemStackRenderState.LayerRenderState.EMPTY_TINTS, quads.all(), ItemStackRenderState.FoilType.NONE));
+         }
      }
  
      @Override
@@ -299,7 +441,7 @@
          CustomFeatureRenderer.Submit submit = new CustomFeatureRenderer.Submit(poseStack.last().copy(), renderType, customGeometryRenderer);
          if (renderType.isOutline()) {
              this.outline.submit(submit);
-@@ -347,14 +321,16 @@
+@@ -449,14 +324,14 @@
      }
  
      @Override
@@ -315,13 +457,11 @@
 -    public void submitGizmoPrimitives(final DrawableGizmoPrimitives.Group group, final CameraRenderState camera, final boolean onTop) {
 -        GizmoFeatureRenderer.Submit submit = new GizmoFeatureRenderer.Submit(group, camera);
 +    public void submitGizmoPrimitives(Group group, CameraRenderState camera, boolean onTop) {
-+        net.minecraft.client.renderer.feature.GizmoFeatureRenderer.Submit submit = new net.minecraft.client.renderer.feature.GizmoFeatureRenderer.Submit(
-+            group, camera
-+        );
++        net.minecraft.client.renderer.feature.GizmoFeatureRenderer.Submit submit = new net.minecraft.client.renderer.feature.GizmoFeatureRenderer.Submit(group, camera);
          if (onTop) {
-             this.alwaysOnTop.submit(submit);
-         } else {
-@@ -365,4 +341,45 @@
+             this.alwaysOnTopGizmos.submit(submit);
+         } else if (group.opaque()) {
+@@ -469,4 +344,51 @@
      public List<FeatureRenderPhase<?>> allPhases() {
          return this.allPhases;
      }
@@ -334,17 +474,17 @@
 +        this.append(sb, "solid", this.solid);
 +        this.append(sb, "shadow", this.shadows);
 +        this.append(sb, "nameTag", this.nameTags);
-+        this.append(sb, "nameTagTrans", this.seeThroughNameTags);
++        this.append(sb, "nameTagTrans", this.seeThrough);
 +        this.append(sb, "text", this.texts);
 +        this.append(sb, "shapeOutline", this.shapeOutlines);
 +        this.append(sb, "transBlockItem", this.translucentBlocksAndItems);
 +        this.append(sb, "transModel", this.translucentModels);
 +        this.append(sb, "transCustom", this.translucentCustomGeometry);
-+        this.append(sb, "gizmo", this.gizmos);
++        this.append(sb, "gizmo", this.translucentGizmos);
 +        this.append(sb, "breakOverlay", this.breakingOverlay);
 +        this.append(sb, "waterMask", this.waterMask);
 +        this.append(sb, "afterTerrain", this.afterTerrain);
-+        this.append(sb, "alwaysOnTop", this.alwaysOnTop);
++        this.append(sb, "alwaysOnTop", this.alwaysOnTopGizmos);
 +        this.append(sb, "outline", this.outline);
 +        return sb.toString();
 +    }
@@ -362,10 +502,16 @@
 +            if (!sb.isEmpty()) {
 +                sb.append(", ");
 +            }
-+
 +            sb.append(name);
 +            sb.append(": ");
 +            sb.append(count);
 +        }
 +    }
++
++    private void append(StringBuilder sb,String name,net.minecraft.client.renderer.feature.phase.FeatureRenderPhase<?> phase){
++        if(phase instanceof SimpleFeatureRenderPhase simple) append(sb,name,simple.size());
++        else if(phase instanceof TranslucentFeatureRenderPhase translucent) append(sb,name,translucent.size());
++        else append(sb,name,phase.isEmpty()?0:1);
++    }
++
 +}

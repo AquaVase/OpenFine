@@ -1,12 +1,12 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.GpuFormat;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.vulkan.VulkanConst;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.vulkan.VulkanGpuTexture;
-import com.mojang.blaze3d.vulkan.VulkanGpuTextureView;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import java.nio.ByteBuffer;
 import net.optifine.texture.InternalFormat;
 import net.optifine.texture.PixelFormat;
@@ -17,7 +17,7 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.VK12;
 import org.lwjgl.vulkan.VkFormatProperties;
 
-public class VulkanRawTexture implements AutoCloseable {
+public class VulkanRawTexture implements net.optifine.shaders.backend.ShaderTextureResource {
     private VulkanGpuTexture texture;
     private VulkanGpuTextureView view;
     private VulkanTextureSampler sampler;
@@ -40,10 +40,12 @@ public class VulkanRawTexture implements AutoCloseable {
             default -> VulkanFramebuffer.getFormat(internalFormat.getId());
         };
         GpuFormat format = supportedFormat(device, requested, blur);
-        ByteBuffer pixels = VulkanRawTextureData.convert(format, internalFormat, pixelFormat, pixelType, data, width, actualHeight, actualDepth);
+        ByteBuffer pixels = net.optifine.shaders.backend.ShaderTextureData.convert(format, internalFormat, pixelFormat, pixelType, data, width, actualHeight, actualDepth);
         try {
-            this.texture = new VulkanGpuTexture(device, GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST,
-                "OptiFine raw " + type, format, width, actualHeight, actualDepth, 1, imageType);
+            int usage = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST;
+            this.texture = type == TextureType.TEXTURE_2D
+                    ? (VulkanGpuTexture) RenderSystem.getDevice().createTexture("OptiFine raw " + type, usage, format, width, actualHeight, 1, 1)
+                    : new VulkanGpuTexture(device, usage, "OptiFine raw " + type, format, width, actualHeight, actualDepth, 1, imageType);
             this.view = new VulkanGpuTextureView(device, this.texture, 0, 1, requested.componentCount() == 3 && format.componentCount() == 4, false);
             this.sampler = new VulkanTextureSampler(device, blur ? 9729 : 9728, blur ? 9729 : 9728, false,
                 clamp || type == TextureType.TEXTURE_RECTANGLE);
@@ -84,6 +86,8 @@ public class VulkanRawTexture implements AutoCloseable {
             return (properties.optimalTilingFeatures() & required) == required;
         }
     }
+
+    @Override public int legacyId() { return 0; }
 
     public void bind(int unit) {
         if (this.view == null || this.view.isClosed()) {

@@ -2,7 +2,6 @@ package net.optifine;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.mojang.blaze3d.opengl.GlStateManager;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -62,7 +61,6 @@ import net.optifine.util.StrUtils;
 import net.optifine.util.TextureUtils;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.lwjgl.opengl.GL11;
 
 public class CustomItemProperties {
     public String name = null;

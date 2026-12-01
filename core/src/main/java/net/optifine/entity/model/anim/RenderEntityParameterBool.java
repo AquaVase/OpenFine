@@ -1,7 +1,7 @@
 package net.optifine.entity.model.anim;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.ItemInHandRenderer;
+import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.entity.ItemFrameRenderer;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
 import net.minecraft.world.entity.Entity;
@@ -69,7 +69,7 @@ public enum RenderEntityParameterBool implements IExpressionBool {
     public boolean eval() {
         switch (this) {
             case IS_IN_HAND:
-                return ItemInHandRenderer.isRenderItemHand() && !RenderState.isRenderItemHead();
+                return FirstPersonHandsAndItemsRenderer.isRenderItemHand() && !RenderState.isRenderItemHead();
             case IS_IN_ITEM_FRAME:
                 return ItemFrameRenderer.isRenderItemFrame();
             case IS_IN_GROUND:

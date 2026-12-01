@@ -1,36 +1,44 @@
 --- a/net/minecraft/client/gui/Font.java
 +++ b/net/minecraft/client/gui/Font.java
-@@ -9,6 +9,7 @@
+@@ -8,6 +8,7 @@
+ import java.util.List;
  import net.minecraft.client.StringSplitter;
  import net.minecraft.client.gui.font.EmptyArea;
- import net.minecraft.client.gui.font.TextRenderable;
 +import net.minecraft.client.gui.font.TextRenderable.Styled;
+ import net.minecraft.client.gui.font.TextRenderable;
  import net.minecraft.client.gui.font.glyphs.BakedGlyph;
  import net.minecraft.client.gui.font.glyphs.EffectGlyph;
- import net.minecraft.client.gui.navigation.ScreenRectangle;
-@@ -23,12 +24,10 @@
- import net.minecraft.util.Mth;
- import net.minecraft.util.RandomSource;
+@@ -25,29 +26,41 @@
  import net.minecraft.util.StringDecomposer;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.minecraftforge.client.extensions.IForgeFont;
 +import org.joml.Matrix4f;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
 -public class Font {
 +public class Font implements IForgeFont {
++
      private static final float EFFECT_DEPTH = 0.01F;
++
      private static final float OVER_EFFECT_DEPTH = 0.01F;
++
      private static final float UNDER_EFFECT_DEPTH = -0.01F;
-@@ -37,17 +36,18 @@
++
+     public static final float SHADOW_DEPTH = 0.03F;
++
+     public final int lineHeight = 9;
++
      private final RandomSource random = RandomSource.create();
++
      private final Font.Provider provider;
++
      private final StringSplitter splitter;
-+    private Matrix4f matrixShadow = new Matrix4f();
  
 -    public Font(final Font.Provider provider) {
++    private Matrix4f matrixShadow = new Matrix4f();
++
 +    public Font(Font.Provider provider) {
          this.provider = provider;
          this.splitter = new StringSplitter((codepoint, style) -> this.getGlyphSource(style.getFont()).getGlyph(codepoint).info().getAdvance(style.isBold()));
@@ -46,17 +54,34 @@
          try {
              Bidi bidi = new Bidi(new ArabicShaping(8).shape(text), 127);
              bidi.setReorderingMode(0);
-@@ -57,7 +57,7 @@
+@@ -57,13 +70,12 @@
          }
      }
  
 -    public Font.PreparedText prepare8xTextOutline(final FormattedCharSequence str, final float x, final float y, final int outlineColor) {
 +    public Font.PreparedText prepare8xTextOutline(FormattedCharSequence str, float x, float y, int outlineColor) {
          Font.PreparedTextBuilder outlineOutput = new Font.PreparedTextBuilder(0.0F, 0.0F, outlineColor, false, false);
- 
+-
          for (int xo = -1; xo <= 1; xo++) {
-@@ -82,7 +82,7 @@
+             for (int yo = -1; yo <= 1; yo++) {
+                 if (xo != 0 || yo != 0) {
+-                    float[] startX = new float[]{x};
++                    float[] startX = new float[] { x };
+                     int finalXo = xo;
+                     int finalYo = yo;
+                     str.accept((position, style, codepoint) -> {
+@@ -77,85 +89,72 @@
+                 }
+             }
+         }
+-
+         outlineOutput.discardEffects();
          return outlineOutput;
+     }
+ 
+-    public TextRenderable prepareBackground(final float x0, final float y0, final float x1, final float y1, final int color) {
++    public TextRenderable prepareBackground(float x0, float y0, float x1, float y1, int color) {
+         return this.provider.effect().createEffect(x0, y0, x1, y1, -0.01F, color, 0, 0.0F);
      }
  
 -    private BakedGlyph getGlyph(final int codepoint, final Style style) {
@@ -64,7 +89,10 @@
          GlyphSource glyphSource = this.getGlyphSource(style.getFont());
          BakedGlyph glyph = glyphSource.getGlyph(codepoint);
          if (style.isObfuscated() && codepoint != 32) {
-@@ -93,9 +93,7 @@
+             int targetWidth = Mth.ceil(glyph.info().getAdvance(false));
+             glyph = glyphSource.getRandomGlyph(this.random, targetWidth);
+         }
+-
          return glyph;
      }
  
@@ -75,10 +103,13 @@
          if (this.isBidirectional()) {
              text = this.bidirectionalShaping(text);
          }
-@@ -106,52 +104,46 @@
+-
+         Font.PreparedTextBuilder output = new Font.PreparedTextBuilder(x, y, originalColor, backgroundColor, drawShadow, false);
+         StringDecomposer.iterateFormatted(text, Style.EMPTY, output);
+         return output;
      }
  
-     public Font.PreparedText prepareText(
+-    public Font.PreparedText prepareText(
 -        final FormattedCharSequence text,
 -        final float x,
 -        final float y,
@@ -86,8 +117,8 @@
 -        final boolean drawShadow,
 -        final boolean includeEmpty,
 -        final int backgroundColor
-+        FormattedCharSequence text, float x, float y, int originalColor, boolean drawShadow, boolean includeEmpty, int backgroundColor
-     ) {
+-    ) {
++    public Font.PreparedText prepareText(FormattedCharSequence text, float x, float y, int originalColor, boolean drawShadow, boolean includeEmpty, int backgroundColor) {
          Font.PreparedTextBuilder builder = new Font.PreparedTextBuilder(x, y, originalColor, backgroundColor, drawShadow, includeEmpty);
          text.accept(builder);
          return builder;
@@ -138,20 +169,21 @@
          return this.splitter.splitLines(input, maxWidth, Style.EMPTY);
      }
  
-@@ -163,38 +155,34 @@
-         return this.splitter;
-     }
+@@ -169,62 +168,81 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public enum DisplayMode {
-         NORMAL,
-         SEE_THROUGH,
-         POLYGON_OFFSET;
+-        NORMAL,
+-        SEE_THROUGH,
+-        POLYGON_OFFSET;
++
++        NORMAL, SEE_THROUGH, POLYGON_OFFSET
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface GlyphVisitor {
 -        default void acceptGlyph(final TextRenderable.Styled glyph) {
++
 +        default void acceptGlyph(Styled glyph) {
              this.acceptRenderable(glyph);
          }
@@ -170,31 +202,60 @@
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface PreparedText {
 -        void visit(Font.GlyphVisitor visitor);
-+        void visit(Font.GlyphVisitor var1);
  
 -        @Nullable ScreenRectangle bounds();
++        void visit(Font.GlyphVisitor var1);
++
++        @Nullable
 +        ScreenRectangle bounds();
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      private class PreparedTextBuilder implements Font.PreparedText, FormattedCharSink {
++
          private final boolean drawShadow;
++
          private final int color;
-@@ -210,17 +198,15 @@
++
+         private final int backgroundColor;
++
+         private final boolean includeEmpty;
++
+         private float x;
++
+         private float y;
++
+         private float left = Float.MAX_VALUE;
++
+         private float top = Float.MAX_VALUE;
++
+         private float right = -Float.MAX_VALUE;
++
+         private float bottom = -Float.MAX_VALUE;
++
+         private float backgroundLeft = Float.MAX_VALUE;
++
          private float backgroundTop = Float.MAX_VALUE;
++
          private float backgroundRight = -Float.MAX_VALUE;
++
          private float backgroundBottom = -Float.MAX_VALUE;
 -        private final List<TextRenderable.Styled> glyphs = new ArrayList<>();
 -        private @Nullable List<TextRenderable> effects;
 -        private @Nullable List<EmptyArea> emptyAreas;
-+        private final List<Styled> glyphs = new ArrayList<>();
-+        private List<TextRenderable> effects;
-+        private List<EmptyArea> emptyAreas;
  
 -        public PreparedTextBuilder(final float x, final float y, final int color, final boolean drawShadow, final boolean includeEmpty) {
++        private final List<Styled> glyphs = new ArrayList<>();
++
++        @Nullable
++        private List<TextRenderable> effects;
++
++        @Nullable
++        private List<EmptyArea> emptyAreas;
++
 +        public PreparedTextBuilder(float x, float y, int color, boolean drawShadow, boolean includeEmpty) {
              this(x, y, color, 0, drawShadow, includeEmpty);
          }
@@ -206,7 +267,7 @@
              this.x = x;
              this.y = y;
              this.drawShadow = drawShadow;
-@@ -230,14 +216,14 @@
+@@ -234,14 +252,14 @@
              this.markBackground(x, y, 0.0F);
          }
  
@@ -223,7 +284,7 @@
              if (ARGB.alpha(this.backgroundColor) != 0) {
                  this.backgroundLeft = Math.min(this.backgroundLeft, x - 1.0F);
                  this.backgroundTop = Math.min(this.backgroundTop, y - 1.0F);
-@@ -247,12 +233,12 @@
+@@ -251,35 +269,33 @@
              }
          }
  
@@ -238,7 +299,8 @@
              if (this.effects == null) {
                  this.effects = new ArrayList<>();
              }
-@@ -261,7 +247,7 @@
+-
+             this.effects.add(effect);
              this.markSize(effect.left(), effect.top(), effect.right(), effect.bottom());
          }
  
@@ -247,7 +309,8 @@
              if (this.emptyAreas == null) {
                  this.emptyAreas = new ArrayList<>();
              }
-@@ -270,12 +256,12 @@
+-
+             this.emptyAreas.add(empty);
          }
  
          @Override
@@ -262,7 +325,7 @@
              GlyphInfo glyphInfo = glyph.info();
              boolean bold = style.isBold();
              TextColor styleColor = style.getColor();
-@@ -285,7 +271,7 @@
+@@ -289,56 +305,36 @@
              float effectX0 = position == 0 ? this.x - 1.0F : this.x;
              float shadowOffset = glyphInfo.getShadowOffset();
              float boldOffset = bold ? glyphInfo.getBoldOffset() : 0.0F;
@@ -271,38 +334,70 @@
              if (instance != null) {
                  this.addGlyph(instance);
              } else if (this.includeEmpty) {
-@@ -314,18 +300,16 @@
+                 this.addEmptyGlyph(new EmptyArea(this.x, this.y, advance, 7.0F, 9.0F, style));
+             }
+-
+             this.markBackground(this.x, this.y, advance);
+             if (style.isStrikethrough()) {
+-                this.addEffect(
+-                    Font.this.provider
+-                        .effect()
+-                        .createEffect(effectX0, this.y + 4.5F - 1.0F, this.x + advance, this.y + 4.5F, 0.01F, textColor, shadowColor, shadowOffset)
+-                );
++                this.addEffect(Font.this.provider.effect().createEffect(effectX0, this.y + 4.5F - 1.0F, this.x + advance, this.y + 4.5F, 0.01F, textColor, shadowColor, shadowOffset));
+             }
+-
+             if (style.isUnderlined()) {
+-                this.addEffect(
+-                    Font.this.provider
+-                        .effect()
+-                        .createEffect(effectX0, this.y + 9.0F - 1.0F, this.x + advance, this.y + 9.0F, 0.01F, textColor, shadowColor, shadowOffset)
+-                );
++                this.addEffect(Font.this.provider.effect().createEffect(effectX0, this.y + 9.0F - 1.0F, this.x + advance, this.y + 9.0F, 0.01F, textColor, shadowColor, shadowOffset));
+             }
+-
+             this.x += advance;
+             return true;
          }
  
          @Override
 -        public void visit(final Font.GlyphVisitor visitor) {
 +        public void visit(Font.GlyphVisitor visitor) {
              if (ARGB.alpha(this.backgroundColor) != 0) {
-                 visitor.acceptEffect(
-                     Font.this.provider
-                         .effect()
+-                visitor.acceptEffect(
+-                    Font.this.provider
+-                        .effect()
 -                        .createEffect(
 -                            this.backgroundLeft, this.backgroundTop, this.backgroundRight, this.backgroundBottom, -0.01F, this.backgroundColor, 0, 0.0F
 -                        )
-+                        .createEffect(this.backgroundLeft, this.backgroundTop, this.backgroundRight, this.backgroundBottom, -0.01F, this.backgroundColor, 0, 0.0F)
-                 );
+-                );
++                visitor.acceptEffect(Font.this.provider.effect().createEffect(this.backgroundLeft, this.backgroundTop, this.backgroundRight, this.backgroundBottom, -0.01F, this.backgroundColor, 0, 0.0F));
              }
- 
+-
 -            for (TextRenderable.Styled glyph : this.glyphs) {
 +            for (Styled glyph : this.glyphs) {
                  visitor.acceptGlyph(glyph);
              }
- 
-@@ -346,7 +330,7 @@
+-
+             if (this.effects != null) {
+                 for (TextRenderable effect : this.effects) {
+                     visitor.acceptEffect(effect);
+                 }
+             }
+-
+             if (this.emptyAreas != null) {
+                 for (EmptyArea emptyArea : this.emptyAreas) {
+                     visitor.acceptEmptyArea(emptyArea);
+@@ -350,7 +346,7 @@
              this.effects = null;
          }
  
 -        private int getTextColor(final @Nullable TextColor textColor) {
-+        private int getTextColor(TextColor textColor) {
++        private int getTextColor(@Nullable TextColor textColor) {
              if (textColor != null) {
                  int alpha = ARGB.alpha(this.color);
                  int rgb = textColor.getValue();
-@@ -356,7 +340,7 @@
+@@ -360,7 +356,7 @@
              }
          }
  
@@ -311,24 +406,24 @@
              Integer shadow = style.getShadowColor();
              if (shadow != null) {
                  float textAlpha = ARGB.alphaFloat(textColor);
-@@ -368,7 +352,7 @@
+@@ -372,7 +368,8 @@
          }
  
          @Override
 -        public @Nullable ScreenRectangle bounds() {
++        @Nullable
 +        public ScreenRectangle bounds() {
              if (!(this.left >= this.right) && !(this.top >= this.bottom)) {
                  int left = Mth.floor(this.left);
                  int top = Mth.floor(this.top);
-@@ -381,10 +365,9 @@
-         }
-     }
+@@ -387,8 +384,9 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface Provider {
 -        GlyphSource glyphs(FontDescription font);
-+        GlyphSource glyphs(FontDescription var1);
  
++        GlyphSource glyphs(FontDescription var1);
++
          EffectGlyph effect();
      }
 -}

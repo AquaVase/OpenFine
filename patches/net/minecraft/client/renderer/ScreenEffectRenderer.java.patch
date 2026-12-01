@@ -1,208 +1,167 @@
 --- a/net/minecraft/client/renderer/ScreenEffectRenderer.java
 +++ b/net/minecraft/client/renderer/ScreenEffectRenderer.java
-@@ -1,6 +1,6 @@
- package net.minecraft.client.renderer;
- 
--import com.mojang.blaze3d.platform.Lighting;
-+import com.mojang.blaze3d.platform.Lighting.Entry;
- import com.mojang.blaze3d.vertex.PoseStack;
- import com.mojang.blaze3d.vertex.VertexConsumer;
- import com.mojang.math.Axis;
-@@ -15,6 +15,7 @@
- import net.minecraft.client.resources.model.ModelBakery;
- import net.minecraft.client.resources.model.sprite.SpriteGetter;
- import net.minecraft.core.BlockPos;
+@@ -18,61 +18,65 @@
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
+ import org.joml.Matrix4f;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.player.LocalPlayer;
++import net.minecraft.core.BlockPos;
 +import net.minecraft.core.BlockPos.MutableBlockPos;
- import net.minecraft.resources.Identifier;
- import net.minecraft.tags.FluidTags;
- import net.minecraft.util.ARGB;
-@@ -25,23 +26,26 @@
- import net.minecraft.world.item.ItemStack;
- import net.minecraft.world.level.block.RenderShape;
- import net.minecraft.world.level.block.state.BlockState;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
-+import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
-+import net.minecraftforge.fluids.FluidType;
++import net.minecraft.util.ARGB;
++import net.minecraft.world.entity.player.Player;
++import net.minecraft.world.level.block.RenderShape;
++import net.minecraft.world.level.block.state.BlockState;
 +import net.optifine.Config;
 +import net.optifine.SmartAnimations;
-+import net.optifine.reflect.Reflector;
 +import net.optifine.shaders.Shaders;
 +import org.apache.commons.lang3.tuple.Pair;
- import org.joml.Matrix4f;
--import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ScreenEffectRenderer {
++
      private static final Identifier UNDERWATER_LOCATION = Identifier.withDefaultNamespace("textures/misc/underwater.png");
-     private final Minecraft minecraft;
++
+     private final GameRenderer gameRenderer;
++
      private final SpriteGetter sprites;
-     public static final int ITEM_ACTIVATION_ANIMATION_LENGTH = 40;
--    private @Nullable ItemStack itemActivationItem;
-+    private ItemStack itemActivationItem;
-     private int itemActivationTicks;
-     private float itemActivationOffX;
-     private float itemActivationOffY;
  
--    public ScreenEffectRenderer(final Minecraft minecraft, final SpriteGetter sprites) {
-+    public ScreenEffectRenderer(Minecraft minecraft, SpriteGetter sprites) {
-         this.minecraft = minecraft;
+-    public ScreenEffectRenderer(final GameRenderer gameRenderer, final SpriteGetter sprites) {
++    public ScreenEffectRenderer(GameRenderer gameRenderer, SpriteGetter sprites) {
+         this.gameRenderer = gameRenderer;
          this.sprites = sprites;
-     }
-@@ -55,14 +59,22 @@
-         }
      }
  
 -    public void submit(
--        final boolean isFirstPerson, final boolean isSleeping, final float partialTicks, final SubmitNodeCollector submitNodeCollector, final boolean hideGui
+-        final float partialTicks,
+-        final SubmitNodeCollector submitNodeCollector,
+-        final PlayerRenderState playerRenderState,
+-        final CameraRenderState cameraRenderState,
+-        final boolean hideGui
 -    ) {
-+    public void submit(boolean isFirstPerson, boolean isSleeping, float partialTicks, SubmitNodeCollector submitNodeCollector, boolean hideGui) {
++    public void submit(float partialTicks, SubmitNodeCollector submitNodeCollector, PlayerRenderState playerRenderState, CameraRenderState cameraRenderState, boolean hideGui) {
          PoseStack poseStack = new PoseStack();
-         Player player = this.minecraft.player;
-         if (isFirstPerson && !isSleeping) {
-             BlockState blockState = getViewBlockingState(player);
--            if (blockState != null) {
-+            boolean forgeRendered = false;
-+            if (Reflector.ForgeHooksClient_renderBlockOverlay.exists()) {
-+                Pair<BlockState, BlockPos> overlay = getOverlayBlock(player);
-+                if (overlay != null && overlay.getLeft() != null) {
-+                    Object overlayTypeBlock = Reflector.getFieldValue(Reflector.RenderBlockScreenEffectEvent_OverlayType_BLOCK);
-+                    forgeRendered = Reflector.ForgeHooksClient_renderBlockOverlay
-+                        .callBoolean(player, poseStack, overlayTypeBlock, overlay.getLeft(), overlay.getRight());
-+                }
+         AvatarRenderState avatarRenderState = playerRenderState.avatarRenderState;
+         if (!cameraRenderState.entityRenderState.isSleeping && playerRenderState.hasPlayer && avatarRenderState != null) {
+             if (playerRenderState.blockOverlay != null) {
+-                submitBlockSprite(
+-                    playerRenderState.blockOverlay.atlasLocation(),
+-                    playerRenderState.blockOverlay.u0(),
+-                    playerRenderState.blockOverlay.v0(),
+-                    playerRenderState.blockOverlay.u1(),
+-                    playerRenderState.blockOverlay.v1(),
+-                    poseStack,
+-                    submitNodeCollector,
+-                    -15132391
+-                );
++                var player = Minecraft.getInstance().player;
++                var overlay = getOverlayBlock(player);
++                boolean rendered = overlay != null && net.optifine.reflect.Reflector.ForgeHooksClient_renderBlockOverlay.exists()
++                    && net.optifine.reflect.Reflector.ForgeHooksClient_renderBlockOverlay.callBoolean(player, poseStack,
++                        net.optifine.reflect.Reflector.getFieldValue(net.optifine.reflect.Reflector.RenderBlockScreenEffectEvent_OverlayType_BLOCK), overlay.getLeft(), overlay.getRight());
++                if (!rendered) {
++                    if (SmartAnimations.isActive() && overlay != null) SmartAnimations.spriteRendered(Minecraft.getInstance().getModelManager().getBlockStateModelSet().getParticleMaterial(overlay.getLeft()).sprite());
++                    submitBlockSprite(playerRenderState.blockOverlay.atlasLocation(), playerRenderState.blockOverlay.u0(), playerRenderState.blockOverlay.v0(), playerRenderState.blockOverlay.u1(), playerRenderState.blockOverlay.v1(), poseStack, submitNodeCollector, -15132391);
+             }
+-
 +            }
-+
-+            if (blockState != null && !forgeRendered) {
-                 BlockStateModelSet blockStateModelSet = this.minecraft.getModelManager().getBlockStateModelSet();
-                 TextureAtlasSprite sprite = blockStateModelSet.getParticleMaterial(blockState).sprite();
-                 submitBlockSprite(sprite, poseStack, submitNodeCollector, -15132391);
-@@ -70,10 +82,17 @@
- 
-             if (!this.minecraft.player.isSpectator()) {
-                 if (this.minecraft.player.isEyeInFluid(FluidTags.WATER)) {
-+                    if (!Reflector.ForgeHooksClient_renderWaterOverlay.callBoolean(player, poseStack)) {
-                     submitWater(this.minecraft, poseStack, submitNodeCollector);
+             if (cameraRenderState.isFirstPerson && !avatarRenderState.isSpectator) {
+-                if (playerRenderState.waterOverlay != null) {
++                if (playerRenderState.waterOverlay != null && !net.optifine.reflect.Reflector.ForgeHooksClient_renderWaterOverlay.callBoolean(Minecraft.getInstance().player, poseStack)) {
+                     submitWater(playerRenderState.waterOverlay, poseStack, submitNodeCollector);
                  }
-+                } else if (Reflector.IForgeEntity_getEyeInFluidType.exists()) {
-+                    FluidType eyeFluidType = (FluidType)Reflector.call(player, Reflector.IForgeEntity_getEyeInFluidType);
-+                    if (!eyeFluidType.isAir()) {
-+                        IClientFluidTypeExtensions.of(eyeFluidType).renderOverlay(this.minecraft, poseStack, submitNodeCollector);
-+                    }
-+                }
- 
--                if (this.minecraft.player.isOnFire()) {
-+                if (this.minecraft.player.isOnFire() && !Reflector.ForgeHooksClient_renderFireOverlay.callBoolean(player, poseStack)) {
+-
+-                if (playerRenderState.isOnFire) {
++                if (playerRenderState.isOnFire && !net.optifine.reflect.Reflector.ForgeHooksClient_renderFireOverlay.callBoolean(Minecraft.getInstance().player, poseStack)) {
                      TextureAtlasSprite fireSprite = this.sprites.get(ModelBakery.FIRE_1);
++                    if (SmartAnimations.isActive()) SmartAnimations.spriteRendered(fireSprite);
                      submitFire(poseStack, submitNodeCollector, fireSprite);
                  }
-@@ -85,7 +104,7 @@
-         }
-     }
- 
--    private void renderItemActivationAnimation(final PoseStack poseStack, final float partialTicks, final SubmitNodeCollector submitNodeCollector) {
-+    private void renderItemActivationAnimation(PoseStack poseStack, float partialTicks, SubmitNodeCollector submitNodeCollector) {
-         if (this.itemActivationItem != null && this.itemActivationTicks > 0) {
-             int tick = 40 - this.itemActivationTicks;
-             float scale = (tick + partialTicks) / 40.0F;
-@@ -104,7 +123,7 @@
-             poseStack.mulPose(Axis.YP.rotationDegrees(900.0F * Mth.abs(Mth.sin(piScale))));
-             poseStack.mulPose(Axis.XP.rotationDegrees(6.0F * Mth.cos(scale * 8.0F)));
-             poseStack.mulPose(Axis.ZP.rotationDegrees(6.0F * Mth.cos(scale * 8.0F)));
--            this.minecraft.gameRenderer.lighting().setupFor(Lighting.Entry.ITEMS_3D);
-+            this.minecraft.gameRenderer.lighting().setupFor(Entry.ITEMS_3D);
-             ItemStackRenderState itemState = new ItemStackRenderState();
-             this.minecraft.getItemModelResolver().updateForTopItem(itemState, this.itemActivationItem, ItemDisplayContext.FIXED, this.minecraft.level, null, 0);
-             itemState.submit(poseStack, submitNodeCollector, 15728880, OverlayTexture.NO_OVERLAY, 0);
-@@ -116,19 +135,24 @@
-         this.itemActivationItem = null;
-     }
- 
--    public void displayItemActivation(final ItemStack itemStack, final RandomSource random) {
-+    public void displayItemActivation(ItemStack itemStack, RandomSource random) {
-         this.itemActivationItem = itemStack;
-         this.itemActivationTicks = 40;
-         this.itemActivationOffX = random.nextFloat() * 2.0F - 1.0F;
-         this.itemActivationOffY = random.nextFloat() * 2.0F - 1.0F;
-     }
- 
--    private static @Nullable BlockState getViewBlockingState(final Player player) {
-+    private static BlockState getViewBlockingState(Player player) {
-+        Pair<BlockState, BlockPos> overlay = getOverlayBlock(player);
-+        return overlay == null ? null : overlay.getLeft();
-+    }
-+
-+    private static Pair<BlockState, BlockPos> getOverlayBlock(Player player) {
-         if (player.noPhysics) {
-             return null;
-         }
- 
--        BlockPos.MutableBlockPos testPos = new BlockPos.MutableBlockPos();
-+        MutableBlockPos testPos = new MutableBlockPos();
- 
-         for (int i = 0; i < 8; i++) {
-             testPos.set(
-@@ -138,16 +162,18 @@
-             );
-             BlockState blockState = player.level().getBlockState(testPos);
-             if (blockState.getRenderShape() != RenderShape.INVISIBLE && blockState.isViewBlocking(player.level(), testPos)) {
--                return blockState;
-+                return Pair.of(blockState, testPos.immutable());
              }
          }
+-
+         if (!hideGui) {
+             this.renderItemActivationAnimation(playerRenderState, poseStack, partialTicks, submitNodeCollector);
+         }
+     }
  
-         return null;
+-    private void renderItemActivationAnimation(
+-        final PlayerRenderState playerRenderState, final PoseStack poseStack, final float partialTicks, final SubmitNodeCollector submitNodeCollector
+-    ) {
++    private void renderItemActivationAnimation(PlayerRenderState playerRenderState, PoseStack poseStack, float partialTicks, SubmitNodeCollector submitNodeCollector) {
+         PlayerRenderState.ItemActivationRenderState itemActivation = playerRenderState.itemActivation;
+         if (itemActivation != null) {
+             int tick = 40 - itemActivation.ticks;
+@@ -82,7 +86,7 @@
+             float smoothScale = 10.25F * tc * ts - 24.95F * ts * ts + 25.5F * tc - 13.8F * ts + 4.0F * scale;
+             float piScale = smoothScale * (float) Math.PI;
+             WindowRenderState windowState = this.gameRenderer.gameRenderState().windowRenderState;
+-            float aspectRatio = (float)windowState.width / windowState.height;
++            float aspectRatio = (float) windowState.width / windowState.height;
+             float offX = itemActivation.offX * 0.3F * aspectRatio;
+             float offY = itemActivation.offY * 0.3F;
+             poseStack.pushPose();
+@@ -98,48 +102,22 @@
+         }
      }
  
 -    private static void submitBlockSprite(
--        final TextureAtlasSprite sprite, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final int color
+-        final Identifier atlasLocation,
+-        final float u0,
+-        final float v0,
+-        final float u1,
+-        final float v1,
+-        final PoseStack poseStack,
+-        final SubmitNodeCollector submitNodeCollector,
+-        final int color
 -    ) {
-+    private static void submitBlockSprite(TextureAtlasSprite sprite, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int color) {
-+        if (SmartAnimations.isActive()) {
-+            SmartAnimations.spriteRendered(sprite);
-+        }
-+
-         submitNodeCollector.submitCustomGeometry(
-             poseStack,
-             RenderTypes.blockScreenEffect(sprite.atlasLocation()),
-@@ -155,20 +181,34 @@
-         );
+-        submitNodeCollector.submitCustomGeometry(
+-            poseStack,
+-            RenderTypes.blockScreenEffect(atlasLocation),
+-            (pose, builder) -> buildQuad(builder, pose.pose(), -1.0F, -1.0F, 1.0F, 1.0F, -0.5F, u1, v1, u0, v0, color)
+-        );
++    private static void submitBlockSprite(Identifier atlasLocation, float u0, float v0, float u1, float v1, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int color) {
++        submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.blockScreenEffect(atlasLocation), (pose, builder) -> buildQuad(builder, pose.pose(), -1.0F, -1.0F, 1.0F, 1.0F, -0.5F, u1, v1, u0, v0, color));
      }
  
--    private static void submitWater(final Minecraft minecraft, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector) {
-+    private static void submitWater(Minecraft minecraft, PoseStack poseStack, SubmitNodeCollector submitNodeCollector) {
-+        renderFluid(minecraft, poseStack, submitNodeCollector, UNDERWATER_LOCATION);
-+    }
-+
-+    public static void renderFluid(Minecraft minecraft, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, Identifier textureIn) {
-+        if (!Config.isShaders() || Shaders.isUnderwaterOverlay()) {
-+            if (SmartAnimations.isActive()) {
-+                SmartAnimations.textureRendered(minecraft.getTextureManager().getTexture(textureIn).getGlTextureId());
-+            }
-+
-         LocalPlayer player = minecraft.player;
-         BlockPos pos = BlockPos.containing(player.getEyePosition());
-         float brightness = Lightmap.getBrightness(player.level().dimensionType(), player.level().getMaxLocalRawBrightness(pos));
-         int color = ARGB.colorFromFloat(0.1F, brightness, brightness, brightness);
-         float u0 = -player.getYRot() / 64.0F;
-         float v0 = player.getXRot() / 64.0F;
--        submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.blockScreenEffect(UNDERWATER_LOCATION), (pose, builder) -> {
-+            submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.blockScreenEffect(textureIn), (pose, builder) -> {
-             float uvSize = 4.0F;
-             buildQuad(builder, pose.pose(), -1.0F, -1.0F, 1.0F, 1.0F, -0.5F, u0 + 4.0F, v0 + 4.0F, u0, v0, color);
-         });
-     }
-+    }
+-    private static void submitWater(final PlayerRenderState.WaterOverlay waterOverlay, final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector) {
+-        submitNodeCollector.submitCustomGeometry(
+-            poseStack,
+-            RenderTypes.blockScreenEffect(UNDERWATER_LOCATION),
+-            (pose, builder) -> {
++    private static void submitWater(PlayerRenderState.WaterOverlay waterOverlay, PoseStack poseStack, SubmitNodeCollector submitNodeCollector) {
++        if (Config.isShaders() && !Shaders.isUnderwaterOverlay()) return;
++        if (SmartAnimations.isActive()) {
++            SmartAnimations.textureRendered(Minecraft.getInstance().getTextureManager().getTexture(UNDERWATER_LOCATION).getGlTextureId());
++        }
++        submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.blockScreenEffect(UNDERWATER_LOCATION), (pose, builder) -> {
+                 float uvSize = 4.0F;
+-                buildQuad(
+-                    builder,
+-                    pose.pose(),
+-                    -1.0F,
+-                    -1.0F,
+-                    1.0F,
+-                    1.0F,
+-                    -0.5F,
+-                    waterOverlay.uOffset() + 4.0F,
+-                    waterOverlay.vOffset() + 4.0F,
+-                    waterOverlay.uOffset(),
+-                    waterOverlay.vOffset(),
+-                    waterOverlay.color()
+-                );
++            buildQuad(builder, pose.pose(), -1.0F, -1.0F, 1.0F, 1.0F, -0.5F, waterOverlay.uOffset() + 4.0F, waterOverlay.vOffset() + 4.0F, waterOverlay.uOffset(), waterOverlay.vOffset(), waterOverlay.color());
++        });
+             }
+-        );
+-    }
  
 -    private static void submitFire(final PoseStack poseStack, final SubmitNodeCollector submitNodeCollector, final TextureAtlasSprite sprite) {
 +    private static void submitFire(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, TextureAtlasSprite sprite) {
-+        if (SmartAnimations.isActive()) {
-+            SmartAnimations.spriteRendered(sprite);
-+        }
-+
          submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.fireScreenEffect(sprite.atlasLocation()), (basePose, builder) -> {
              Matrix4f pose = new Matrix4f();
              pose.set(basePose.pose());
-@@ -182,42 +222,23 @@
+@@ -153,42 +131,52 @@
          });
      }
  
@@ -212,7 +171,7 @@
          buildSpriteQuad(builder, pose, sprite, -0.5F, -0.5F, 0.5F, 0.5F, -0.5F, -436207617);
      }
  
-     private static void buildSpriteQuad(
+-    private static void buildSpriteQuad(
 -        final VertexConsumer builder,
 -        final Matrix4f pose,
 -        final TextureAtlasSprite sprite,
@@ -222,12 +181,12 @@
 -        final float y1,
 -        final float z,
 -        final int color
-+        VertexConsumer builder, Matrix4f pose, TextureAtlasSprite sprite, float x0, float y0, float x1, float y1, float z, int color
-     ) {
+-    ) {
++    private static void buildSpriteQuad(VertexConsumer builder, Matrix4f pose, TextureAtlasSprite sprite, float x0, float y0, float x1, float y1, float z, int color) {
          buildQuad(builder, pose, x0, y0, x1, y1, z, sprite.getU1(), sprite.getV1(), sprite.getU0(), sprite.getV0(), color);
      }
  
-     private static void buildQuad(
+-    private static void buildQuad(
 -        final VertexConsumer builder,
 -        final Matrix4f pose,
 -        final float x0,
@@ -240,8 +199,8 @@
 -        final float u1,
 -        final float v1,
 -        final int color
-+        VertexConsumer builder, Matrix4f pose, float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, int color
-     ) {
+-    ) {
++    private static void buildQuad(VertexConsumer builder, Matrix4f pose, float x0, float y0, float x1, float y1, float z, float u0, float v0, float u1, float v1, int color) {
          builder.addVertex(pose, x0, y0, z).setUv(u0, v0).setColor(color);
          builder.addVertex(pose, x1, y0, z).setUv(u1, v0).setColor(color);
          builder.addVertex(pose, x1, y1, z).setUv(u1, v1).setColor(color);
@@ -249,4 +208,37 @@
      }
 -}
 \ No newline at end of file
++
++    private static Pair<BlockState, BlockPos> getOverlayBlock(Player player) {
++        if (player.noPhysics) {
++            return null;
++        }
++        MutableBlockPos testPos = new MutableBlockPos();
++        for (int i = 0; i < 8; i++) {
++            testPos.set(player.getX() + ((i >> 0) % 2 - 0.5F) * player.getBbWidth() * 0.8F, player.getEyeY() + ((i >> 1) % 2 - 0.5F) * 0.1F * player.getScale(), player.getZ() + ((i >> 2) % 2 - 0.5F) * player.getBbWidth() * 0.8F);
++            BlockState blockState = player.level().getBlockState(testPos);
++            if (blockState.getRenderShape() != RenderShape.INVISIBLE && blockState.isViewBlocking(player.level(), testPos, player.getBoundingBox())) {
++                return Pair.of(blockState, testPos.immutable());
++            }
++        }
++        return null;
++    }
++
++    public static void renderFluid(Minecraft minecraft, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, Identifier textureIn) {
++        if (!Config.isShaders() || Shaders.isUnderwaterOverlay()) {
++            if (SmartAnimations.isActive()) {
++                SmartAnimations.textureRendered(minecraft.getTextureManager().getTexture(textureIn).getGlTextureId());
++            }
++            LocalPlayer player = minecraft.player;
++            BlockPos pos = BlockPos.containing(player.getEyePosition());
++            float brightness = Lightmap.getBrightness(player.level().dimensionType(), player.level().getMaxLocalRawBrightness(pos));
++            int color = ARGB.colorFromFloat(0.1F, brightness, brightness, brightness);
++            float u0 = -player.getYRot() / 64.0F;
++            float v0 = player.getXRot() / 64.0F;
++            submitNodeCollector.submitCustomGeometry(poseStack, RenderTypes.blockScreenEffect(textureIn), (pose, builder) -> {
++                float uvSize = 4.0F;
++                buildQuad(builder, pose.pose(), -1.0F, -1.0F, 1.0F, 1.0F, -0.5F, u0 + 4.0F, v0 + 4.0F, u0, v0, color);
++            });
++        }
++    }
 +}

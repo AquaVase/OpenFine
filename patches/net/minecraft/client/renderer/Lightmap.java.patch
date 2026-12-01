@@ -1,16 +1,16 @@
 --- a/net/minecraft/client/renderer/Lightmap.java
 +++ b/net/minecraft/client/renderer/Lightmap.java
-@@ -4,6 +4,7 @@
- import com.mojang.blaze3d.buffers.GpuBufferSlice;
+@@ -2,6 +2,7 @@
+ 
  import com.mojang.blaze3d.buffers.Std140Builder;
  import com.mojang.blaze3d.buffers.Std140SizeCalculator;
 +import com.mojang.blaze3d.platform.NativeImage;
- import com.mojang.blaze3d.systems.CommandEncoder;
- import com.mojang.blaze3d.systems.GpuDevice;
- import com.mojang.blaze3d.systems.RenderPass;
-@@ -11,17 +12,21 @@
- import com.mojang.blaze3d.textures.GpuTexture;
- import com.mojang.blaze3d.textures.GpuTextureView;
+ import com.mojang.blaze3d.systems.RenderSystem;
+ import com.mojang.renderpearl.api.GpuFormat;
+ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+@@ -11,42 +12,67 @@
+ import com.mojang.renderpearl.api.textures.GpuTexture;
+ import com.mojang.renderpearl.api.textures.GpuTextureView;
  import java.util.Optional;
 +import net.minecraft.client.Minecraft;
  import net.minecraft.client.renderer.state.LightmapRenderState;
@@ -23,28 +23,53 @@
  import net.minecraft.util.profiling.ProfilerFiller;
 +import net.minecraft.world.effect.MobEffects;
  import net.minecraft.world.level.dimension.DimensionType;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
  import org.joml.Vector4fc;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class Lightmap implements AutoCloseable {
++
      public static final int TEXTURE_SIZE = 16;
++
      private static final Vector4fc CLEAR_COLOR = ARGB.vector4fFromARGB32(-1);
-@@ -40,13 +45,29 @@
+-    private static final int LIGHTMAP_UBO_SIZE = new Std140SizeCalculator()
+-        .putFloat()
+-        .putFloat()
+-        .putFloat()
+-        .putFloat()
+-        .putFloat()
+-        .putFloat()
+-        .putVec3()
+-        .putVec3()
+-        .putVec3()
+-        .putVec3()
+-        .get();
++
++    private static final int LIGHTMAP_UBO_SIZE = new Std140SizeCalculator().putFloat().putFloat().putFloat().putFloat().putFloat().putFloat().putVec3().putVec3().putVec3().putVec3().get();
++
      private final GpuTexture texture;
++
      private final GpuTextureView textureView;
++
      private final MappableRingBuffer ubo;
-+    private boolean custom = false;
-+    public static final int MAX_BRIGHTNESS = LightCoordsUtil.pack(15, 15);
-+    public static final int VANILLA_EMISSIVE_BRIGHTNESS = 15794417;
-+    private final DynamicTexture dynamicTexture;
-+    private final NativeImage dynamicImage;
-+    private final DynamicTexture whiteTexture;
-+    public static final Identifier LIGHTMAP_LOCATION = Identifier.withDefaultNamespace("dynamic/light_map_1");
  
++    private boolean custom = false;
++
++    public static final int MAX_BRIGHTNESS = LightCoordsUtil.pack(15, 15);
++
++    public static final int VANILLA_EMISSIVE_BRIGHTNESS = 15794417;
++
++    private final DynamicTexture dynamicTexture;
++
++    private final NativeImage dynamicImage;
++
++    private final DynamicTexture whiteTexture;
++
++    public static final Identifier LIGHTMAP_LOCATION = Identifier.withDefaultNamespace("dynamic/light_map_1");
++
      public Lightmap() {
          GpuDevice device = RenderSystem.getDevice();
 +        this.dynamicTexture = new DynamicTexture("Lightmap", 16, 16, true);
@@ -64,7 +89,7 @@
      }
  
      public GpuTextureView getTextureView() {
-@@ -58,12 +79,33 @@
+@@ -58,43 +84,60 @@
          this.texture.close();
          this.textureView.close();
          this.ubo.close();
@@ -94,12 +119,33 @@
 +                    return;
 +                }
 +            }
-+
 +            this.custom = false;
              CommandEncoder commandEncoder = RenderSystem.getDevice().createCommandEncoder();
- 
+-
              try (GpuBufferSlice.MappedView view = this.ubo.currentBuffer().map(false, true)) {
-@@ -92,9 +134,19 @@
+-                Std140Builder.intoBuffer(view.data())
+-                    .putFloat(renderState.skyFactor)
+-                    .putFloat(renderState.blockFactor)
+-                    .putFloat(renderState.nightVisionEffectIntensity)
+-                    .putFloat(renderState.darknessEffectScale)
+-                    .putFloat(renderState.bossOverlayWorldDarkening)
+-                    .putFloat(renderState.brightness)
+-                    .putVec3(renderState.blockLightTint)
+-                    .putVec3(renderState.skyLightColor)
+-                    .putVec3(renderState.ambientColor)
+-                    .putVec3(renderState.nightVisionColor);
++                Std140Builder.intoBuffer(view.data()).putFloat(renderState.skyFactor).putFloat(renderState.blockFactor).putFloat(renderState.nightVisionEffectIntensity).putFloat(renderState.darknessEffectScale).putFloat(renderState.bossOverlayWorldDarkening).putFloat(renderState.brightness).putVec3(renderState.blockLightTint).putVec3(renderState.skyLightColor).putVec3(renderState.ambientColor).putVec3(renderState.nightVisionColor);
+             }
+-
+             try (RenderPass renderPass = commandEncoder.createRenderPass(() -> "Update light", this.textureView, Optional.empty())) {
+                 renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.LIGHTMAP));
+                 RenderSystem.bindDefaultUniforms(renderPass);
+                 renderPass.setUniform("LightmapInfo", this.ubo.currentBuffer());
+                 renderPass.draw(3, 1, 0, 0);
+             }
+-
+             this.ubo.rotate();
+             profiler.pop();
          }
      }
  

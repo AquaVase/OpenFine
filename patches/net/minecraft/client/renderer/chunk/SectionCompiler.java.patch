@@ -1,14 +1,15 @@
 --- a/net/minecraft/client/renderer/chunk/SectionCompiler.java
 +++ b/net/minecraft/client/renderer/chunk/SectionCompiler.java
-@@ -6,6 +6,7 @@
- import com.mojang.blaze3d.vertex.MeshData;
+@@ -6,13 +6,15 @@
  import com.mojang.blaze3d.vertex.VertexSorting;
+ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
  import java.util.ArrayList;
 +import java.util.BitSet;
  import java.util.EnumMap;
  import java.util.List;
- import java.util.Map;
-@@ -13,6 +14,7 @@
+-import java.util.Map;
+ import java.util.Map.Entry;
++import java.util.Map;
  import net.minecraft.CrashReport;
  import net.minecraft.CrashReportCategory;
  import net.minecraft.ReportedException;
@@ -16,13 +17,10 @@
  import net.minecraft.client.color.block.BlockColors;
  import net.minecraft.client.renderer.SectionBufferBuilderPack;
  import net.minecraft.client.renderer.block.BlockModelLighter;
-@@ -27,24 +29,25 @@
- import net.minecraft.world.level.block.entity.BlockEntity;
- import net.minecraft.world.level.block.state.BlockState;
+@@ -29,23 +31,33 @@
  import net.minecraft.world.level.material.FluidState;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.BlockPosM;
 +import net.optifine.Config;
 +import net.optifine.override.ChunkCacheOF;
@@ -30,44 +28,52 @@
 +import net.optifine.render.RegionLayerRenderer;
 +import net.optifine.render.RenderEnv;
 +import net.optifine.shaders.Shaders;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class SectionCompiler {
++
      private final boolean ambientOcclusion;
++
      private final boolean cutoutLeaves;
++
      private final BlockStateModelSet blockModelSet;
++
      private final FluidStateModelSet fluidModelSet;
++
      private final BlockColors blockColors;
-+    protected SectionRenderDispatcher sectionRenderDispatcher;
-+    public static final boolean FORGE = Reflector.ForgeHooksClient.exists();
  
-     public SectionCompiler(
+-    public SectionCompiler(
 -        final boolean ambientOcclusion,
 -        final boolean cutoutLeaves,
 -        final BlockStateModelSet blockModelSet,
 -        final FluidStateModelSet fluidModelSet,
 -        final BlockColors blockColors
-+        boolean ambientOcclusion, boolean cutoutLeaves, BlockStateModelSet blockModelSet, FluidStateModelSet fluidModelSet, BlockColors blockColors
-     ) {
+-    ) {
++    protected SectionRenderDispatcher sectionRenderDispatcher;
++
++    public static final boolean FORGE = Reflector.ForgeHooksClient.exists();
++
++    public SectionCompiler(boolean ambientOcclusion, boolean cutoutLeaves, BlockStateModelSet blockModelSet, FluidStateModelSet fluidModelSet, BlockColors blockColors) {
          this.ambientOcclusion = ambientOcclusion;
          this.cutoutLeaves = cutoutLeaves;
-@@ -53,28 +56,51 @@
+         this.blockModelSet = blockModelSet;
+@@ -53,60 +65,75 @@
          this.blockColors = blockColors;
      }
  
+-    public SectionCompiler.Results compile(
+-        final SectionPos sectionPos, final RenderSectionRegion region, final VertexSorting vertexSorting, final SectionBufferBuilderPack builders
+-    ) {
 +    public SectionCompiler.Results compile(SectionPos sectionPos, RenderSectionRegion region, VertexSorting vertexSorting, SectionBufferBuilderPack builders) {
 +        ChunkCacheOF chunkCacheOF = region.makeChunkCacheOF();
 +        return this.compile(sectionPos, chunkCacheOF, vertexSorting, builders, 0, 0, 0);
 +    }
 +
-     public SectionCompiler.Results compile(
--        final SectionPos sectionPos, final RenderSectionRegion region, final VertexSorting vertexSorting, final SectionBufferBuilderPack builders
-+        SectionPos sectionPos, ChunkCacheOF region, VertexSorting vertexSorting, SectionBufferBuilderPack builders, int regionDX, int regionDY, int regionDZ
-     ) {
++    public SectionCompiler.Results compile(SectionPos sectionPos, ChunkCacheOF region, VertexSorting vertexSorting, SectionBufferBuilderPack builders, int regionDX, int regionDY, int regionDZ) {
 +        if (FORGE) {
 +            Minecraft.getInstance().level.getModelDataManager().getAt(sectionPos);
 +        }
-+
          SectionCompiler.Results results = new SectionCompiler.Results();
          BlockPos minPos = sectionPos.origin();
          BlockPos maxPos = minPos.offset(15, 15, 15);
@@ -89,7 +95,6 @@
 +                    y += regionDY;
 +                    z += regionDZ;
 +                }
-+
              BufferBuilder builder = this.getOrBeginLayer(startedLayers, builders, quad.materialInfo().layer());
              builder.putBlockBakedQuad(x, y, z, quad, instance);
          };
@@ -101,14 +106,23 @@
              builder.putBlockBakedQuad(x, y, z, quad, instance);
          };
          FluidRenderer.Output fluidOutput = layerx -> this.getOrBeginLayer(startedLayers, builders, layerx);
- 
+-
 -        for (BlockPos pos : BlockPos.betweenClosed(minPos, maxPos)) {
 +            for (BlockPosM pos : BlockPosM.betweenClosedM(minPos, maxPos)) {
              BlockState blockState = region.getBlockState(pos);
              if (!blockState.isAir()) {
                  try {
-@@ -91,10 +117,25 @@
- 
+                     if (blockState.isSolidRender()) {
+                         visGraph.setOpaque(pos);
+                     }
+-
+                     if (blockState.hasBlockEntity()) {
+                         BlockEntity blockEntity = region.getBlockEntity(pos);
+                         if (blockEntity != null) {
+                             this.handleBlockEntity(results, blockEntity);
+                         }
+                     }
+-
                      FluidState fluidState = blockState.getFluidState();
                      if (!fluidState.isEmpty()) {
 +                            RenderEnv renderEnv = fluidRenderer.getRenderEnv(blockState, pos);
@@ -116,41 +130,42 @@
 +                            region.setRenderEnv(renderEnv);
                          fluidRenderer.tesselate(region, pos, fluidOutput, blockState, fluidState);
                      }
- 
+-
                      if (blockState.getRenderShape() == RenderShape.MODEL) {
+-                        blockRenderer.tesselateBlock(
+-                            ModelBlockRenderer.forceOpaque(this.cutoutLeaves, blockState) ? opaqueQuadOutput : quadOutput,
+-                            SectionPos.sectionRelative(pos.getX()),
+-                            SectionPos.sectionRelative(pos.getY()),
+-                            SectionPos.sectionRelative(pos.getZ()),
+-                            region,
+-                            pos,
+-                            blockState,
+-                            this.blockModelSet.get(blockState),
+-                            blockState.getSeed(pos)
+-                        );
 +                            RenderEnv renderEnv = blockRenderer.getRenderEnv(blockState, pos);
 +                            renderEnv.setCompileParams(this, startedLayers, builders);
 +                            region.setRenderEnv(renderEnv);
 +                            if (shadersMidBlock) {
-+                                blockRenderer.setMidBlock(
-+                                    0.5F + regionDX + SectionPos.sectionRelative(pos.getX()),
-+                                    0.5F + regionDY + SectionPos.sectionRelative(pos.getY()),
-+                                    0.5F + regionDZ + SectionPos.sectionRelative(pos.getZ())
-+                                );
-+                            }
-+
-+                            long randomSeed = !Config.isAlternateBlocks() ? 0L : blockState.getSeed(pos);
-                         blockRenderer.tesselateBlock(
-                             ModelBlockRenderer.forceOpaque(this.cutoutLeaves, blockState) ? opaqueQuadOutput : quadOutput,
-                             SectionPos.sectionRelative(pos.getX()),
-@@ -104,7 +145,7 @@
-                             pos,
-                             blockState,
-                             this.blockModelSet.get(blockState),
--                            blockState.getSeed(pos)
-+                                randomSeed
-                         );
++                                blockRenderer.setMidBlock(0.5F + regionDX + SectionPos.sectionRelative(pos.getX()), 0.5F + regionDY + SectionPos.sectionRelative(pos.getY()), 0.5F + regionDZ + SectionPos.sectionRelative(pos.getZ()));
                      }
++                            long randomSeed = !Config.isAlternateBlocks() ? 0L : blockState.getSeed(pos);
++                            blockRenderer.tesselateBlock(ModelBlockRenderer.forceOpaque(this.cutoutLeaves, blockState) ? opaqueQuadOutput : quadOutput, SectionPos.sectionRelative(pos.getX()), SectionPos.sectionRelative(pos.getY()), SectionPos.sectionRelative(pos.getZ()), region, pos, blockState, this.blockModelSet.get(blockState), randomSeed);
++                        }
                  } catch (Throwable t) {
-@@ -118,47 +159,62 @@
- 
+                     CrashReport report = CrashReport.forThrowable(t, "Tesselating block in world");
+                     CrashReportCategory category = report.addCategory("Block being tesselated");
+@@ -115,50 +142,67 @@
+                 }
+             }
+         }
+-
          for (Entry<ChunkSectionLayer, BufferBuilder> entry : startedLayers.entrySet()) {
              ChunkSectionLayer layer = entry.getKey();
 +                BufferBuilder bufferBuilder = entry.getValue();
 +                if (bufferBuilder.animatedSprites != null && !bufferBuilder.animatedSprites.isEmpty()) {
-+                    results.setAnimatedSprites(layer, (BitSet)bufferBuilder.animatedSprites.clone());
++                    results.setAnimatedSprites(layer, (BitSet) bufferBuilder.animatedSprites.clone());
 +                }
-+
              MeshData mesh = entry.getValue().build();
              if (mesh != null) {
 +                    results.renderedLayers.put(layer, mesh);
@@ -161,7 +176,7 @@
 -                results.renderedLayers.put(layer, mesh);
              }
          }
- 
+-
 -        BlockModelLighter.clearCache();
          results.visibilitySet = visGraph.resolve();
          return results;
@@ -188,7 +203,7 @@
 +            builder = new BufferBuilder(buffer, PrimitiveTopology.QUADS, layer.vertexFormat(), null, layer);
              startedLayers.put(layer, builder);
          }
- 
+-
          return builder;
      }
  
@@ -197,15 +212,19 @@
          results.blockEntities.add(blockEntity);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public static final class Results {
++
          public final List<BlockEntity> blockEntities = new ArrayList<>();
++
          public final Map<ChunkSectionLayer, MeshData> renderedLayers = new EnumMap<>(ChunkSectionLayer.class);
++
          public VisibilitySet visibilitySet = new VisibilitySet();
--        public MeshData.@Nullable SortState transparencyState;
-+        public MeshData.SortState transparencyState;
-+        public BitSet[] animatedSprites = new BitSet[ChunkSectionLayer.VALUES.length];
++
+         public MeshData.@Nullable SortState transparencyState;
  
++        public BitSet[] animatedSprites = new BitSet[ChunkSectionLayer.VALUES.length];
++
 +        public void setAnimatedSprites(ChunkSectionLayer layer, BitSet animatedSprites) {
 +            this.animatedSprites[layer.ordinal()] = animatedSprites;
 +        }

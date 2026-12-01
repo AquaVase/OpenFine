@@ -36,13 +36,14 @@ public class ShaderOptionVariable extends ShaderOption {
 
     @Override
     public boolean matchesLine(String line) {
+        if (!line.contains(this.getName())) return false;
         Matcher m = PATTERN_VARIABLE.matcher(line);
         if (!m.matches()) {
             return false;
         }
 
         String defName = m.group(1);
-        return defName.matches(this.getName());
+        return defName.equals(this.getName());
     }
 
     public static ShaderOption parseOption(String line, String path) {

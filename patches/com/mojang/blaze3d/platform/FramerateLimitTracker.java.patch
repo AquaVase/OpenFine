@@ -1,18 +1,28 @@
 --- a/com/mojang/blaze3d/platform/FramerateLimitTracker.java
 +++ b/com/mojang/blaze3d/platform/FramerateLimitTracker.java
-@@ -4,10 +4,7 @@
- import net.minecraft.client.Minecraft;
- import net.minecraft.client.Options;
- import net.minecraft.util.Util;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -9,30 +9,51 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class FramerateLimitTracker {
++
      private static final int OUT_OF_LEVEL_MENU_LIMIT = 60;
++
      private static final int ICONIFIED_WINDOW_LIMIT = 10;
-@@ -20,13 +17,20 @@
++
+     private static final int AFK_LIMIT = 30;
++
+     private static final int LONG_AFK_LIMIT = 10;
++
+     private static final long AFK_THRESHOLD_MS = 60000L;
++
+     private static final long LONG_AFK_THRESHOLD_MS = 600000L;
++
+     private final Options options;
++
+     private final Minecraft minecraft;
++
      private int framerateLimit;
++
      private long latestInputTime;
  
 -    public FramerateLimitTracker(final Options options, final Minecraft minecraft) {
@@ -23,30 +33,50 @@
      }
  
      public int getFramerateLimit() {
+-        return switch (this.getThrottleReason()) {
+-            case NONE -> this.framerateLimit;
+-            case WINDOW_ICONIFIED -> 10;
+-            case LONG_AFK -> 10;
+-            case SHORT_AFK -> Math.min(this.framerateLimit, 30);
+-            case OUT_OF_LEVEL_MENU -> 60;
 +        if (Minecraft.getInstance().options.enableVsync().get()) {
 +            this.framerateLimit = 260;
 +        }
-+
 +        if (this.framerateLimit <= 0) {
 +            this.framerateLimit = 260;
 +        }
-         return switch (this.getThrottleReason()) {
-             case NONE -> this.framerateLimit;
-             case WINDOW_ICONIFIED -> 10;
-@@ -53,9 +57,9 @@
-             }
-         }
- 
--        return this.minecraft.level != null || this.minecraft.gui.screen() == null && this.minecraft.gui.overlay() == null
--            ? FramerateLimitTracker.FramerateThrottleReason.NONE
--            : FramerateLimitTracker.FramerateThrottleReason.OUT_OF_LEVEL_MENU;
-+        return this.minecraft.level == null && (this.minecraft.gui.screen() != null || this.minecraft.gui.overlay() != null)
-+            ? FramerateLimitTracker.FramerateThrottleReason.OUT_OF_LEVEL_MENU
-+            : FramerateLimitTracker.FramerateThrottleReason.NONE;
++        return switch(this.getThrottleReason()) {
++            case NONE ->
++                this.framerateLimit;
++            case WINDOW_ICONIFIED ->
++                10;
++            case LONG_AFK ->
++                10;
++            case SHORT_AFK ->
++                Math.min(this.framerateLimit, 30);
++            case OUT_OF_LEVEL_MENU ->
++                60;
+         };
      }
  
-     public boolean isHeavilyThrottled() {
-@@ -63,7 +67,7 @@
+@@ -45,15 +66,11 @@
+                 if (afkTimeMillis > 600000L) {
+                     return FramerateLimitTracker.FramerateThrottleReason.LONG_AFK;
+                 }
+-
+                 if (afkTimeMillis > 60000L) {
+                     return FramerateLimitTracker.FramerateThrottleReason.SHORT_AFK;
+                 }
+             }
+-
+-            return this.minecraft.level != null || this.minecraft.gui.screen() == null && this.minecraft.gui.overlay() == null
+-                ? FramerateLimitTracker.FramerateThrottleReason.NONE
+-                : FramerateLimitTracker.FramerateThrottleReason.OUT_OF_LEVEL_MENU;
++            return this.minecraft.level != null || this.minecraft.gui.screen() == null && this.minecraft.gui.overlay() == null ? FramerateLimitTracker.FramerateThrottleReason.NONE : FramerateLimitTracker.FramerateThrottleReason.OUT_OF_LEVEL_MENU;
+         } else {
+             return FramerateLimitTracker.FramerateThrottleReason.WINDOW_ICONIFIED;
+         }
+@@ -64,7 +81,7 @@
          return reason == FramerateLimitTracker.FramerateThrottleReason.WINDOW_ICONIFIED || reason == FramerateLimitTracker.FramerateThrottleReason.LONG_AFK;
      }
  
@@ -55,17 +85,17 @@
          this.framerateLimit = value;
      }
  
-@@ -71,7 +75,6 @@
-         this.latestInputTime = Util.getMillis();
-     }
+@@ -74,10 +91,7 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public enum FramerateThrottleReason {
-         NONE,
-         WINDOW_ICONIFIED,
-@@ -79,4 +82,4 @@
-         SHORT_AFK,
-         OUT_OF_LEVEL_MENU;
+-        NONE,
+-        WINDOW_ICONIFIED,
+-        LONG_AFK,
+-        SHORT_AFK,
+-        OUT_OF_LEVEL_MENU;
++
++        NONE, WINDOW_ICONIFIED, LONG_AFK, SHORT_AFK, OUT_OF_LEVEL_MENU
      }
 -}
 \ No newline at end of file

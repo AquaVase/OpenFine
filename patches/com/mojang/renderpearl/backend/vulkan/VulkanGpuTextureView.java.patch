@@ -1,0 +1,67 @@
+--- a/com/mojang/renderpearl/backend/vulkan/VulkanGpuTextureView.java
++++ b/com/mojang/renderpearl/backend/vulkan/VulkanGpuTextureView.java
+@@ -11,20 +11,39 @@
+ 
+ @OnlyIn(Dist.CLIENT)
+ public class VulkanGpuTextureView extends BaseGpuTextureView implements Destroyable {
++
+     private final VulkanDevice device;
++
+     private final long vkImageView;
++
+     private boolean closed;
+ 
+-    protected VulkanGpuTextureView(final VulkanDevice device, final VulkanGpuTexture texture, final int baseMipLevel, final int mipLevels) {
++    protected VulkanGpuTextureView(VulkanDevice device, VulkanGpuTexture texture, int baseMipLevel, int mipLevels) {
++        this(device, texture, baseMipLevel, mipLevels, false, false);
++    }
++
++    public VulkanGpuTextureView(VulkanDevice device, VulkanGpuTexture texture, int baseMipLevel, int mipLevels, boolean forceOpaque, boolean depthSwizzle) {
+         super(texture, baseMipLevel, mipLevels);
+         this.device = device;
+-
+         try (MemoryStack stack = MemoryStack.stackPush()) {
+             boolean isCubemap = (texture.usage() & 16) != 0;
+             VkImageViewCreateInfo imageViewCreateInfo = VkImageViewCreateInfo.calloc(stack).sType$Default();
+             imageViewCreateInfo.image(texture.vkImage());
+-            imageViewCreateInfo.viewType(isCubemap ? 3 : 1);
++            imageViewCreateInfo.viewType(isCubemap ? VK12.VK_IMAGE_VIEW_TYPE_CUBE : switch(texture.imageType()) {
++                case VK12.VK_IMAGE_TYPE_1D ->
++                    VK12.VK_IMAGE_VIEW_TYPE_1D;
++                case VK12.VK_IMAGE_TYPE_3D ->
++                    VK12.VK_IMAGE_VIEW_TYPE_3D;
++                default ->
++                    VK12.VK_IMAGE_VIEW_TYPE_2D;
++            });
+             imageViewCreateInfo.format(VulkanConst.toVk(texture.getFormat()));
++            if (forceOpaque || depthSwizzle) {
++                imageViewCreateInfo.components().a(VK12.VK_COMPONENT_SWIZZLE_ONE);
++            }
++            if (depthSwizzle) {
++                imageViewCreateInfo.components().r(VK12.VK_COMPONENT_SWIZZLE_R).g(VK12.VK_COMPONENT_SWIZZLE_R).b(VK12.VK_COMPONENT_SWIZZLE_R);
++            }
+             VkImageSubresourceRange subresourceRange = imageViewCreateInfo.subresourceRange();
+             subresourceRange.aspectMask(texture.getFormat().hasColorAspect() ? 1 : 2);
+             subresourceRange.baseMipLevel(baseMipLevel);
+@@ -36,7 +55,6 @@
+             this.vkImageView = handlePtr.get(0);
+             device.instance().debug().setObjectName(device.vkDevice(), 14, this.vkImageView, texture.getLabel());
+         }
+-
+         texture.addViews();
+     }
+ 
+@@ -60,10 +78,10 @@
+     }
+ 
+     public VulkanGpuTexture texture() {
+-        return (VulkanGpuTexture)super.texture();
++        return (VulkanGpuTexture) super.texture();
+     }
+ 
+     public long vkImageView() {
+         return this.vkImageView;
+     }
+-}
+\ No newline at end of file
++}

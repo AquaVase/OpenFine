@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/feature/phase/SimpleFeatureRenderPhase.java
 +++ b/net/minecraft/client/renderer/feature/phase/SimpleFeatureRenderPhase.java
-@@ -9,20 +9,17 @@
+@@ -9,6 +9,7 @@
  import java.util.Map;
  import net.minecraft.SharedConstants;
  import net.minecraft.client.renderer.feature.FeatureRendererType;
@@ -8,15 +8,12 @@
  import net.minecraft.client.renderer.feature.submit.BatchableSubmit;
  import net.minecraft.client.renderer.feature.submit.SubmitNode;
  import net.minecraft.util.Mth;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
- import org.apache.commons.lang3.ArrayUtils;
--import org.jspecify.annotations.Nullable;
+@@ -19,46 +20,41 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class SimpleFeatureRenderPhase implements FeatureRenderPhase<SubmitNode> {
--    private SimpleFeatureRenderPhase.@Nullable FeatureSubmits<?>[] submitsByFeature = new SimpleFeatureRenderPhase.FeatureSubmits[0];
-+    private SimpleFeatureRenderPhase.FeatureSubmits<?>[] submitsByFeature = new SimpleFeatureRenderPhase.FeatureSubmits[0];
++
+     private SimpleFeatureRenderPhase.@Nullable FeatureSubmits<?>[] submitsByFeature = new SimpleFeatureRenderPhase.FeatureSubmits[0];
  
      @Override
 -    public void submit(final SubmitNode submit) {
@@ -24,7 +21,15 @@
          FeatureRendererType<? extends SubmitNode> type = submit.featureType();
          if (this.submitsByFeature.length <= type.id()) {
              this.submitsByFeature = Arrays.copyOf(this.submitsByFeature, Mth.roundToward(type.id() + 1, 16));
-@@ -38,7 +35,7 @@
+         }
+-
+         SimpleFeatureRenderPhase.FeatureSubmits<?> submits = this.submitsByFeature[type.id()];
+         if (submits == null) {
+             submits = new SimpleFeatureRenderPhase.FeatureSubmits<>(type);
+             this.submitsByFeature[type.id()] = submits;
+         }
+-
+         submits.addUnchecked(submit);
      }
  
      @Override
@@ -33,7 +38,9 @@
          for (SimpleFeatureRenderPhase.FeatureSubmits<?> submits : maybeShuffle(this.submitsByFeature)) {
              if (submits != null) {
                  sortFeatureInto(output, submits);
-@@ -48,9 +45,7 @@
+             }
+         }
+-
          this.clear();
      }
  
@@ -42,9 +49,9 @@
 -    ) {
 +    private static <Submit extends SubmitNode> void sortFeatureInto(Output output, SimpleFeatureRenderPhase.FeatureSubmits<Submit> submits) {
          output.acceptFeatureGroup(submits.featureType, maybeShuffle(submits.unbatched), false);
- 
+-
          for (List<Submit> batch : maybeShuffle(submits.batches.values())) {
-@@ -58,7 +53,7 @@
+             output.acceptFeatureGroup(submits.featureType, maybeShuffle(batch), false);
          }
      }
  
@@ -53,7 +60,7 @@
          if (SharedConstants.DEBUG_SHUFFLE_MODELS) {
              List<V> shuffled = new ArrayList<>(collection);
              Collections.shuffle(shuffled);
-@@ -68,7 +63,7 @@
+@@ -68,7 +64,7 @@
          }
      }
  
@@ -62,18 +69,25 @@
          if (SharedConstants.DEBUG_SHUFFLE_MODELS) {
              V[] shuffled = Arrays.copyOf(array, array.length);
              ArrayUtils.shuffle(shuffled);
-@@ -102,21 +97,24 @@
+@@ -98,25 +94,31 @@
+                 return false;
+             }
+         }
+-
          return true;
      }
  
--    @OnlyIn(Dist.CLIENT)
 +    public int size() {
 +        return this.submitsByFeature.length;
 +    }
 +
+     @OnlyIn(Dist.CLIENT)
      private static class FeatureSubmits<Submit extends SubmitNode> {
++
          private final FeatureRendererType<Submit> featureType;
++
          private final List<Submit> unbatched = new ArrayList<>();
++
          private final Map<Object, List<Submit>> batches = new HashMap<>();
  
 -        private FeatureSubmits(final FeatureRendererType<Submit> featureType) {
@@ -82,8 +96,9 @@
          }
  
 -        public void addUnchecked(final SubmitNode submit) {
+-            this.add((Submit)submit);
 +        public void addUnchecked(SubmitNode submit) {
-             this.add((Submit)submit);
++            this.add((Submit) submit);
          }
  
 -        public void add(final Submit submit) {
@@ -91,16 +106,37 @@
              Object key = batchKey(submit);
              if (key == null) {
                  this.unbatched.add(submit);
-@@ -125,7 +123,7 @@
+@@ -125,7 +127,8 @@
              }
          }
  
 -        private static @Nullable Object batchKey(final SubmitNode submit) {
++        @Nullable
 +        private static Object batchKey(SubmitNode submit) {
              return submit instanceof BatchableSubmit batchable ? batchable.batchKey() : null;
          }
  
-@@ -155,4 +153,4 @@
+@@ -133,13 +136,11 @@
+             if (!this.unbatched.isEmpty()) {
+                 return false;
+             }
+-
+             for (List<Submit> submits : this.batches.values()) {
+                 if (!submits.isEmpty()) {
+                     return false;
+                 }
+             }
+-
+             return true;
+         }
+ 
+@@ -149,10 +150,9 @@
+                 if (submits.isEmpty()) {
+                     return true;
+                 }
+-
+                 submits.clear();
+                 return false;
              });
          }
      }

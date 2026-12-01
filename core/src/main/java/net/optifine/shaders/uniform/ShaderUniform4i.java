@@ -1,7 +1,5 @@
 package net.optifine.shaders.uniform;
 
-import org.lwjgl.opengl.GL20;
-
 public class ShaderUniform4i extends ShaderUniformBase {
     private int[][] programValues;
     private static final int VALUE_UNKNOWN = Integer.MIN_VALUE;
@@ -22,9 +20,7 @@ public class ShaderUniform4i extends ShaderUniformBase {
             int location = this.getLocation();
             if (location >= 0) {
                 flushRenderBuffers();
-                if (!this.setVulkanInt(valueOld)) {
-                    GL20.glUniform4i(location, v0, v1, v2, v3);
-                }
+                this.uploadInt(location, valueOld);
                 this.checkGLError();
             }
         }

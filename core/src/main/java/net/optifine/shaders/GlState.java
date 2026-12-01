@@ -1,23 +1,18 @@
 package net.optifine.shaders;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
-import net.optifine.Config;
+import net.optifine.shaders.backend.ShaderBackends;
 
 public class GlState {
     private static IShadersFramebuffer activeFramebuffer;
 
     public static void bindFramebuffer(IShadersFramebuffer framebufferIn) {
         activeFramebuffer = framebufferIn;
-        if (!Config.isVulkan()) {
-            GlStateManager._glBindFramebuffer(36160, activeFramebuffer.getGlFramebuffer());
-        }
+        ShaderBackends.get().bindFramebuffer(framebufferIn);
     }
 
     public static void unbindFramebuffer() {
         activeFramebuffer = null;
-        if (!Config.isVulkan()) {
-            GlStateManager._glBindFramebuffer(36160, 0);
-        }
+        ShaderBackends.get().bindFramebuffer(null);
     }
 
     public static IShadersFramebuffer getFramebuffer() {

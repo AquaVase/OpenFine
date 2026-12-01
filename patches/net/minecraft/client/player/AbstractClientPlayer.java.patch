@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/player/AbstractClientPlayer.java
 +++ b/net/minecraft/client/player/AbstractClientPlayer.java
-@@ -7,35 +7,60 @@
+@@ -7,39 +7,82 @@
  import net.minecraft.client.multiplayer.ClientLevel;
  import net.minecraft.client.multiplayer.PlayerInfo;
  import net.minecraft.client.resources.DefaultPlayerSkin;
@@ -9,14 +9,14 @@
 +import net.minecraft.util.StringUtil;
  import net.minecraft.world.entity.ai.attributes.Attributes;
 -import net.minecraft.world.entity.animal.parrot.Parrot;
-+import net.minecraft.world.entity.animal.parrot.ShoulderRidingEntity;
 +import net.minecraft.world.entity.animal.parrot.Parrot.Variant;
++import net.minecraft.world.entity.animal.parrot.ShoulderRidingEntity;
  import net.minecraft.world.entity.player.Player;
  import net.minecraft.world.entity.player.PlayerSkin;
  import net.minecraft.world.item.Items;
  import net.minecraft.world.level.GameType;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.minecraftforge.client.event.ComputeFovModifierEvent;
 +import net.optifine.Config;
 +import net.optifine.RandomEntities;
@@ -26,25 +26,40 @@
 +import net.optifine.util.PlayerUtils;
  import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public abstract class AbstractClientPlayer extends Player implements ClientAvatarEntity {
 -    private @Nullable PlayerInfo playerInfo;
++
++    @Nullable
 +    private PlayerInfo playerInfo;
++
      private final boolean showExtraEars;
++
      private final ClientAvatarState clientAvatarState = new ClientAvatarState();
-+    private Identifier locationOfCape = null;
-+    private long reloadCapeTimeMs = 0L;
-+    private boolean elytraOfCape = false;
-+    private String nameClear = null;
-+    public ShoulderRidingEntity entityShoulderLeft;
-+    public ShoulderRidingEntity entityShoulderRight;
-+    public ShoulderRidingEntity lastAttachedEntity;
-+    public float capeFlap;
-+    public float capeLean;
-+    public float capeLean2;
-+    private static final Identifier TEXTURE_ELYTRA = new Identifier("textures/entity/elytra.png");
  
 -    public AbstractClientPlayer(final ClientLevel level, final GameProfile gameProfile) {
++    private Identifier locationOfCape = null;
++
++    private long reloadCapeTimeMs = 0L;
++
++    private boolean elytraOfCape = false;
++
++    private String nameClear = null;
++
++    public ShoulderRidingEntity entityShoulderLeft;
++
++    public ShoulderRidingEntity entityShoulderRight;
++
++    public ShoulderRidingEntity lastAttachedEntity;
++
++    public float capeFlap;
++
++    public float capeLean;
++
++    public float capeLean2;
++
++    private static final Identifier TEXTURE_ELYTRA = new Identifier("textures/entity/elytra.png");
++
 +    public AbstractClientPlayer(ClientLevel level, GameProfile gameProfile) {
          super(level, gameProfile);
          this.showExtraEars = "deadmau5".equals(this.getGameProfile().name());
@@ -52,24 +67,29 @@
 +        if (this.nameClear != null && !this.nameClear.isEmpty()) {
 +            this.nameClear = StringUtil.stripColor(this.nameClear);
      }
- 
 +        CapeUtils.downloadCape(this);
 +        PlayerConfigurations.getPlayerConfiguration(this);
 +    }
-+
+ 
      @Override
 -    public @Nullable GameType gameMode() {
++    @Nullable
 +    public GameType gameMode() {
          PlayerInfo info = this.getPlayerInfo();
          return info != null ? info.getGameMode() : null;
      }
  
 -    protected @Nullable PlayerInfo getPlayerInfo() {
++    @Nullable
 +    protected PlayerInfo getPlayerInfo() {
          if (this.playerInfo == null) {
              this.playerInfo = Minecraft.getInstance().getConnection().getPlayerInfo(this.getUUID());
          }
-@@ -47,9 +72,13 @@
+-
+         return this.playerInfo;
+     }
+ 
+@@ -47,9 +90,13 @@
      public void tick() {
          this.clientAvatarState.tick(this.position(), this.getDeltaMovement());
          super.tick();
@@ -84,16 +104,26 @@
          this.clientAvatarState.addWalkDistance(distance);
      }
  
-@@ -65,7 +94,7 @@
+@@ -65,7 +112,8 @@
      }
  
      @Override
 -    public Parrot.@Nullable Variant getParrotVariantOnShoulder(final boolean left) {
++    @Nullable
 +    public Variant getParrotVariantOnShoulder(boolean left) {
          return (left ? this.getShoulderParrotLeft() : this.getShoulderParrotRight()).orElse(null);
      }
  
-@@ -92,7 +121,7 @@
+@@ -84,26 +132,23 @@
+     protected void updateBob() {
+         float tBob;
+         if (this.onGround() && !this.isDeadOrDying() && !this.isSwimming()) {
+-            tBob = Math.min(0.1F, (float)this.getDeltaMovement().horizontalDistance());
++            tBob = Math.min(0.1F, (float) this.getDeltaMovement().horizontalDistance());
+         } else {
+             tBob = 0.0F;
+         }
+-
          this.avatarState().updateBob(tBob);
      }
  
@@ -102,21 +132,33 @@
          float modifier = 1.0F;
          if (this.getAbilities().flying) {
              modifier *= 1.1F;
-@@ -113,6 +142,13 @@
+         }
+-
+         float walkingSpeed = this.getAbilities().getWalkingSpeed();
+         if (walkingSpeed != 0.0F) {
+-            float speedFactor = (float)this.getAttributeValue(Attributes.MOVEMENT_SPEED) / walkingSpeed;
++            float speedFactor = (float) this.getAttributeValue(Attributes.MOVEMENT_SPEED) / walkingSpeed;
+             modifier *= (speedFactor + 1.0F) / 2.0F;
+         }
+-
+         if (this.isUsingItem()) {
+             if (this.getUseItem().is(Items.BOW)) {
+                 float scale = Math.min(this.getTicksUsingItem() / 20.0F, 1.0F);
+@@ -112,7 +157,12 @@
+                 return 0.1F;
              }
          }
- 
+-
 +        if (Reflector.ForgeEventFactoryClient_fireFovModifierEvent.exists()) {
-+            ComputeFovModifierEvent event = (ComputeFovModifierEvent)Reflector.ForgeEventFactoryClient_fireFovModifierEvent.call(this, modifier, effectScale);
++            ComputeFovModifierEvent event = (ComputeFovModifierEvent) Reflector.ForgeEventFactoryClient_fireFovModifierEvent.call(this, modifier, effectScale);
 +            if (event != null) {
 +                return event.getNewFovModifier();
 +            }
 +        }
-+
          return Mth.lerp(effectScale, 1.0F, modifier);
      }
  
-@@ -120,4 +156,64 @@
+@@ -120,4 +170,63 @@
      public boolean showExtraEars() {
          return this.showExtraEars;
      }
@@ -160,17 +202,16 @@
 +        this.reloadCapeTimeMs = reloadCapeTimeMs;
 +    }
 +
-+    public @Nullable Identifier getLocationCape() {
++    @Nullable
++    public Identifier getLocationCape() {
 +        if (!Config.isShowCapes()) {
 +            return null;
 +        }
-+
 +        if (this.reloadCapeTimeMs != 0L && System.currentTimeMillis() > this.reloadCapeTimeMs) {
 +            CapeUtils.reloadCape(this);
 +            this.reloadCapeTimeMs = 0L;
 +            PlayerConfigurations.setPlayerConfiguration(this.getNameClear(), null);
 +        }
-+
 +        return this.locationOfCape != null ? this.locationOfCape : PlayerUtils.getTexturePath(this.getSkin().cape());
 +    }
 +

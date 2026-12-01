@@ -1,55 +1,67 @@
 --- a/net/minecraft/client/renderer/fog/environment/AtmosphericFogEnvironment.java
 +++ b/net/minecraft/client/renderer/fog/environment/AtmosphericFogEnvironment.java
-@@ -13,12 +13,10 @@
- import net.minecraft.world.level.LightLayer;
- import net.minecraft.world.level.biome.Biome;
+@@ -15,6 +15,8 @@
  import net.minecraft.world.level.material.FogType;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
+ import org.joml.Vector3f;
  import org.joml.Vector3fc;
--import org.jspecify.annotations.Nullable;
+ import org.joml.Vector4fc;
+@@ -22,14 +24,21 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class AtmosphericFogEnvironment extends FogEnvironment {
++
      private static final int MIN_RAIN_FOG_SKY_LIGHT = 8;
++
      private static final float RAIN_FOG_START_OFFSET = -160.0F;
-@@ -26,8 +24,12 @@
++
+     private static final float RAIN_FOG_END_OFFSET = -256.0F;
++
      private float rainFogMultiplier;
  
      @Override
--    public int getBaseColor(final ClientLevel level, final Camera camera, final int renderDistance, final float partialTicks) {
-+    public int getBaseColor(ClientLevel level, Camera camera, int renderDistance, float partialTicks) {
-         int fogColor = camera.attributeProbe().getValue(EnvironmentAttributes.FOG_COLOR, partialTicks);
+-    public Vector3fc getBaseColor(final ClientLevel level, final Camera camera, final int renderDistance, final float partialTicks) {
++    public Vector3fc getBaseColor(ClientLevel level, Camera camera, int renderDistance, float partialTicks) {
+         Vector3fc fogColor = camera.attributeProbe().getValue(EnvironmentAttributes.FOG_COLOR, partialTicks);
 +        if (Config.isCustomColors()) {
 +            fogColor = CustomColors.getWorldFogColor(fogColor, level, camera.entity(), 0.0F);
 +        }
-+
          if (renderDistance >= 4) {
              float sunAngle = camera.attributeProbe().getValue(EnvironmentAttributes.SUN_ANGLE, partialTicks) * (float) (Math.PI / 180.0);
              float sunX = Mth.sin(sunAngle) > 0.0F ? -1.0F : 1.0F;
-@@ -43,6 +45,10 @@
+@@ -43,31 +52,31 @@
+                 }
+             }
          }
- 
-         int skyColor = camera.attributeProbe().getValue(EnvironmentAttributes.SKY_COLOR, partialTicks);
+-
+         Vector3fc skyColor = camera.attributeProbe().getValue(EnvironmentAttributes.SKY_COLOR, partialTicks);
 +        if (Config.isCustomColors()) {
 +            skyColor = CustomColors.getWorldSkyColor(skyColor, level, camera.entity(), 0.0F);
 +        }
-+
          skyColor = applyWeatherDarken(skyColor, level.getRainLevel(partialTicks), level.getThunderLevel(partialTicks));
          float skyFogEnd = Math.min(camera.attributeProbe().getValue(EnvironmentAttributes.SKY_FOG_END_DISTANCE, partialTicks) / 16.0F, renderDistance);
          float skyColorMixFactor = Mth.clampedLerp(skyFogEnd / 32.0F, 0.25F, 1.0F);
-@@ -50,7 +56,7 @@
-         return ARGB.srgbLerp(skyColorMixFactor, fogColor, skyColor);
+-        skyColorMixFactor = 1.0F - (float)Math.pow(skyColorMixFactor, 0.25);
++        skyColorMixFactor = 1.0F - (float) Math.pow(skyColorMixFactor, 0.25);
+         return ARGB.srgbLerp(skyColorMixFactor, fogColor, new Vector3f().set(skyColor));
      }
  
--    private static int applyWeatherDarken(int color, final float rainLevel, final float thunderLevel) {
-+    private static int applyWeatherDarken(int color, float rainLevel, float thunderLevel) {
+-    private static Vector3fc applyWeatherDarken(Vector3fc color, final float rainLevel, final float thunderLevel) {
++    private static Vector3fc applyWeatherDarken(Vector3fc color, float rainLevel, float thunderLevel) {
          if (rainLevel > 0.0F) {
              float rainColorModifier = 1.0F - rainLevel * 0.5F;
              float rainBlueColorModifier = 1.0F - rainLevel * 0.4F;
-@@ -65,7 +71,7 @@
+             color = ARGB.scaleRGB(color, rainColorModifier, rainColorModifier, rainBlueColorModifier);
+         }
+-
+         if (thunderLevel > 0.0F) {
+             color = ARGB.scaleRGB(color, 1.0F - thunderLevel * 0.5F);
+         }
+-
+         return color;
      }
  
      @Override
@@ -58,17 +70,19 @@
          this.updateRainFogState(camera, level, deltaTracker);
          float partialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
          fog.environmentalStart = camera.attributeProbe().getValue(EnvironmentAttributes.FOG_START_DISTANCE, partialTicks);
-@@ -75,8 +81,7 @@
+@@ -76,10 +85,7 @@
+         float minRainFogEnd = Math.min(96.0F, fog.environmentalEnd);
          fog.environmentalEnd = Math.max(minRainFogEnd, fog.environmentalEnd + -256.0F * this.rainFogMultiplier);
          fog.skyEnd = Math.min(renderDistance, camera.attributeProbe().getValue(EnvironmentAttributes.SKY_FOG_END_DISTANCE, partialTicks));
-         fog.cloudEnd = Math.min(
+-        fog.cloudEnd = Math.min(
 -            Minecraft.getInstance().options.cloudRange().get() * 16,
 -            camera.attributeProbe().getValue(EnvironmentAttributes.CLOUD_FOG_END_DISTANCE, partialTicks)
-+            Minecraft.getInstance().options.cloudRange().get() * 16, camera.attributeProbe().getValue(EnvironmentAttributes.CLOUD_FOG_END_DISTANCE, partialTicks)
-         );
+-        );
++        fog.cloudEnd = Math.min(Minecraft.getInstance().options.cloudRange().get() * 16, camera.attributeProbe().getValue(EnvironmentAttributes.CLOUD_FOG_END_DISTANCE, partialTicks));
          if (Minecraft.getInstance().gui.hud.getBossOverlay().shouldCreateWorldFog()) {
              fog.environmentalStart = Math.min(fog.environmentalStart, 10.0F);
-@@ -86,7 +91,7 @@
+             fog.environmentalEnd = Math.min(fog.environmentalEnd, 96.0F);
+@@ -88,7 +94,7 @@
          }
      }
  
@@ -77,12 +91,12 @@
          BlockPos blockPos = camera.blockPosition();
          Biome biome = level.getBiome(blockPos).value();
          float deltaTicks = deltaTracker.getGameTimeDeltaTicks();
-@@ -98,7 +103,7 @@
+@@ -100,7 +106,7 @@
      }
  
      @Override
 -    public boolean isApplicable(final @Nullable FogType fogType, final Entity entity) {
-+    public boolean isApplicable(FogType fogType, Entity entity) {
++    public boolean isApplicable(@Nullable FogType fogType, Entity entity) {
          return fogType == FogType.ATMOSPHERIC;
      }
 -}

@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/RotatingSectionStorage.java
 +++ b/net/minecraft/client/RotatingSectionStorage.java
-@@ -1,17 +1,23 @@
+@@ -1,27 +1,46 @@
  package net.minecraft.client;
  
 +import java.util.HashMap;
@@ -14,32 +14,48 @@
 +import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
  import net.minecraft.core.BlockPos;
  import net.minecraft.core.SectionPos;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
 +import net.minecraft.util.Mth;
 +import net.minecraft.world.level.ChunkPos;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.render.RegionLayerRenderer;
 +import net.optifine.render.VboRegion;
 +import net.optifine.util.MemberIterator;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class RotatingSectionStorage<T extends RotatingSectionStorage.Value> implements Iterable<T> {
++
      private final RotatingSectionStorage.Node<T>[] nodes;
++
      private final int radius;
-@@ -20,8 +26,9 @@
++
+     private final int minY;
++
+     private final int maxY;
++
      private final int sectionGridSizeY;
++
      private final int sectionGridSizeXZ;
++
      private SectionPos centerSectionPos = SectionPos.of(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
-+    private Map<ChunkPos, VboRegion[]> mapVboRegions = new HashMap<>();
  
 -    public RotatingSectionStorage(final int radius, final int minY, final int maxY, final RotatingSectionStorage.ValueCreator<T> valueCreator) {
++    private Map<ChunkPos, VboRegion[]> mapVboRegions = new HashMap<>();
++
 +    public RotatingSectionStorage(int radius, int minY, int maxY, RotatingSectionStorage.ValueCreator<T> valueCreator) {
          this.radius = radius;
          this.minY = minY;
          this.maxY = maxY;
-@@ -36,12 +43,18 @@
+@@ -29,32 +48,33 @@
+         this.sectionGridSizeXZ = radius * 2 + 1;
+         int totalSections = this.sectionGridSizeXZ * this.sectionGridSizeXZ * this.sectionGridSizeY;
+         this.nodes = new RotatingSectionStorage.Node[totalSections];
+-
+         for (int x = 0; x < this.sectionGridSizeXZ; x++) {
+             for (int y = 0; y < this.sectionGridSizeY; y++) {
+                 for (int z = 0; z < this.sectionGridSizeXZ; z++) {
                      int index = this.getSectionIndex(x, y, z);
                      long sectionNode = SectionPos.asLong(x, y + minY, z);
                      this.nodes[index] = new RotatingSectionStorage.Node<>(valueCreator.createValue(index, sectionNode));
@@ -59,16 +75,39 @@
          if (newCenterSectionPos.equals(this.centerSectionPos)) {
              return false;
          }
-@@ -90,18 +103,18 @@
+-
+         int lowestX = newCenterSectionPos.x() - this.radius;
+         int lowestZ = newCenterSectionPos.z() - this.radius;
+-
+         for (int gridX = 0; gridX < this.sectionGridSizeXZ; gridX++) {
+             int newSectionX = lowestX + Math.floorMod(gridX - lowestX, this.sectionGridSizeXZ);
+-
+             for (int gridZ = 0; gridZ < this.sectionGridSizeXZ; gridZ++) {
+                 int newSectionZ = lowestZ + Math.floorMod(gridZ - lowestZ, this.sectionGridSizeXZ);
+-
+                 for (int gridY = 0; gridY < this.sectionGridSizeY; gridY++) {
+                     int newSectionY = this.minY + gridY;
+                     T value = this.nodes[this.getSectionIndex(gridX, gridY, gridZ)].value;
+@@ -65,7 +85,6 @@
+                 }
+             }
+         }
+-
+         this.centerSectionPos = newCenterSectionPos;
+         return true;
+     }
+@@ -90,45 +109,46 @@
          return this.centerSectionPos;
      }
  
 -    public @Nullable T getValueAt(final BlockPos pos) {
++    @Nullable
 +    public T getValueAt(BlockPos pos) {
          return this.getValue(SectionPos.asLong(pos));
      }
  
 -    public @Nullable T getValue(final long sectionNode) {
++    @Nullable
 +    public T getValue(long sectionNode) {
          int sectionX = SectionPos.x(sectionNode);
          int sectionY = SectionPos.y(sectionNode);
@@ -77,11 +116,15 @@
      }
  
 -    public @Nullable T getValue(final int sectionX, final int sectionY, final int sectionZ) {
++    @Nullable
 +    public T getValue(int sectionX, int sectionY, int sectionZ) {
          if (!this.containsSection(sectionX, sectionY, sectionZ)) {
              return null;
          }
-@@ -112,17 +125,17 @@
+-
+         int y = sectionY - this.minY;
+         int x = Math.floorMod(sectionX, this.sectionGridSizeXZ);
+         int z = Math.floorMod(sectionZ, this.sectionGridSizeXZ);
          return this.nodes[this.getSectionIndex(x, y, z)].value;
      }
  
@@ -91,9 +134,7 @@
 -            return sectionX < this.centerSectionPos.x() - this.radius || sectionX > this.centerSectionPos.x() + this.radius
 -                ? false
 -                : sectionZ >= this.centerSectionPos.z() - this.radius && sectionZ <= this.centerSectionPos.z() + this.radius;
-+            return sectionX >= this.centerSectionPos.x() - this.radius && sectionX <= this.centerSectionPos.x() + this.radius
-+                ? sectionZ >= this.centerSectionPos.z() - this.radius && sectionZ <= this.centerSectionPos.z() + this.radius
-+                : false;
++            return sectionX >= this.centerSectionPos.x() - this.radius && sectionX <= this.centerSectionPos.x() + this.radius ? sectionZ >= this.centerSectionPos.z() - this.radius && sectionZ <= this.centerSectionPos.z() + this.radius : false;
          } else {
              return false;
          }
@@ -104,7 +145,14 @@
          return (z * this.sectionGridSizeY + y) * this.sectionGridSizeXZ + x;
      }
  
-@@ -147,7 +160,7 @@
+     @Override
+     public Iterator<T> iterator() {
+         return new Iterator<T>() {
++
+             private int i;
+ 
+             @Override
+@@ -147,7 +167,7 @@
      }
  
      @Override
@@ -113,11 +161,10 @@
          for (RotatingSectionStorage.Node<T> node : this.nodes) {
              action.accept(node.value);
          }
-@@ -162,19 +175,77 @@
-         return this.nodes.length;
+@@ -163,18 +183,74 @@
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
 +    private void updateVboRegion(SectionRenderDispatcher.RenderSection renderChunk) {
 +        BlockPos pos = renderChunk.getPosition();
 +        int rx = pos.getX() >> 8 << 8;
@@ -127,33 +174,27 @@
 +        VboRegion[] regions = this.mapVboRegions.get(cp);
 +        if (regions == null) {
 +            regions = new VboRegion[layers.length];
-+
 +            for (int ix = 0; ix < layers.length; ix++) {
 +                if (RegionLayerRenderer.canRenderLayer(layers[ix])) {
 +                    regions[ix] = new VboRegion(cp, layers[ix]);
 +                }
 +            }
-+
 +            this.mapVboRegions.put(cp, regions);
 +        }
-+
 +        renderChunk.setVboRegions(regions);
 +    }
 +
 +    public void deleteVboRegions() {
 +        for (ChunkPos cp : this.mapVboRegions.keySet()) {
 +            VboRegion[] vboRegions = this.mapVboRegions.get(cp);
-+
 +            for (int i = 0; i < vboRegions.length; i++) {
 +                VboRegion vboRegion = vboRegions[i];
 +                if (vboRegion != null) {
 +                    vboRegion.deleteGlBuffers();
 +                }
-+
 +                vboRegions[i] = null;
 +            }
 +        }
-+
 +        this.mapVboRegions.clear();
 +    }
 +
@@ -161,14 +202,12 @@
 +        chunkX = Mth.positiveModulo(chunkX, this.sectionGridSizeXZ);
 +        minChunkIndex = Mth.clamp(minChunkIndex, 0, this.sectionGridSizeY);
 +        chunkZ = Mth.positiveModulo(chunkZ, this.sectionGridSizeXZ);
-+
 +        for (int chunkY = this.sectionGridSizeY - 1; chunkY >= minChunkIndex; chunkY--) {
 +            SectionRenderDispatcher.RenderSection rc = this.nodes[this.getSectionIndex(chunkX, chunkY, chunkZ)].getRenderSection();
 +            if (!rc.getSectionMesh().isEmpty()) {
 +                return chunkY;
 +            }
 +        }
-+
 +        return -1;
 +    }
 +
@@ -177,22 +216,25 @@
 +    }
 +
      private record Node<T>(T value) {
++
 +        public SectionRenderDispatcher.RenderSection getRenderSection() {
-+            return this.value instanceof SectionRenderDispatcher.RenderSection ? (SectionRenderDispatcher.RenderSection)this.value : null;
++            return this.value instanceof SectionRenderDispatcher.RenderSection ? (SectionRenderDispatcher.RenderSection) this.value : null;
      }
 +    }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface Value {
 -        void setSectionNode(long sectionNode);
-+        void setSectionNode(long var1);
  
++        void setSectionNode(long var1);
++
          long getSectionNode();
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface ValueCreator<T extends RotatingSectionStorage.Value> {
 -        T createValue(int index, long sectionNode);
++
 +        T createValue(int var1, long var2);
      }
 -}

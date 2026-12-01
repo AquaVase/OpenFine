@@ -1,6 +1,6 @@
 package net.optifine.util;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
+import net.optifine.shaders.backend.ShaderRenderState;
 import net.optifine.render.GlBlendState;
 import net.optifine.render.GlCullState;
 import net.optifine.render.GlDepthState;
@@ -11,17 +11,17 @@ public class GlUtils {
     private static GlCullState cullState = new GlCullState();
 
     public static GlBlendState getBlendState() {
-        GlStateManager.getBlendState(blendState);
+        ShaderRenderState.getBlendState(blendState);
         return blendState;
     }
 
     public static GlDepthState getDepthState() {
-        GlStateManager.getDepthState(depthState);
+        ShaderRenderState.getDepthState(depthState);
         return depthState;
     }
 
     public static GlCullState getCullState() {
-        GlStateManager.getCullState(cullState);
+        ShaderRenderState.getCullState(cullState);
         return cullState;
     }
 }

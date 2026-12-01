@@ -1,27 +1,29 @@
 --- a/com/mojang/blaze3d/vertex/MeshData.java
 +++ b/com/mojang/blaze3d/vertex/MeshData.java
-@@ -4,26 +4,29 @@
- import com.mojang.blaze3d.PrimitiveTopology;
- import it.unimi.dsi.fastutil.ints.IntConsumer;
+@@ -8,34 +8,44 @@
  import java.nio.ByteBuffer;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.render.MultiTextureBuilder;
 +import net.optifine.render.MultiTextureData;
  import org.apache.commons.lang3.mutable.MutableLong;
--import org.jspecify.annotations.Nullable;
+ import org.jspecify.annotations.Nullable;
  import org.lwjgl.system.MemoryUtil;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class MeshData implements AutoCloseable {
++
      private final ByteBufferBuilder.Result vertexBuffer;
--    private ByteBufferBuilder.@Nullable Result indexBuffer;
-+    private ByteBufferBuilder.Result indexBuffer;
++
+     private ByteBufferBuilder.@Nullable Result indexBuffer;
++
      private final MeshData.DrawState drawState;
-+    private MultiTextureData multiTextureData;
-+    private boolean persistent;
  
 -    public MeshData(final ByteBufferBuilder.Result vertexBuffer, final MeshData.DrawState drawState) {
++    private MultiTextureData multiTextureData;
++
++    private boolean persistent;
++
 +    public MeshData(ByteBufferBuilder.Result vertexBuffer, MeshData.DrawState drawState) {
 +        this(vertexBuffer, drawState, null);
 +    }
@@ -39,25 +41,36 @@
          VertexFormatElement positionElement = format.getElement("Position");
          if (positionElement == null) {
              throw new IllegalArgumentException("Cannot identify quad centers with no position element");
-@@ -54,7 +57,7 @@
+         }
+-
+         int positionOffset = vertexBuffer.position() + positionElement.offset();
+         int vertexStride = format.getVertexSize();
+         int quadStride = vertexStride * 4;
+         int quadCount = vertexCount / 4;
+-
+         for (int i = 0; i < quadCount; i++) {
+             int firstPosOffset = i * quadStride + positionOffset;
+             int secondPosOffset = firstPosOffset + vertexStride * 2;
+@@ -56,7 +66,8 @@
          return this.vertexBuffer.byteBuffer();
      }
  
 -    public @Nullable ByteBuffer indexBuffer() {
++    @Nullable
 +    public ByteBuffer indexBuffer() {
          return this.indexBuffer != null ? this.indexBuffer.byteBuffer() : null;
      }
  
-@@ -66,40 +69,73 @@
+@@ -68,48 +79,85 @@
          return this.drawState;
      }
  
 -    public MeshData.@Nullable SortState sortQuads(final ByteBufferBuilder indexBufferTarget, final VertexSorting sorting) {
-+    public MeshData.SortState sortQuads(ByteBufferBuilder indexBufferTarget, VertexSorting sorting) {
++    public MeshData.@Nullable SortState sortQuads(ByteBufferBuilder indexBufferTarget, VertexSorting sorting) {
          if (this.drawState.primitiveTopology() != PrimitiveTopology.QUADS) {
              return null;
          }
- 
+-
          CompactVectorArray centroids = new CompactVectorArray(this.drawState.vertexCount() / 4);
          decodeQuadCentroids(this.vertexBuffer.byteBuffer(), this.drawState.vertexCount(), this.drawState.format(), centroids, 0);
 -        MeshData.SortState sortState = new MeshData.SortState(centroids, this.drawState.indexType());
@@ -76,7 +89,6 @@
      }
 +    }
  
--    @OnlyIn(Dist.CLIENT)
 +    public MultiTextureData getMultiTextureData() {
 +        return this.multiTextureData;
 +    }
@@ -98,21 +110,24 @@
 +        return "vertexBuffer: (" + this.vertexBuffer + "), indexBuffer: (" + this.indexBuffer + "), drawState: (" + this.drawState + ")";
 +    }
 +
+     @OnlyIn(Dist.CLIENT)
      public record DrawState(VertexFormat format, int vertexCount, int indexCount, PrimitiveTopology primitiveTopology, IndexType indexType) {
++
 +        public int getVertexBufferSize() {
 +            return this.vertexCount * this.format.getVertexSize();
      }
 +    }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
 -    public record SortState(CompactVectorArray centroids, IndexType indexType) {
 -        public ByteBufferBuilder.@Nullable Result buildSortedIndexBuffer(final ByteBufferBuilder target, final VertexSorting sorting) {
 +    public record SortState(CompactVectorArray centroids, IndexType indexType, MultiTextureData multiTextureData) {
++
 +        public SortState(CompactVectorArray centroids, IndexType indexType) {
 +            this(centroids, indexType, null);
 +        }
 +
-+        public ByteBufferBuilder.Result buildSortedIndexBuffer(ByteBufferBuilder target, VertexSorting sorting) {
++        public ByteBufferBuilder.@Nullable Result buildSortedIndexBuffer(ByteBufferBuilder target, VertexSorting sorting) {
              int[] startIndices = sorting.sort(this.centroids);
              long pointer = target.reserve(startIndices.length * 6 * this.indexType.bytes);
              writeIndices(startIndices, this.indexWriter(pointer, this.indexType));
@@ -120,16 +135,20 @@
 +                MultiTextureBuilder mtb = target.getBufferBuilderCache().getMultiTextureBuilder();
 +                this.multiTextureData.prepareSort(mtb, startIndices);
 +            }
-+
              return target.build();
          }
  
 -        public void writeSortedIndexBuffer(final ByteBuffer target, final VertexSorting sorting) {
+-            IntConsumer output = switch (this.indexType) {
+-                case SHORT -> value -> target.putShort((short)value);
+-                case INT -> target::putInt;
 +        public void writeSortedIndexBuffer(ByteBuffer target, VertexSorting sorting) {
-             IntConsumer output = switch (this.indexType) {
-                 case SHORT -> value -> target.putShort((short)value);
-                 case INT -> target::putInt;
-@@ -107,7 +143,7 @@
++            IntConsumer output = switch(this.indexType) {
++                case SHORT ->
++                    value -> target.putShort((short) value);
++                case INT ->
++                    target::putInt;
+             };
              writeIndices(sorting.sort(this.centroids), output);
          }
  
@@ -138,16 +157,22 @@
              for (int startIndex : startIndices) {
                  output.accept(startIndex * 4 + 0);
                  output.accept(startIndex * 4 + 1);
-@@ -118,7 +154,7 @@
+@@ -120,13 +168,14 @@
              }
          }
  
 -        private IntConsumer indexWriter(final long pointer, final IndexType indexType) {
 +        private IntConsumer indexWriter(long pointer, IndexType indexType) {
              MutableLong nextIndex = new MutableLong(pointer);
- 
-             return switch (indexType) {
-@@ -127,4 +163,4 @@
+-
+-            return switch (indexType) {
+-                case SHORT -> value -> MemoryUtil.memPutShort(nextIndex.getAndAdd(2L), (short)value);
+-                case INT -> value -> MemoryUtil.memPutInt(nextIndex.getAndAdd(4L), value);
++            return switch(indexType) {
++                case SHORT ->
++                    value -> MemoryUtil.memPutShort(nextIndex.getAndAdd(2L), (short) value);
++                case INT ->
++                    value -> MemoryUtil.memPutInt(nextIndex.getAndAdd(4L), value);
              };
          }
      }

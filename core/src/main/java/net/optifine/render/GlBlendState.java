@@ -1,6 +1,6 @@
 package net.optifine.render;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
+import net.optifine.shaders.backend.ShaderRenderState;
 
 public class GlBlendState {
     private boolean enabled;
@@ -111,10 +111,10 @@ public class GlBlendState {
 
     public void apply() {
         if (!this.enabled) {
-            GlStateManager._disableBlend();
+            ShaderRenderState._disableBlend();
         } else {
-            GlStateManager._enableBlend();
-            GlStateManager._blendFuncSeparate(this.srcFactor, this.dstFactor, this.srcFactorAlpha, this.dstFactorAlpha);
+            ShaderRenderState._enableBlend();
+            ShaderRenderState._blendFuncSeparate(this.srcFactor, this.dstFactor, this.srcFactorAlpha, this.dstFactorAlpha);
         }
     }
 }

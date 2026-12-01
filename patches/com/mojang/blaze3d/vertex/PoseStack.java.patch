@@ -1,17 +1,9 @@
 --- a/com/mojang/blaze3d/vertex/PoseStack.java
 +++ b/com/mojang/blaze3d/vertex/PoseStack.java
-@@ -1,22 +1,23 @@
- package com.mojang.blaze3d.vertex;
- 
-+import com.mojang.math.Axis;
- import com.mojang.math.MatrixUtil;
- import com.mojang.math.Transformation;
- import java.util.ArrayList;
- import java.util.List;
- import java.util.NoSuchElementException;
+@@ -9,51 +9,64 @@
  import net.minecraft.world.phys.Vec3;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.minecraftforge.client.extensions.IForgePoseStack;
 +import net.optifine.util.MathUtils;
  import org.joml.Matrix3f;
@@ -22,19 +14,22 @@
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
 -public class PoseStack {
 +public class PoseStack implements IForgePoseStack {
++
      private final List<PoseStack.Pose> poses = new ArrayList<>(16);
++
      private int lastIndex;
  
-@@ -24,27 +25,27 @@
+     public PoseStack() {
          this.poses.add(new PoseStack.Pose());
      }
  
 -    public void translate(final double xo, final double yo, final double zo) {
+-        this.translate((float)xo, (float)yo, (float)zo);
 +    public void translate(double xo, double yo, double zo) {
-         this.translate((float)xo, (float)yo, (float)zo);
++        this.translate((float) xo, (float) yo, (float) zo);
      }
  
 -    public void translate(final float xo, final float yo, final float zo) {
@@ -52,9 +47,27 @@
          this.last().scale(xScale, yScale, zScale);
      }
  
--    public void mulPose(final Quaternionfc by) {
-+    public void mulPose(Quaternionfc by) {
+-    public void rotate(final Quaternionfc by) {
++    public void rotate(Quaternionfc by) {
          this.last().rotate(by);
+     }
+ 
+-    public void rotate(final Axis axis, final float angle) {
++    public void mulPose(Quaternionfc rotation) {
++        this.rotate(rotation);
++    }
++
++    public void mulPoseAround(Quaternionfc rotation, float x, float y, float z) {
++        this.rotateAround(rotation, x, y, z);
++    }
++
++    public void rotate(Axis axis, float angle) {
+         this.last().rotate(axis, angle);
+     }
+ 
+-    public void rotateDegrees(final Axis axis, final float angle) {
++    public void rotateDegrees(Axis axis, float angle) {
+         this.last().rotateDegrees(axis, angle);
      }
  
 -    public void rotateAround(final Quaternionfc rotation, final float pivotX, final float pivotY, final float pivotZ) {
@@ -62,7 +75,15 @@
          this.last().rotateAround(rotation, pivotX, pivotY, pivotZ);
      }
  
-@@ -74,19 +75,53 @@
+@@ -71,7 +84,6 @@
+         if (this.lastIndex == 0) {
+             throw new NoSuchElementException();
+         }
+-
+         this.lastIndex--;
+     }
+ 
+@@ -83,22 +95,60 @@
          return this.lastIndex == 0;
      }
  
@@ -115,11 +136,17 @@
          this.last().mulPose(matrix);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public static final class Pose {
++
          private final Matrix4f pose = new Matrix4f();
++
          private final Matrix3f normal = new Matrix3f();
-@@ -97,7 +132,7 @@
++
+         private boolean trustedNormals = true;
+ 
+         private void computeNormalMatrix() {
+@@ -106,7 +156,7 @@
              this.trustedNormals = false;
          }
  
@@ -128,7 +155,7 @@
              this.pose.set(pose.pose);
              this.normal.set(pose.normal);
              this.trustedNormals = pose.trustedNormals;
-@@ -111,37 +146,35 @@
+@@ -120,47 +170,45 @@
              return this.normal;
          }
  
@@ -170,12 +197,24 @@
              this.normal.rotate(by);
          }
  
+-        public void rotate(final Axis axis, final float angle) {
++        public void rotate(Axis axis, float angle) {
+             axis.rotate(this.pose, angle);
+             axis.rotate(this.normal, angle);
+         }
+ 
+-        public void rotateDegrees(final Axis axis, final float angle) {
++        public void rotateDegrees(Axis axis, float angle) {
+             axis.rotateDegrees(this.pose, angle);
+             axis.rotateDegrees(this.normal, angle);
+         }
+ 
 -        public void rotateAround(final Quaternionfc rotation, final float pivotX, final float pivotY, final float pivotZ) {
 +        public void rotateAround(Quaternionfc rotation, float pivotX, float pivotY, float pivotZ) {
              this.pose.rotateAround(rotation, pivotX, pivotY, pivotZ);
              this.normal.rotate(rotation);
          }
-@@ -152,7 +185,7 @@
+@@ -171,7 +219,7 @@
              this.trustedNormals = true;
          }
  
@@ -184,7 +223,7 @@
              this.pose.mul(matrix);
              if (!MatrixUtil.isPureTranslation(matrix)) {
                  if (MatrixUtil.checkPropertyRaw(matrix, 16)) {
-@@ -163,7 +196,7 @@
+@@ -182,7 +230,7 @@
              }
          }
  
@@ -193,7 +232,7 @@
              this.mulPose(transformation.getMatrix());
          }
  
-@@ -172,5 +205,10 @@
+@@ -191,5 +239,10 @@
              pose.set(this);
              return pose;
          }

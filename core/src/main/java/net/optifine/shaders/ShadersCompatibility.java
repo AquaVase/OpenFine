@@ -94,6 +94,11 @@ public class ShadersCompatibility {
         }
 
         int version = 120;
+        String originalSource = lines.toString().replaceAll("(?s)/\\*.*?\\*/|//[^\\r\\n]*", "");
+        boolean legacyLightmap = shaderType == ShaderType.VERTEX
+                && Pattern.compile("(?m)^\\s*#version\\s+(?:110|120)\\b").matcher(originalSource).find()
+                && originalSource.contains("gl_TextureMatrix[1]") && originalSource.contains("gl_MultiTexCoord1")
+                && !originalSource.contains("gl_MultiTexCoord2");
         LineBuffer writer = new LineBuffer();
         Set<HeaderLine> headerLines = new LinkedHashSet<>();
 
@@ -153,7 +158,9 @@ public class ShadersCompatibility {
                     line = replace(line, "gl_Color", "vaColor", headerLines, COLOR);
                     line = replace(line, "gl_Normal", "vaNormal", headerLines, NORMAL);
                     line = replace(line, "gl_MultiTexCoord0", "vec4(vaUV0, 0.0, 1.0)", headerLines, UV0);
-                    line = replace(line, "gl_MultiTexCoord1", "vec4(vaUV1, 0.0, 1.0)", headerLines, UV1);
+                    line = legacyLightmap
+                            ? replace(line, "gl_MultiTexCoord1", "vec4(vaUV2, 0.0, 1.0)", headerLines, UV2)
+                            : replace(line, "gl_MultiTexCoord1", "vec4(vaUV1, 0.0, 1.0)", headerLines, UV1);
                     line = replace(line, "gl_MultiTexCoord2", "vec4(vaUV2, 0.0, 1.0)", headerLines, UV2);
                     line = replace(line, "gl_MultiTexCoord3", "vec4(0.0, 0.0, 0.0, 1.0)", headerLines);
                 }
@@ -223,7 +230,9 @@ public class ShadersCompatibility {
                 }
 
                 line = replace(line, "gl_TextureMatrix[0]", "textureMatrix", headerLines, TEXTURE_MATRIX);
-                line = replace(line, "gl_TextureMatrix[1]", "mat4(1.0)", headerLines);
+                line = legacyLightmap
+                        ? replace(line, "gl_TextureMatrix[1]", "TEXTURE_MATRIX_2", headerLines, TEXTURE_MATRIX_2)
+                        : replace(line, "gl_TextureMatrix[1]", "mat4(1.0)", headerLines);
                 line = replace(line, "gl_TextureMatrix[2]", "TEXTURE_MATRIX_2", headerLines, TEXTURE_MATRIX_2);
                 line = replace(line, "gl_Fog.density", "fogDensity", headerLines, FOG_DENSITY);
                 line = replace(line, "gl_Fog.start", "fogStart", headerLines, FOG_START);

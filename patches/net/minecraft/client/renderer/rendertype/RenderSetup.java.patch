@@ -1,96 +1,143 @@
 --- a/net/minecraft/client/renderer/rendertype/RenderSetup.java
 +++ b/net/minecraft/client/renderer/rendertype/RenderSetup.java
-@@ -16,11 +16,7 @@
+@@ -1,8 +1,8 @@
+ package net.minecraft.client.renderer.rendertype;
+ 
+ import com.google.common.base.Suppliers;
+-import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.ImmutableList.Builder;
++import com.google.common.collect.ImmutableList;
+ import com.mojang.blaze3d.systems.SamplerCache;
+ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+ import com.mojang.renderpearl.api.textures.FilterMode;
+@@ -10,8 +10,8 @@
+ import com.mojang.renderpearl.api.textures.GpuTextureView;
+ import java.util.HashMap;
+ import java.util.List;
+-import java.util.Map;
+ import java.util.Map.Entry;
++import java.util.Map;
+ import java.util.function.Supplier;
+ import net.minecraft.client.renderer.oit.OitPipelineSet;
  import net.minecraft.client.renderer.texture.AbstractTexture;
- import net.minecraft.client.renderer.texture.TextureManager;
- import net.minecraft.resources.Identifier;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+@@ -23,33 +23,34 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public final class RenderSetup {
++
      final RenderPipeline pipeline;
+-    final @Nullable OitPipelineSet oitPipelineSet;
++
++    @Nullable
++    final OitPipelineSet oitPipelineSet;
++
      final Map<String, RenderSetup.TextureBinding> textures;
-@@ -34,16 +30,16 @@
++
+     final TextureTransform textureTransform;
++
+     final RenderSetup.OutlineProperty outlineProperty;
+-    final @Nullable String outlineTextureName;
++
++    @Nullable
++    final String outlineTextureName;
++
+     final boolean useLightmap;
++
+     final boolean useOverlay;
++
+     final boolean affectsCrumbling;
++
+     final boolean sortOnUpload;
++
      final LayeringTransform layeringTransform;
++
+     final boolean forceSolidModelPhase;
  
-     private RenderSetup(
+-    private RenderSetup(
 -        final RenderPipeline pipeline,
+-        final @Nullable OitPipelineSet oitPipelineSet,
 -        final Map<String, RenderSetup.TextureBinding> textures,
 -        final boolean useLightmap,
 -        final boolean useOverlay,
 -        final LayeringTransform layeringTransform,
--        final OutputTarget outputTarget,
 -        final TextureTransform textureTransform,
 -        final RenderSetup.OutlineProperty outlineProperty,
+-        final @Nullable String outlineTextureName,
 -        final boolean affectsCrumbling,
--        final boolean sortOnUpload
-+        RenderPipeline pipeline,
-+        Map<String, RenderSetup.TextureBinding> textures,
-+        boolean useLightmap,
-+        boolean useOverlay,
-+        LayeringTransform layeringTransform,
-+        OutputTarget outputTarget,
-+        TextureTransform textureTransform,
-+        RenderSetup.OutlineProperty outlineProperty,
-+        boolean affectsCrumbling,
-+        boolean sortOnUpload
-     ) {
+-        final boolean sortOnUpload,
+-        final boolean forceSolidModelPhase
+-    ) {
++    private RenderSetup(RenderPipeline pipeline, @Nullable OitPipelineSet oitPipelineSet, Map<String, RenderSetup.TextureBinding> textures, boolean useLightmap, boolean useOverlay, LayeringTransform layeringTransform, TextureTransform textureTransform, RenderSetup.OutlineProperty outlineProperty, @Nullable String outlineTextureName, boolean affectsCrumbling, boolean sortOnUpload, boolean forceSolidModelPhase) {
          this.pipeline = pipeline;
+         this.oitPipelineSet = oitPipelineSet;
          this.textures = textures;
-@@ -59,7 +55,9 @@
+@@ -66,61 +67,45 @@
  
      @Override
      public String toString() {
 -        return "RenderSetup[layeringTransform="
-+        return "RenderSetup["
-+            + this.pipeline
-+            + ", layeringTransform="
-             + this.layeringTransform
-             + ", textureTransform="
-             + this.textureTransform
-@@ -74,12 +72,28 @@
-             + "]";
+-            + this.layeringTransform
+-            + ", textureTransform="
+-            + this.textureTransform
+-            + ", textures="
+-            + this.textures
+-            + ", outlineProperty="
+-            + this.outlineProperty
+-            + ", useLightmap="
+-            + this.useLightmap
+-            + ", useOverlay="
+-            + this.useOverlay
+-            + "]";
++        return "RenderSetup[" + this.pipeline + ", layeringTransform=" + this.layeringTransform + ", textureTransform=" + this.textureTransform + ", textures=" + this.textures + ", outlineProperty=" + this.outlineProperty + ", useLightmap=" + this.useLightmap + ", useOverlay=" + this.useOverlay + "]";
      }
  
 -    public static RenderSetup.RenderSetupBuilder builder(final RenderPipeline pipeline) {
 +    public RenderSetup duplicate() {
 +        Map<String, RenderSetup.TextureBinding> textures2 = new HashMap<>(this.textures);
-+        return new RenderSetup(
-+            this.pipeline,
-+            textures2,
-+            this.useLightmap,
-+            this.useOverlay,
-+            this.layeringTransform,
-+            this.outputTarget,
-+            this.textureTransform,
-+            this.outlineProperty,
-+            this.affectsCrumbling,
-+            this.sortOnUpload
-+        );
++        return new RenderSetup(this.pipeline,this.oitPipelineSet,textures2,this.useLightmap,this.useOverlay,this.layeringTransform,this.textureTransform,this.outlineProperty,this.outlineTextureName,this.affectsCrumbling,this.sortOnUpload,this.forceSolidModelPhase);
 +    }
 +
 +    public static RenderSetup.RenderSetupBuilder builder(RenderPipeline pipeline) {
          return new RenderSetup.RenderSetupBuilder(pipeline);
      }
  
-     public List<PreparedRenderType.Texture> prepareTextures(
+-    public List<PreparedRenderType.Texture> prepareTextures(
 -        final TextureManager textureManager, final SamplerCache samplerCache, final GpuTextureView overlayTexture, final GpuTextureView lightmapTexture
-+        TextureManager textureManager, SamplerCache samplerCache, GpuTextureView overlayTexture, GpuTextureView lightmapTexture
-     ) {
+-    ) {
++    public List<PreparedRenderType.Texture> prepareTextures(TextureManager textureManager, SamplerCache samplerCache, GpuTextureView overlayTexture, GpuTextureView lightmapTexture) {
          if (this.textures.isEmpty() && !this.useOverlay && !this.useLightmap) {
              return List.of();
-@@ -105,7 +119,6 @@
+         }
+-
+         Builder<PreparedRenderType.Texture> textures = ImmutableList.builderWithExpectedSize(this.textures.size() + 2);
+         if (this.useOverlay) {
+             textures.add(new PreparedRenderType.Texture("Sampler1", overlayTexture, samplerCache.getClampToEdge(FilterMode.LINEAR)));
+         }
+-
+         if (this.useLightmap) {
+             textures.add(new PreparedRenderType.Texture("Sampler2", lightmapTexture, samplerCache.getClampToEdge(FilterMode.LINEAR)));
+         }
+-
+         for (Entry<String, RenderSetup.TextureBinding> entry : this.textures.entrySet()) {
+             AbstractTexture texture = textureManager.getTexture(entry.getValue().location);
+             GpuSampler samplerOverride = entry.getValue().sampler().get();
+-            textures.add(
+-                new PreparedRenderType.Texture(entry.getKey(), texture.getTextureView(), samplerOverride != null ? samplerOverride : texture.getSampler())
+-            );
++            textures.add(new PreparedRenderType.Texture(entry.getKey(), texture.getTextureView(), samplerOverride != null ? samplerOverride : texture.getSampler()));
+         }
+-
          return textures.build();
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public enum OutlineProperty {
-         NONE("none"),
-         IS_OUTLINE("is_outline"),
-@@ -113,7 +126,7 @@
+-        NONE("none"),
+-        IS_OUTLINE("is_outline"),
+-        AFFECTS_OUTLINE("affects_outline");
  
++        NONE("none"), IS_OUTLINE("is_outline"), AFFECTS_OUTLINE("affects_outline");
++
          private final String name;
  
 -        OutlineProperty(final String name) {
@@ -98,17 +145,38 @@
              this.name = name;
          }
  
-@@ -123,7 +136,6 @@
-         }
-     }
+@@ -132,29 +117,43 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public static class RenderSetupBuilder {
++
          private final RenderPipeline pipeline;
+-        private @Nullable OitPipelineSet oitPipelineSet;
++
++        @Nullable
++        private OitPipelineSet oitPipelineSet;
++
          private boolean useLightmap = false;
-@@ -136,16 +148,16 @@
++
+         private boolean useOverlay = false;
++
+         private LayeringTransform layeringTransform = LayeringTransform.NO_LAYERING;
++
+         private TextureTransform textureTransform = TextureTransform.DEFAULT_TEXTURING;
++
+         private boolean affectsCrumbling = false;
++
+         private boolean sortOnUpload = false;
++
          private RenderSetup.OutlineProperty outlineProperty = RenderSetup.OutlineProperty.NONE;
+-        private @Nullable String outlineTextureName;
++
++        @Nullable
++        private String outlineTextureName;
++
          private final Map<String, RenderSetup.TextureBinding> textures = new HashMap<>();
++
+         private boolean forceSolidModelPhase;
  
 -        private RenderSetupBuilder(final RenderPipeline pipeline) {
 +        private RenderSetupBuilder(RenderPipeline pipeline) {
@@ -122,23 +190,17 @@
          }
  
 -        public RenderSetup.RenderSetupBuilder withTexture(final String name, final Identifier texture, final @Nullable Supplier<GpuSampler> sampler) {
-+        public RenderSetup.RenderSetupBuilder withTexture(String name, Identifier texture, Supplier<GpuSampler> sampler) {
++        public RenderSetup.RenderSetupBuilder withTexture(String name, Identifier texture, @Nullable Supplier<GpuSampler> sampler) {
              this.textures.put(name, new RenderSetup.TextureBinding(texture, Suppliers.memoize(() -> sampler == null ? null : sampler.get())));
              return this;
          }
-@@ -170,22 +182,22 @@
+@@ -179,29 +178,29 @@
              return this;
          }
  
 -        public RenderSetup.RenderSetupBuilder setLayeringTransform(final LayeringTransform layeringTransform) {
 +        public RenderSetup.RenderSetupBuilder setLayeringTransform(LayeringTransform layeringTransform) {
              this.layeringTransform = layeringTransform;
-             return this;
-         }
- 
--        public RenderSetup.RenderSetupBuilder setOutputTarget(final OutputTarget outputTarget) {
-+        public RenderSetup.RenderSetupBuilder setOutputTarget(OutputTarget outputTarget) {
-             this.outputTarget = outputTarget;
              return this;
          }
  
@@ -151,15 +213,46 @@
 -        public RenderSetup.RenderSetupBuilder setOutline(final RenderSetup.OutlineProperty outlineProperty) {
 +        public RenderSetup.RenderSetupBuilder setOutline(RenderSetup.OutlineProperty outlineProperty) {
              this.outlineProperty = outlineProperty;
+             this.outlineTextureName = null;
              return this;
          }
-@@ -206,7 +218,6 @@
+ 
+-        public RenderSetup.RenderSetupBuilder setOutline(final RenderSetup.OutlineProperty outlineProperty, final String outlineTextureName) {
++        public RenderSetup.RenderSetupBuilder setOutline(RenderSetup.OutlineProperty outlineProperty, String outlineTextureName) {
+             this.outlineProperty = outlineProperty;
+             this.outlineTextureName = outlineTextureName;
+             return this;
+         }
+ 
+-        public RenderSetup.RenderSetupBuilder setOitPipelines(final OitPipelineSet oitPipelineSet) {
++        public RenderSetup.RenderSetupBuilder setOitPipelines(OitPipelineSet oitPipelineSet) {
+             this.oitPipelineSet = oitPipelineSet;
+             return this;
+         }
+@@ -212,24 +211,11 @@
+         }
+ 
+         public RenderSetup createRenderSetup() {
+-            return new RenderSetup(
+-                this.pipeline,
+-                this.oitPipelineSet,
+-                this.textures,
+-                this.useLightmap,
+-                this.useOverlay,
+-                this.layeringTransform,
+-                this.textureTransform,
+-                this.outlineProperty,
+-                this.outlineTextureName,
+-                this.affectsCrumbling,
+-                this.sortOnUpload,
+-                this.forceSolidModelPhase
+-            );
++            return new RenderSetup(this.pipeline, this.oitPipelineSet, this.textures, this.useLightmap, this.useOverlay, this.layeringTransform, this.textureTransform, this.outlineProperty, this.outlineTextureName, this.affectsCrumbling, this.sortOnUpload, this.forceSolidModelPhase);
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
--    record TextureBinding(Identifier location, Supplier<@Nullable GpuSampler> sampler) {
-+    record TextureBinding(Identifier location, Supplier<GpuSampler> sampler) {
+     @OnlyIn(Dist.CLIENT)
+     record TextureBinding(Identifier location, Supplier<@Nullable GpuSampler> sampler) {
      }
 -}
 \ No newline at end of file

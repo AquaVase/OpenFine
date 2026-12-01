@@ -1,16 +1,12 @@
 --- a/net/minecraft/client/renderer/Octree.java
 +++ b/net/minecraft/client/renderer/Octree.java
-@@ -7,16 +7,12 @@
- import net.minecraft.util.Mth;
- import net.minecraft.world.level.levelgen.structure.BoundingBox;
- import net.minecraft.world.phys.AABB;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+@@ -13,10 +13,12 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class Octree {
++
      private final Octree.Branch root;
++
      private final BlockPos cameraSectionCenter;
  
 -    public Octree(final SectionPos cameraSection, final int renderDistance, final int sectionsPerChunk, final int minBlockY) {
@@ -18,7 +14,7 @@
          int visibleAreaDiameterInSections = renderDistance * 2 + 1;
          int boundingBoxSizeInSections = Mth.smallestEncompassingPowerOfTwo(visibleAreaDiameterInSections);
          int distanceToBBEdgeInBlocks = renderDistance * 16;
-@@ -31,17 +27,15 @@
+@@ -31,30 +33,29 @@
          this.root = new Octree.Branch(new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ));
      }
  
@@ -39,21 +35,33 @@
          int cameraX = this.cameraSectionCenter.getX();
          int cameraY = this.cameraSectionCenter.getY();
          int cameraZ = this.cameraSectionCenter.getZ();
-@@ -53,7 +47,11 @@
-             && cameraZ < maxZ + closeDistance;
+-        return cameraX > minX - closeDistance
+-            && cameraX < maxX + closeDistance
+-            && cameraY > minY - closeDistance
+-            && cameraY < maxY + closeDistance
+-            && cameraZ > minZ - closeDistance
+-            && cameraZ < maxZ + closeDistance;
++        return cameraX > minX - closeDistance && cameraX < maxX + closeDistance && cameraY > minY - closeDistance && cameraY < maxY + closeDistance && cameraZ > minZ - closeDistance && cameraZ < maxZ + closeDistance;
      }
  
--    @OnlyIn(Dist.CLIENT)
 +    @Override
 +    public String toString() {
 +        return this.cameraSectionCenter + "";
 +    }
 +
+     @OnlyIn(Dist.CLIENT)
      private enum AxisSorting {
++
          XYZ(4, 2, 1),
          XZY(4, 1, 2),
-@@ -66,13 +64,13 @@
+         YXZ(2, 4, 1),
+@@ -63,16 +64,18 @@
+         ZYX(1, 2, 4);
+ 
+         private final int xShift;
++
          private final int yShift;
++
          private final int zShift;
  
 -        AxisSorting(final int xShift, final int yShift, final int zShift) {
@@ -68,19 +76,27 @@
              if (absXDiff > absYDiff && absXDiff > absZDiff) {
                  return absYDiff > absZDiff ? XYZ : XZY;
              } else if (absYDiff > absXDiff && absYDiff > absZDiff) {
-@@ -83,9 +81,8 @@
-         }
-     }
+@@ -85,17 +88,26 @@
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      private class Branch implements Octree.Node {
--        private final Octree.@Nullable Node[] nodes = new Octree.Node[8];
-+        private final Octree.Node[] nodes = new Octree.Node[8];
++
+         private final Octree.@Nullable Node[] nodes = new Octree.Node[8];
++
          private final BoundingBox boundingBox;
++
          private final int bbCenterX;
++
          private final int bbCenterY;
-@@ -95,7 +92,7 @@
++
+         private final int bbCenterZ;
++
+         private final Octree.AxisSorting sorting;
++
+         private final boolean cameraXDiffNegative;
++
          private final boolean cameraYDiffNegative;
++
          private final boolean cameraZDiffNegative;
  
 -        public Branch(final BoundingBox boundingBox) {
@@ -88,7 +104,7 @@
              this.boundingBox = boundingBox;
              this.bbCenterX = this.boundingBox.minX() + this.boundingBox.getXSpan() / 2;
              this.bbCenterY = this.boundingBox.minY() + this.boundingBox.getYSpan() / 2;
-@@ -109,7 +106,7 @@
+@@ -109,7 +121,7 @@
              this.cameraZDiffNegative = cameraZDiff < 0;
          }
  
@@ -97,7 +113,16 @@
              long sectionNode = section.getSectionNode();
              boolean sectionXDiffNegative = SectionPos.sectionToBlockCoord(SectionPos.x(sectionNode)) - this.bbCenterX < 0;
              boolean sectionYDiffNegative = SectionPos.sectionToBlockCoord(SectionPos.y(sectionNode)) - this.bbCenterY < 0;
-@@ -133,9 +130,7 @@
+@@ -123,7 +135,7 @@
+                 this.nodes[nodeIndex] = Octree.this.new Leaf(section);
+                 return !alreadyExisted;
+             } else if (this.nodes[nodeIndex] != null) {
+-                Octree.Branch branch = (Octree.Branch)this.nodes[nodeIndex];
++                Octree.Branch branch = (Octree.Branch) this.nodes[nodeIndex];
+                 return branch.add(section);
+             } else {
+                 BoundingBox childBoundingBox = this.createChildBoundingBox(sectionXDiffNegative, sectionYDiffNegative, sectionZDiffNegative);
+@@ -133,22 +145,17 @@
              }
          }
  
@@ -108,7 +133,20 @@
              int index = 0;
              if (xDiffsOppositeSides) {
                  index += sorting.xShift;
-@@ -156,7 +151,7 @@
+             }
+-
+             if (yDiffsOppositeSides) {
+                 index += sorting.yShift;
+             }
+-
+             if (zDiffsOppositeSides) {
+                 index += sorting.zShift;
+             }
+-
+             return index;
+         }
+ 
+@@ -156,7 +163,7 @@
              return this.boundingBox.getXSpan() == 32;
          }
  
@@ -117,7 +155,28 @@
              int minX;
              int maxX;
              if (sectionXDiffNegative) {
-@@ -191,9 +186,7 @@
+@@ -166,7 +173,6 @@
+                 minX = this.bbCenterX;
+                 maxX = this.boundingBox.maxX();
+             }
+-
+             int minY;
+             int maxY;
+             if (sectionYDiffNegative) {
+@@ -176,7 +182,6 @@
+                 minY = this.bbCenterY;
+                 maxY = this.boundingBox.maxY();
+             }
+-
+             int minZ;
+             int maxZ;
+             if (sectionZDiffNegative) {
+@@ -186,34 +191,20 @@
+                 minZ = this.bbCenterZ;
+                 maxZ = this.boundingBox.maxZ();
+             }
+-
+             return new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
          }
  
          @Override
@@ -128,18 +187,40 @@
              boolean isVisible = skipFrustumCheck;
              if (!skipFrustumCheck) {
                  int checkResult = frustum.cubeInFrustum(this.boundingBox);
-@@ -223,7 +216,7 @@
-         }
+                 skipFrustumCheck = checkResult == -2;
+                 isVisible = checkResult == -2 || checkResult == -1;
+             }
+-
+             if (isVisible) {
+-                isClose = isClose
+-                    && Octree.this.isClose(
+-                        this.boundingBox.minX(),
+-                        this.boundingBox.minY(),
+-                        this.boundingBox.minZ(),
+-                        this.boundingBox.maxX(),
+-                        this.boundingBox.maxY(),
+-                        this.boundingBox.maxZ(),
+-                        closeDistance
+-                    );
++                isClose = isClose && Octree.this.isClose(this.boundingBox.minX(), this.boundingBox.minY(), this.boundingBox.minZ(), this.boundingBox.maxX(), this.boundingBox.maxY(), this.boundingBox.maxZ(), closeDistance);
+                 visitor.visit(this, skipFrustumCheck, depth, isClose);
+-
+                 for (Octree.Node node : this.nodes) {
+                     if (node != null) {
+                         node.visitNodes(visitor, skipFrustumCheck, frustum, depth + 1, closeDistance, isClose);
+@@ -229,40 +220,29 @@
  
          @Override
--        public SectionRenderDispatcher.@Nullable RenderSection getSection() {
-+        public SectionRenderDispatcher.RenderSection getSection() {
-             return null;
-         }
- 
-@@ -238,31 +231,26 @@
-                 this.boundingBox.maxZ() + 1
-             );
+         public AABB getAABB() {
+-            return new AABB(
+-                this.boundingBox.minX(),
+-                this.boundingBox.minY(),
+-                this.boundingBox.minZ(),
+-                this.boundingBox.maxX() + 1,
+-                this.boundingBox.maxY() + 1,
+-                this.boundingBox.maxZ() + 1
+-            );
++            return new AABB(this.boundingBox.minX(), this.boundingBox.minY(), this.boundingBox.minZ(), this.boundingBox.maxX() + 1, this.boundingBox.maxY() + 1, this.boundingBox.maxZ() + 1);
          }
 +
 +        @Override
@@ -148,8 +229,9 @@
      }
 +    }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      private final class Leaf implements Octree.Node {
++
          private final SectionRenderDispatcher.RenderSection section;
  
 -        private Leaf(final SectionRenderDispatcher.RenderSection section) {
@@ -169,15 +251,15 @@
 +        public void visitNodes(Octree.OctreeVisitor visitor, boolean skipFrustumCheck, Frustum frustum, int depth, int closeDistance, boolean isClose) {
              AABB boundingBox = this.section.getBoundingBox();
              if (skipFrustumCheck || frustum.isVisible(this.getSection().getBoundingBox())) {
-                 isClose = isClose
+-                isClose = isClose
 -                    && Octree.this.isClose(
 -                        boundingBox.minX, boundingBox.minY, boundingBox.minZ, boundingBox.maxX, boundingBox.maxY, boundingBox.maxZ, closeDistance
 -                    );
-+                    && Octree.this.isClose(boundingBox.minX, boundingBox.minY, boundingBox.minZ, boundingBox.maxX, boundingBox.maxY, boundingBox.maxZ, closeDistance);
++                isClose = isClose && Octree.this.isClose(boundingBox.minX, boundingBox.minY, boundingBox.minZ, boundingBox.maxX, boundingBox.maxY, boundingBox.maxZ, closeDistance);
                  visitor.visit(this, skipFrustumCheck, depth, isClose);
              }
          }
-@@ -276,20 +264,23 @@
+@@ -276,12 +256,18 @@
          public AABB getAABB() {
              return this.section.getBoundingBox();
          }
@@ -188,21 +270,21 @@
      }
 +    }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface Node {
 -        void visitNodes(Octree.OctreeVisitor visitor, boolean skipFrustumCheck, Frustum frustum, int depth, final int closeDistance, boolean isClose);
-+        void visitNodes(Octree.OctreeVisitor var1, boolean var2, Frustum var3, int var4, int var5, boolean var6);
  
--        SectionRenderDispatcher.@Nullable RenderSection getSection();
-+        SectionRenderDispatcher.RenderSection getSection();
++        void visitNodes(Octree.OctreeVisitor var1, boolean var2, Frustum var3, int var4, int var5, boolean var6);
++
+         SectionRenderDispatcher.@Nullable RenderSection getSection();
  
          AABB getAABB();
-     }
- 
+@@ -290,6 +276,7 @@
      @FunctionalInterface
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public interface OctreeVisitor {
 -        void visit(final Octree.Node node, final boolean fullyVisible, int depth, boolean isClose);
++
 +        void visit(Octree.Node var1, boolean var2, int var3, boolean var4);
      }
 -}

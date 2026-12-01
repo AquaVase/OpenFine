@@ -1,6 +1,6 @@
 --- a/net/minecraft/util/LightCoordsUtil.java
 +++ b/net/minecraft/util/LightCoordsUtil.java
-@@ -1,51 +1,56 @@
+@@ -1,51 +1,59 @@
  package net.minecraft.util;
  
 +import net.minecraft.client.renderer.LevelRenderer;
@@ -14,8 +14,11 @@
 +import net.optifine.EmissiveTextures;
  
  public class LightCoordsUtil {
++
      public static final int FULL_BRIGHT = 15728880;
++
      public static final int FULL_SKY = 15728640;
++
      private static final int MAX_SMOOTH_LIGHT_LEVEL = 240;
  
 -    public static int pack(final int block, final int sky) {
@@ -57,7 +60,8 @@
 -    public static int addSmoothBlockEmission(final int lightCoords, float blockLightEmission) {
 +    public static int addSmoothBlockEmission(int lightCoords, float blockLightEmission) {
          blockLightEmission = Mth.clamp(blockLightEmission, 0.0F, 1.0F);
-         int emittedBlock = (int)(Mth.clamp(blockLightEmission, 0.0F, 1.0F) * 240.0F);
+-        int emittedBlock = (int)(Mth.clamp(blockLightEmission, 0.0F, 1.0F) * 240.0F);
++        int emittedBlock = (int) (Mth.clamp(blockLightEmission, 0.0F, 1.0F) * 240.0F);
          int block = Math.min(smoothBlock(lightCoords) + emittedBlock, 240);
          return smoothPack(block, smoothSky(lightCoords));
      }
@@ -67,7 +71,7 @@
          int block1 = block(coords1);
          int block2 = block(coords2);
          int sky1 = sky(coords1);
-@@ -53,7 +58,7 @@
+@@ -53,80 +61,78 @@
          return pack(Math.max(block1, block2), Math.max(sky1, sky2));
      }
  
@@ -76,7 +80,9 @@
          if (emission == 0) {
              return lightCoords;
          }
-@@ -63,7 +68,7 @@
+-
+         int sky = Math.max(sky(lightCoords), emission);
+         int block = Math.max(block(lightCoords), emission);
          return pack(block, sky);
      }
  
@@ -85,7 +91,23 @@
          if (sky(center) > 2 || block(center) > 2) {
              if (neighbor1 == 0) {
                  neighbor1 = center;
-@@ -87,38 +92,45 @@
+             } else if (sky(neighbor1) == 0) {
+                 neighbor1 |= center & 0xFF0000;
+             }
+-
+             if (neighbor2 == 0) {
+                 neighbor2 = center;
+             } else if (sky(neighbor2) == 0) {
+                 neighbor2 |= center & 0xFF0000;
+             }
+-
+             if (neighbor3 == 0) {
+                 neighbor3 = center;
+             } else if (sky(neighbor3) == 0) {
+                 neighbor3 |= center & 0xFF0000;
+             }
+         }
+-
          return neighbor1 + neighbor2 + neighbor3 + center >> 2 & 16711935;
      }
  
@@ -99,9 +121,11 @@
 -        final float weight3,
 -        final float weight4
 -    ) {
+-        int sky = (int)(smoothSky(coords1) * weight1 + smoothSky(coords2) * weight2 + smoothSky(coords3) * weight3 + smoothSky(coords4) * weight4);
+-        int block = (int)(smoothBlock(coords1) * weight1 + smoothBlock(coords2) * weight2 + smoothBlock(coords3) * weight3 + smoothBlock(coords4) * weight4);
 +    public static int smoothWeightedBlend(int coords1, int coords2, int coords3, int coords4, float weight1, float weight2, float weight3, float weight4) {
-         int sky = (int)(smoothSky(coords1) * weight1 + smoothSky(coords2) * weight2 + smoothSky(coords3) * weight3 + smoothSky(coords4) * weight4);
-         int block = (int)(smoothBlock(coords1) * weight1 + smoothBlock(coords2) * weight2 + smoothBlock(coords3) * weight3 + smoothBlock(coords4) * weight4);
++        int sky = (int) (smoothSky(coords1) * weight1 + smoothSky(coords2) * weight2 + smoothSky(coords3) * weight3 + smoothSky(coords4) * weight4);
++        int block = (int) (smoothBlock(coords1) * weight1 + smoothBlock(coords2) * weight2 + smoothBlock(coords3) * weight3 + smoothBlock(coords4) * weight4);
          return smoothPack(block, sky);
      }
  
@@ -110,23 +134,22 @@
          return getLightCoords(LightCoordsUtil.BrightnessGetter.DEFAULT, level, level.getBlockState(pos), pos);
      }
  
+-    public static int getLightCoords(
+-        final LightCoordsUtil.BrightnessGetter brightnessGetter, final BlockAndLightGetter level, final BlockState state, final BlockPos pos
+-    ) {
+-        if (state.emissiveRendering()) {
+-            return 15728880;
 +    public static int getLightCoords(LightCoordsUtil.BrightnessGetter brightnessGetter, BlockAndLightGetter level, BlockState state, BlockPos pos) {
 +        return getLightCoords(brightnessGetter, level, state, pos, LevelRenderer.isAmbientOcclusion());
-+    }
-+
-     public static int getLightCoords(
--        final LightCoordsUtil.BrightnessGetter brightnessGetter, final BlockAndLightGetter level, final BlockState state, final BlockPos pos
-+        LightCoordsUtil.BrightnessGetter brightnessGetter, BlockAndLightGetter level, BlockState state, BlockPos pos, boolean ambientOcclusionIn
-     ) {
+         }
+ 
++    public static int getLightCoords(LightCoordsUtil.BrightnessGetter brightnessGetter, BlockAndLightGetter level, BlockState state, BlockPos pos, boolean ambientOcclusionIn) {
 +        if (EmissiveTextures.isRenderEmissive() && Config.isMinecraftThread()) {
 +            return Lightmap.MAX_BRIGHTNESS;
 +        }
-+
-         if (state.emissiveRendering()) {
--            return 15728880;
++        if (state.emissiveRendering()) {
 +            return 15794417;
-         }
- 
++        }
          int packedBrightness = brightnessGetter.packedBrightness(level, pos);
          int block = block(packedBrightness);
 -        int blockSelfEmission = state.getLightEmission();
@@ -135,18 +158,18 @@
 +        if (block < blockSelfEmission) {
 +            packedBrightness = withBlock(packedBrightness, blockSelfEmission);
      }
- 
 +        if (Config.isDynamicLights() && (!ambientOcclusionIn || !state.isSolidRender())) {
 +            packedBrightness = DynamicLights.getCombinedLight(pos, packedBrightness);
 +        }
-+
 +        return packedBrightness;
 +    }
-+
+ 
      @FunctionalInterface
      public interface BrightnessGetter {
++
          LightCoordsUtil.BrightnessGetter DEFAULT = (level, pos) -> {
-@@ -127,6 +139,6 @@
+             int sky = level.getBrightness(LightLayer.SKY, pos);
+             int block = level.getBrightness(LightLayer.BLOCK, pos);
              return LightCoordsUtil.pack(block, sky);
          };
  

@@ -1,0 +1,22 @@
+--- a/com/mojang/blaze3d/pipeline/PipelineCache.java
++++ b/com/mojang/blaze3d/pipeline/PipelineCache.java
+@@ -29,6 +29,12 @@
+ 
+     public @Nullable CompiledRenderPipeline get(final RenderPipeline pipeline) {
+         CompiledRenderPipeline cachedPipeline = this.cache.get(pipeline);
++        if (cachedPipeline instanceof com.mojang.renderpearl.frontend.FrontendRenderPipeline frontend
++                && !net.optifine.render.VertexFormatSnapshot.matches(frontend.vertexFormats(), pipeline.getVertexFormatBindings())) {
++            cachedPipeline.close();
++            this.cache.remove(pipeline);
++            cachedPipeline = null;
++        }
+         if (cachedPipeline != null) {
+             return cachedPipeline;
+         }
+@@ -52,4 +58,4 @@
+         this.clear();
+         this.shaderSource.close();
+     }
+-}
+\ No newline at end of file
++}

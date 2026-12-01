@@ -1,10 +1,10 @@
 package net.optifine.shaders;
 
+import net.optifine.shaders.backend.ShaderRenderState;
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -14,7 +14,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.ItemInHandRenderer;
+import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeStorage;
@@ -43,19 +43,13 @@ import net.optifine.Config;
 import net.optifine.Lagometer;
 import net.optifine.reflect.Reflector;
 import net.optifine.render.GlBlendState;
-import net.optifine.render.GlCullState;
-import net.optifine.render.GlDepthState;
-import net.optifine.render.GlScissorState;
 import net.optifine.render.ICamera;
 import net.optifine.render.RenderState;
 import net.optifine.util.MathUtils;
-import net.optifine.shaders.vulkan.VulkanShaderRuntime;
+import net.optifine.shaders.backend.ShaderBackends;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.joml.Vector4f;
-import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL30;
 
 public class ShadersRender {
     private static final Identifier END_PORTAL_TEXTURE = new Identifier("textures/entity/end_portal.png");
@@ -72,14 +66,14 @@ public class ShadersRender {
     public static void beginTerrainSolid() {
         if (Shaders.isRenderingWorld) {
             Shaders.fogEnabled = true;
-            Shaders.useProgram(Shaders.ProgramTerrain);
+            Shaders.useProgram(Shaders.isShadowPass ? Shaders.ProgramShadowSolid : Shaders.ProgramTerrain);
             Shaders.setRenderStage(RenderStage.TERRAIN_SOLID);
         }
     }
 
     public static void beginTerrainCutout() {
         if (Shaders.isRenderingWorld) {
-            Shaders.useProgram(Shaders.ProgramTerrain);
+            Shaders.useProgram(Shaders.isShadowPass ? Shaders.ProgramShadowCutout : Shaders.ProgramTerrain);
             Shaders.setRenderStage(RenderStage.TERRAIN_CUTOUT);
         }
     }
@@ -107,6 +101,7 @@ public class ShadersRender {
 
     public static void renderHandSolid(GameRenderer er, CameraRenderState cameraState, Matrix4fc viewIn, float partialTicks) {
         if (!Shaders.isShadowPass) {
+            er.firstPersonHandsAndItemsRenderer.updateShaderHandItems();
             boolean blockTranslucentMain = Shaders.isItemToRenderMainTranslucent();
             boolean blockTranslucentOff = Shaders.isItemToRenderOffTranslucent();
             if (!blockTranslucentMain || !blockTranslucentOff) {
@@ -130,7 +125,7 @@ public class ShadersRender {
         if (!Shaders.isShadowPass && !Shaders.isBothHandsRendered()) {
             Shaders.debugLabels.pushDebugGroup(() -> "Hand translucent");
             Shaders.readCenterDepth();
-            GlStateManager._enableBlend();
+            ShaderRenderState._enableBlend();
             Shaders.beginHand(true);
             Shaders.setSkipRenderHands(Shaders.isHandRenderedMain(), Shaders.isHandRenderedOff());
             SubmitNodeStorage storage = er.getHandAndScreenSubmitNodeStorage();
@@ -145,7 +140,7 @@ public class ShadersRender {
     }
 
     public static void renderItemFP(
-        ItemInHandRenderer itemRenderer,
+        FirstPersonHandsAndItemsRenderer itemRenderer,
         float partialTicks,
         PoseStack matrixStackIn,
         SubmitNodeCollector bufferIn,
@@ -182,14 +177,14 @@ public class ShadersRender {
             Shaders.setRenderStage(RenderStage.DESTROY);
             if (Shaders.ProgramDamagedBlock.getId() == Shaders.ProgramTerrain.getId()) {
                 GlState.setDrawBuffers(Shaders.drawBuffersColorAtt[0]);
-                GlStateManager._depthMask(false);
+                ShaderRenderState._depthMask(false);
             }
         }
     }
 
     public static void endBlockDamage() {
         if (Shaders.isRenderingWorld) {
-            GlStateManager._depthMask(true);
+            ShaderRenderState._depthMask(true);
             Shaders.useProgram(Shaders.ProgramTexturedLit);
             Shaders.setRenderStage(RenderStage.NONE);
         }
@@ -244,47 +239,18 @@ public class ShadersRender {
             PoseStack matrixStack = new PoseStack();
             Shaders.setCameraShadow(matrixStack, activeRenderInfo, partialTicks);
             Matrix4f viewMatrix = matrixStack.last().pose();
-            if (!Config.isVulkan()) {
-                GlStateManager.lockScissor(new GlScissorState(false));
-            }
+            ShaderBackends.get().draw().beginShadowScissor();
             Shaders.checkGLError("shadow camera");
             Shaders.dispatchComputes(Shaders.dfb, Shaders.ProgramShadow.getComputePrograms());
             Shaders.useProgram(Shaders.ProgramShadow);
             Shaders.sfb.setDrawBuffers();
             Shaders.checkGLError("shadow drawbuffers");
-            if (!Config.isVulkan()) {
-                GL30.glReadBuffer(0);
-            }
+            ShaderBackends.get().draw().shadowReadBuffer();
             Shaders.checkGLError("shadow readbuffer");
             Shaders.sfb.setDepthTexture();
             Shaders.sfb.setColorTextures(true);
             Shaders.checkFramebufferStatus("shadow fb");
-            if (Config.isVulkan()) {
-                Shaders.sfb.clearDepthBuffer(new Vector4f(1.0F));
-                Vector4f[] colors = new Vector4f[Shaders.usedShadowColorBuffers];
-                for (int i = 0; i < colors.length; i++) {
-                    colors[i] = Shaders.shadowBuffersClearColor[i] != null ? Shaders.shadowBuffersClearColor[i] : new Vector4f(1.0F);
-                }
-                Shaders.sfb.clearColorBuffers(Shaders.shadowBuffersClear, colors);
-            } else {
-                GlStateManager._depthMask(true);
-                GlStateManager.clearDepth(1.0);
-                GlStateManager._clear(256);
-
-                for (int i = 0; i < Shaders.usedShadowColorBuffers; i++) {
-                    if (Shaders.shadowBuffersClear[i]) {
-                        Vector4f col = Shaders.shadowBuffersClearColor[i];
-                        if (col != null) {
-                            GlStateManager.clearColor(col.x(), col.y(), col.z(), col.w());
-                        } else {
-                            GlStateManager.clearColor(1.0F, 1.0F, 1.0F, 1.0F);
-                        }
-
-                        GlState.setDrawBuffers(Shaders.drawBuffersColorAtt[i]);
-                        GlStateManager._clear(16384);
-                    }
-                }
-            }
+            ShaderBackends.get().draw().clearShadow(Shaders.sfb, Shaders.usedShadowColorBuffers, Shaders.shadowBuffersClear, Shaders.shadowBuffersClearColor);
 
             Shaders.sfb.setDrawBuffers();
             Shaders.checkGLError("shadow clear");
@@ -293,14 +259,9 @@ public class ShadersRender {
             profiler.popPush("shadow culling");
             Vec3 cameraPos = activeRenderInfo.position();
             frustum.prepare(cameraPos.x, cameraPos.y, cameraPos.z);
-            if (Config.isVulkan()) {
-                VulkanShaderRuntime.getInstance().setShadowCull(false);
-            } else {
-                GlStateManager.lockDepth(new GlDepthState(true, true, 515));
-                GlStateManager._colorMask(15);
-                GlStateManager.lockCull(new GlCullState(false));
-                GlStateManager.lockBlend(new GlBlendState(false));
-            }
+            ShaderRenderState._colorMask(15);
+            ShaderRenderState.lockBlend(new GlBlendState(false));
+            ShaderBackends.get().draw().beginShadowTerrain();
             profiler.popPush("shadow prepareterrain");
             mc.getTextureManager().bindTexture(TextureAtlas.LOCATION_BLOCKS);
             profiler.popPush("shadow setupterrain");
@@ -327,7 +288,7 @@ public class ShadersRender {
             FeatureRenderDispatcher featureRenderDispatcher = renderGlobal.getFeatureRenderDispatcher();
             SubmitNodeStorage submitNodeStorage = renderGlobal.getSubmitNodeStorage();
             LevelRenderState levelRenderState = new LevelRenderState();
-            activeRenderInfo.extractRenderState(levelRenderState.cameraRenderState, partialTicks);
+            activeRenderInfo.extractRenderState(levelRenderState.cameraRenderState, deltaTracker);
             profiler.popPush("shadow entities");
             countEntitiesRenderedShadow = 0;
             countTileEntitiesRenderedShadow = 0;
@@ -364,26 +325,18 @@ public class ShadersRender {
             Shaders.endBlockEntities();
             Lagometer.timerTerrain.end();
             Shaders.checkGLError("shadow entities");
-            if (Config.isVulkan()) {
-                VulkanShaderRuntime.getInstance().setShadowCull(true);
-            } else {
-                GlStateManager._depthMask(true);
-                GlStateManager._disableBlend();
-                GlStateManager.unlockCull();
-                GlStateManager._enableCull();
-                GlStateManager._blendFuncSeparate(770, 771, 1, 0);
-                GlStateManager.alphaFunc(516, 0.1F);
-            }
+            ShaderRenderState._disableBlend();
+            ShaderRenderState._blendFuncSeparate(770, 771, 1, 0);
+            ShaderBackends.get().draw().endShadowTerrain();
+            ShaderRenderState.alphaFunc(516, 0.1F);
             if (Shaders.usedShadowDepthBuffers >= 2) {
                 Shaders.debugLabels.pushDebugGroup(() -> "Copy shadowtex1");
                 ShadersTex.copyTexture(5, Shaders.shadowMapWidth, Shaders.shadowMapHeight);
                 Shaders.debugLabels.popDebugGroup();
             }
 
-            if (!Config.isVulkan()) {
-                GlStateManager._disableBlend();
-                GlStateManager._depthMask(true);
-            }
+            ShaderRenderState._disableBlend();
+            ShaderBackends.get().draw().shadowTranslucentDepth();
             mc.getTextureManager().bindTexture(TextureAtlas.LOCATION_BLOCKS);
             Shaders.checkGLError("shadow pre-translucent");
             Shaders.sfb.setDrawBuffers();
@@ -397,14 +350,8 @@ public class ShadersRender {
                 Lagometer.timerTerrain.end();
             }
 
-            if (!Config.isVulkan()) {
-                GlStateManager.unlockBlend();
-                GlStateManager.unlockDepth();
-                GlStateManager._depthMask(true);
-                GlStateManager._enableCull();
-                GlStateManager._disableBlend();
-                GL30.glFlush();
-            }
+            endShadowBlend();
+            ShaderBackends.get().draw().endShadowState();
             Shaders.checkGLError("shadow flush");
             Shaders.isShadowPass = false;
             renderGlobal.setShadowRenderInfos(false);
@@ -420,10 +367,7 @@ public class ShadersRender {
             }
 
             Shaders.dfb.bindFramebuffer();
-            if (!Config.isVulkan()) {
-                GlStateManager._viewport(0, 0, Shaders.renderWidth, Shaders.renderHeight);
-                GlStateManager.unlockScissor();
-            }
+            ShaderBackends.get().draw().restoreShadowViewport(Shaders.renderWidth, Shaders.renderHeight);
             GlState.setDrawBuffers(null);
             mc.getTextureManager().bindTexture(TextureAtlas.LOCATION_BLOCKS);
             Shaders.useProgram(Shaders.ProgramTerrain);
@@ -432,6 +376,13 @@ public class ShadersRender {
             Shaders.checkGLError("shadow end");
             Shaders.debugLabels.popDebugGroup();
         }
+    }
+
+    static void endShadowBlend() {
+        ShaderRenderState.unlockBlend();
+        // Vulkan snapshots inherited MRT state too. Reset every attachment after
+        // restoring the pre-shadow lock state, just as the GL shadow pass does.
+        ShaderRenderState._disableBlend();
     }
 
     public static void applyFrustumShadow(LevelRenderer renderGlobal, Frustum frustum) {
@@ -502,11 +453,7 @@ public class ShadersRender {
         }
 
         if (Shaders.isRenderBackFace(blockLayerIn)) {
-            if (Config.isVulkan()) {
-                VulkanShaderRuntime.getInstance().setSceneCull(false);
-            } else {
-                GlStateManager._disableCull();
-            }
+            ShaderBackends.get().draw().beginBackfaceLayer();
         }
 
         Shaders.setTextureMatrix(Shaders.MATRIX_IDENTITY);
@@ -514,11 +461,7 @@ public class ShadersRender {
 
     public static void postRenderChunkLayer(ChunkSectionLayer blockLayerIn) {
         if (Shaders.isRenderBackFace(blockLayerIn)) {
-            if (Config.isVulkan()) {
-                VulkanShaderRuntime.getInstance().setSceneCull(null);
-            } else {
-                GlStateManager._enableCull();
-            }
+            ShaderBackends.get().draw().endBackfaceLayer();
         }
     }
 
@@ -566,32 +509,9 @@ public class ShadersRender {
         }
     }
 
-    public static void enableArrayPointerVbo() {
-        if (Config.isVulkan()) {
-            return;
-        }
-        GL20.glEnableVertexAttribArray(Shaders.midBlockAttrib);
-        GL20.glEnableVertexAttribArray(Shaders.midTexCoordAttrib);
-        GL20.glEnableVertexAttribArray(Shaders.tangentAttrib);
-        GL20.glEnableVertexAttribArray(Shaders.entityAttrib);
-        GL20.glEnableVertexAttribArray(Shaders.velocityAttrib);
-    }
+    public static void enableArrayPointerVbo() { ShaderBackends.get().draw().enableArrayPointerVbo(); }
 
-    public static void setupArrayPointersVbo(boolean enableArrayIn) {
-        if (Config.isVulkan()) {
-            return;
-        }
-        int vertexSizeI = 18;
-        if (enableArrayIn) {
-            enableArrayPointerVbo();
-        }
-
-        GL20.glVertexAttribPointer(Shaders.midBlockAttrib, 3, 5120, false, 72, 32L);
-        GL20.glVertexAttribPointer(Shaders.midTexCoordAttrib, 2, 5126, false, 72, 36L);
-        GL20.glVertexAttribPointer(Shaders.tangentAttrib, 4, 5122, false, 72, 44L);
-        GL20.glVertexAttribPointer(Shaders.entityAttrib, 3, 5122, false, 72, 52L);
-        GL20.glVertexAttribPointer(Shaders.velocityAttrib, 3, 5126, false, 72, 60L);
-    }
+    public static void setupArrayPointersVbo(boolean enableArrayIn) { ShaderBackends.get().draw().setupArrayPointersVbo(enableArrayIn); }
 
     public static void beaconBeamBegin() {
         Shaders.useProgram(Shaders.ProgramBeaconBeam);
@@ -607,23 +527,15 @@ public class ShadersRender {
     }
 
     public static void beaconBeamDraw2() {
-        GlStateManager._disableBlend();
+        ShaderRenderState._disableBlend();
     }
 
     public static void renderEnchantedGlintBegin() {
-        Shaders.useProgram(Shaders.ProgramArmorGlint);
+        Shaders.pushUseProgram(Shaders.ProgramArmorGlint);
     }
 
     public static void renderEnchantedGlintEnd() {
-        if (Shaders.isRenderingWorld) {
-            if (Shaders.isRenderingHand() && Shaders.isRenderBothHands()) {
-                Shaders.useProgram(Shaders.ProgramHand);
-            } else {
-                Shaders.useProgram(Shaders.ProgramEntities);
-            }
-        } else {
-            Shaders.useProgram(Shaders.ProgramNone);
-        }
+        Shaders.popProgram();
     }
 
     public static boolean renderEndPortal(

@@ -14,7 +14,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.DirtPathBlock;
+import net.minecraft.world.level.block.PathBlock;
 import net.minecraft.world.level.block.GrassBlock;
 import net.minecraft.world.level.block.MyceliumBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -199,7 +199,7 @@ public class BetterGrass {
             Block block = blockState.getBlock();
             if (block instanceof MyceliumBlock) {
                 return getFaceQuadsMycelium(blockAccess, blockState, blockPos, facing, quads);
-            } else if (block instanceof DirtPathBlock) {
+            } else if (block instanceof PathBlock) {
                 return getFaceQuadsDirtPath(blockAccess, blockState, blockPos, facing, quads);
             } else if (block == Blocks.PODZOL) {
                 return getFaceQuadsPodzol(blockAccess, blockState, blockPos, facing, quads);

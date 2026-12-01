@@ -1,7 +1,7 @@
 package net.optifine;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.systems.GpuDevice;
+import net.optifine.shaders.backend.ShaderBackends;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -52,7 +52,6 @@ import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.util.Util;
 import net.minecraft.util.debugchart.LocalSampleLogger;
 import net.minecraft.world.clock.WorldClock;
 import net.minecraft.world.level.Level;
@@ -68,81 +67,111 @@ import net.optifine.util.TimedEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.PointerBuffer;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.opengl.GL;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GLCapabilities;
 
 public class Config {
+
     public static final String OF_NAME = "OptiFine";
-    public static final String MC_VERSION = "26.2";
+
+    public static final String MC_VERSION = "26.3";
+
     public static final String OF_EDITION = "HD_U";
+
     public static final String OF_RELEASE = "K2_pre5";
-    public static final String VERSION = "OptiFine_26.2_HD_U_K2_pre5";
+
+    public static final String VERSION = OF_NAME + "_" + MC_VERSION + "_" + OF_EDITION + "_" + OF_RELEASE;
+
     private static String build = null;
+
     private static String newRelease = null;
+
     private static boolean notify64BitJava = false;
+
     public static String openGlVersion = null;
+
     public static String openGlRenderer = null;
+
     public static String openGlVendor = null;
+
     public static String[] openGlExtensions = null;
+
     public static GlVersion glVersion = null;
+
     public static GlVersion glslVersion = null;
+
     public static int minecraftVersionInt = -1;
+
     private static Options gameSettings = null;
+
     private static Minecraft minecraft = null;
+
     private static boolean initialized = false;
+
     private static Thread minecraftThread = null;
+
     private static int antialiasingLevel = 0;
+
     private static int availableProcessors = 0;
+
     public static boolean zoomMode = false;
+
     public static boolean zoomSmoothCamera = false;
+
     private static int texturePackClouds = 0;
+
     private static boolean fullscreenModeChecked = false;
+
     private static boolean desktopModeChecked = false;
+
     public static final Float DEF_ALPHA_FUNC_LEVEL = 0.1F;
+
     private static final Logger LOGGER = LogManager.getLogger();
+
     public static final boolean logDetail = System.getProperty("log.detail", "false").equals("true");
+
     private static long debugUpdateTimeLast = 0L;
+
     private static int fpsMinLast = 0;
+
     private static int chunkUpdatesLast = 0;
+
     private static TextureAtlas textureMapBlocks;
+
     private static TextureAtlas textureMapItems;
+
     private static long timeLastFrameMs;
+
     private static long averageFrameTimeMs;
+
     private static long lastFrameTimeMs;
+
     private static boolean showFrameTime = Boolean.getBoolean("frame.time");
 
     private Config() {
     }
 
     public static String getVersion() {
-        return "OptiFine_26.2_HD_U_K2_pre5";
+        return VERSION;
     }
 
     public static String getVersionDebug() {
         StringBuffer sb = new StringBuffer(32);
-        sb.append("OptiFine_26.2_HD_U_K2_pre5");
+        sb.append(VERSION);
         if (isDynamicLights()) {
             sb.append(", DL: ");
             sb.append(String.valueOf(DynamicLights.getCount()));
         }
-
         sb.append(", A: ");
         TextureAtlas tm = getTextureMapBlocks();
         if (SmartAnimations.isActive()) {
             sb.append(tm.getCountAnimationsActive() + TextureAnimations.getCountAnimationsActive());
             sb.append("/");
         }
-
         sb.append(tm.getCountAnimations() + TextureAnimations.getCountAnimations());
         String shaderPack = Shaders.getShaderPackName();
         if (shaderPack != null) {
             sb.append(", ");
             sb.append(shaderPack);
         }
-
         return sb.toString();
     }
 
@@ -155,7 +184,7 @@ public class Config {
             gameSettings = settings;
             updateAvailableProcessors();
             ReflectorForge.putLaunchBlackboard("optifine.ForgeSplashCompatible", Boolean.TRUE);
-            String forgeVer = (String)Reflector.ForgeVersion_getVersion.call();
+            String forgeVer = (String) Reflector.ForgeVersion_getVersion.call();
             if (forgeVer != null) {
                 dbg("Forge version: " + forgeVer);
                 ComparableVersion cv = new ComparableVersion(forgeVer);
@@ -165,7 +194,6 @@ public class Config {
                     gameSettings.ofAaLevel = 0;
                 }
             }
-
             antialiasingLevel = gameSettings.ofAaLevel;
         }
     }
@@ -197,23 +225,13 @@ public class Config {
         log("OS: " + System.getProperty("os.name") + " (" + System.getProperty("os.arch") + ") version " + System.getProperty("os.version"));
         log("Java: " + System.getProperty("java.version") + ", " + System.getProperty("java.vendor"));
         log("VM: " + System.getProperty("java.vm.name") + " (" + System.getProperty("java.vm.info") + "), " + System.getProperty("java.vm.vendor"));
-        log("LWJGL: " + GLFW.glfwGetVersionString());
-        if (isVulkan()) {
-            var info = RenderSystem.getDevice().getDeviceInfo();
-            openGlVersion = info.driverInfo();
-            openGlRenderer = info.name();
-            openGlVendor = info.vendorName();
-            log("Vulkan: " + info.name() + ", " + info.driverInfo() + ", " + info.vendorName());
-            dbg("Maximum texture size: " + info.limits().maxTextureSize());
-            return;
-        }
-        openGlVersion = GL11.glGetString(7938);
-        openGlRenderer = GL11.glGetString(7937);
-        openGlVendor = GL11.glGetString(7936);
-        log("OpenGL: " + openGlRenderer + ", version " + openGlVersion + ", " + openGlVendor);
-        log("OpenGL Version: " + getOpenGlVersionString());
-        int maxTexSize = TextureUtils.getGLMaximumTextureSize();
-        dbg("Maximum texture size: " + maxTexSize + "x" + maxTexSize);
+        log("LWJGL: " + org.lwjgl.Version.getVersion());
+        var info = ShaderBackends.get().deviceInfo();
+        openGlVersion = info.version();
+        openGlRenderer = info.renderer();
+        openGlVendor = info.vendor();
+        log(RenderSystem.getDevice().getDeviceInfo().backendName() + ": " + openGlRenderer + ", " + openGlVersion + ", " + openGlVendor);
+        dbg("Maximum texture size: " + TextureUtils.getGLMaximumTextureSize());
     }
 
     public static String getBuild() {
@@ -223,14 +241,12 @@ public class Config {
                 if (in == null) {
                     return null;
                 }
-
                 build = readLines(in)[0];
             } catch (Exception e) {
                 warn(e.getClass().getName() + ": " + e.getMessage());
                 build = "";
             }
         }
-
         return build;
     }
 
@@ -241,28 +257,23 @@ public class Config {
 
     public static int getMinecraftVersionInt() {
         if (minecraftVersionInt < 0) {
-            String mcVer = "26.2";
+            String mcVer = MC_VERSION;
             if (mcVer.contains("-")) {
                 mcVer = tokenize(mcVer, "-")[0];
             }
-
             String[] verStrs = tokenize(mcVer, ".");
             int ver = 0;
             if (verStrs.length > 0) {
                 ver += 10000 * parseInt(verStrs[0], 0);
             }
-
             if (verStrs.length > 1) {
                 ver += 100 * parseInt(verStrs[1], 0);
             }
-
             if (verStrs.length > 2) {
                 ver += 1 * parseInt(verStrs[2], 0);
             }
-
             minecraftVersionInt = ver;
         }
-
         return minecraftVersionInt;
     }
 
@@ -271,75 +282,12 @@ public class Config {
         return ver.getMajor() + "." + ver.getMinor() + "." + ver.getRelease();
     }
 
-    private static GlVersion getGlVersionLwjgl() {
-        GLCapabilities glCapabilities = GL.getCapabilities();
-        if (glCapabilities.OpenGL44) {
-            return new GlVersion(4, 4);
-        } else if (glCapabilities.OpenGL43) {
-            return new GlVersion(4, 3);
-        } else if (glCapabilities.OpenGL42) {
-            return new GlVersion(4, 2);
-        } else if (glCapabilities.OpenGL41) {
-            return new GlVersion(4, 1);
-        } else if (glCapabilities.OpenGL40) {
-            return new GlVersion(4, 0);
-        } else if (glCapabilities.OpenGL33) {
-            return new GlVersion(3, 3);
-        } else if (glCapabilities.OpenGL32) {
-            return new GlVersion(3, 2);
-        } else if (glCapabilities.OpenGL31) {
-            return new GlVersion(3, 1);
-        } else if (glCapabilities.OpenGL30) {
-            return new GlVersion(3, 0);
-        } else if (glCapabilities.OpenGL21) {
-            return new GlVersion(2, 1);
-        } else if (glCapabilities.OpenGL20) {
-            return new GlVersion(2, 0);
-        } else if (glCapabilities.OpenGL15) {
-            return new GlVersion(1, 5);
-        } else if (glCapabilities.OpenGL14) {
-            return new GlVersion(1, 4);
-        } else if (glCapabilities.OpenGL13) {
-            return new GlVersion(1, 3);
-        } else if (glCapabilities.OpenGL12) {
-            return new GlVersion(1, 2);
-        } else {
-            return glCapabilities.OpenGL11 ? new GlVersion(1, 1) : new GlVersion(1, 0);
-        }
-    }
-
     public static GlVersion getGlVersion() {
-        if (isVulkan()) {
-            return new GlVersion(4, 5);
-        }
-        if (glVersion == null) {
-            String verStr = GL11.glGetString(7938);
-            glVersion = parseGlVersion(verStr, null);
-            if (glVersion == null) {
-                glVersion = getGlVersionLwjgl();
-            }
-
-            if (glVersion == null) {
-                glVersion = new GlVersion(1, 0);
-            }
-        }
-
-        return glVersion;
+        return ShaderBackends.get().getGlVersion();
     }
 
     public static GlVersion getGlslVersion() {
-        if (isVulkan()) {
-            return new GlVersion(4, 50);
-        }
-        if (glslVersion == null) {
-            String verStr = GL11.glGetString(35724);
-            glslVersion = parseGlVersion(verStr, null);
-            if (glslVersion == null) {
-                glslVersion = new GlVersion(1, 10);
-            }
-        }
-
-        return glslVersion;
+        return ShaderBackends.get().getGlslVersion();
     }
 
     public static GlVersion parseGlVersion(String versionString, GlVersion def) {
@@ -347,13 +295,11 @@ public class Config {
             if (versionString == null) {
                 return def;
             }
-
             Pattern REGEXP_VERSION = Pattern.compile("([0-9]+)\\.([0-9]+)(\\.([0-9]+))?(.+)?");
             Matcher matcher = REGEXP_VERSION.matcher(versionString);
             if (!matcher.matches()) {
                 return def;
             }
-
             int major = Integer.parseInt(matcher.group(1));
             int minor = Integer.parseInt(matcher.group(2));
             int release = matcher.group(4) != null ? Integer.parseInt(matcher.group(4)) : 0;
@@ -366,42 +312,7 @@ public class Config {
     }
 
     public static String[] getOpenGlExtensions() {
-        if (isVulkan()) {
-            return net.optifine.shaders.vulkan.VulkanShaderFeatures.getDeviceLanguageExtensions();
-        }
-        if (openGlExtensions == null) {
-            openGlExtensions = detectOpenGlExtensions();
-        }
-
-        return openGlExtensions;
-    }
-
-    private static String[] detectOpenGlExtensions() {
-        try {
-            GlVersion ver = getGlVersion();
-            if (ver.getMajor() >= 3) {
-                int countExt = GL11.glGetInteger(33309);
-                if (countExt > 0) {
-                    String[] exts = new String[countExt];
-
-                    for (int i = 0; i < countExt; i++) {
-                        exts[i] = GL30.glGetStringi(7939, i);
-                    }
-
-                    return exts;
-                }
-            }
-        } catch (Exception e) {
-            error("", e);
-        }
-
-        try {
-            String extStr = GL11.glGetString(7939);
-            return extStr.split(" ");
-        } catch (Exception e) {
-            error("", e);
-            return new String[0];
-        }
+        return ShaderBackends.get().getOpenGlExtensions();
     }
 
     public static void updateThreadPriorities() {
@@ -427,11 +338,9 @@ public class Config {
             if (tg == null) {
                 return;
             }
-
             int num = (tg.activeCount() + 10) * 2;
             Thread[] ts = new Thread[num];
             tg.enumerate(ts, false);
-
             for (int i = 0; i < ts.length; i++) {
                 Thread t = ts[i];
                 if (t != null && t.getName().startsWith(prefix)) {
@@ -461,7 +370,7 @@ public class Config {
     }
 
     public static int getMipmapType() {
-        switch (gameSettings.ofMipmapType) {
+        switch(gameSettings.ofMipmapType) {
             case 0:
                 return 9986;
             case 1:
@@ -470,13 +379,11 @@ public class Config {
                 if (isMultiTexture()) {
                     return 9985;
                 }
-
                 return 9986;
             case 3:
                 if (isMultiTexture()) {
                     return 9987;
                 }
-
                 return 9986;
             default:
                 return 9986;
@@ -585,7 +492,6 @@ public class Config {
                 if (in == null) {
                     return;
                 }
-
                 Properties props = new PropertiesOrdered();
                 props.load(in);
                 in.close();
@@ -593,17 +499,14 @@ public class Config {
                 if (cloudStr == null) {
                     return;
                 }
-
                 dbg("Texture pack clouds: " + cloudStr);
                 cloudStr = cloudStr.toLowerCase();
                 if (cloudStr.equals("fast")) {
                     texturePackClouds = 1;
                 }
-
                 if (cloudStr.equals("fancy")) {
                     texturePackClouds = 2;
                 }
-
                 if (cloudStr.equals("off") || cloudStr.equals("none")) {
                     texturePackClouds = 3;
                 }
@@ -729,7 +632,7 @@ public class Config {
     }
 
     public static float getAmbientOcclusionLevel() {
-        return isShaders() && Shaders.aoLevel >= 0.0F ? Shaders.aoLevel : (float)gameSettings.ofAoLevel;
+        return isShaders() && Shaders.aoLevel >= 0.0F ? Shaders.aoLevel : (float) gameSettings.ofAoLevel;
     }
 
     public static String listToString(List list) {
@@ -740,18 +643,14 @@ public class Config {
         if (list == null) {
             return "";
         }
-
         StringBuffer buf = new StringBuffer(list.size() * 5);
-
         for (int i = 0; i < list.size(); i++) {
             Object obj = list.get(i);
             if (i > 0) {
                 buf.append(separator);
             }
-
             buf.append(String.valueOf(obj));
         }
-
         return buf.toString();
     }
 
@@ -763,18 +662,14 @@ public class Config {
         if (arr == null) {
             return "";
         }
-
         StringBuffer buf = new StringBuffer(arr.length * 5);
-
         for (int i = 0; i < arr.length; i++) {
             Object obj = arr[i];
             if (i > 0) {
                 buf.append(separator);
             }
-
             buf.append(String.valueOf(obj));
         }
-
         return buf.toString();
     }
 
@@ -786,18 +681,14 @@ public class Config {
         if (arr == null) {
             return "";
         }
-
         StringBuffer buf = new StringBuffer(arr.length * 5);
-
         for (int i = 0; i < arr.length; i++) {
             int x = arr[i];
             if (i > 0) {
                 buf.append(separator);
             }
-
             buf.append(String.valueOf(x));
         }
-
         return buf.toString();
     }
 
@@ -809,18 +700,14 @@ public class Config {
         if (arr == null) {
             return "";
         }
-
         StringBuffer buf = new StringBuffer(arr.length * 5);
-
         for (int i = 0; i < arr.length; i++) {
             float x = arr[i];
             if (i > 0) {
                 buf.append(separator);
             }
-
             buf.append(String.valueOf(x));
         }
-
         return buf.toString();
     }
 
@@ -857,7 +744,6 @@ public class Config {
         if (location == null) {
             return false;
         }
-
         PackResources rp = getDefiningResourcePack(location);
         return rp != null;
     }
@@ -881,36 +767,21 @@ public class Config {
     }
 
     public static PackResources[] getResourcePacks() {
-        PackRepository rep = minecraft.getResourcePackRepository();
-        Collection<Pack> packInfos = rep.getSelectedPacks();
-        List list = new ArrayList();
-
-        for (Pack rpic : packInfos) {
-            PackResources rp = rpic.open();
-            if (rp != getDefaultResourcePack()) {
-                list.add(rp);
-            }
-        }
-
-        return (PackResources[])list.toArray(new PackResources[list.size()]);
+        return minecraft.getResourceManager().listPacks().filter(pack -> !pack.packId().equals(getDefaultResourcePack().packId())).toArray(PackResources[]::new);
     }
 
     public static String getResourcePackNames() {
         if (minecraft.getResourceManager() == null) {
             return "";
         }
-
         PackResources[] rps = getResourcePacks();
         if (rps.length <= 0) {
             return getDefaultResourcePack().packId();
         }
-
         String[] names = new String[rps.length];
-
         for (int i = 0; i < rps.length; i++) {
             names[i] = rps[i].packId();
         }
-
         return arrayToString(names);
     }
 
@@ -919,23 +790,12 @@ public class Config {
     }
 
     public static boolean isFromDefaultResourcePack(Identifier loc) {
-        return getDefiningResourcePack(loc) == getDefaultResourcePack();
+        var pack = getDefiningResourcePack(loc);
+        return pack != null && pack.packId().equals(getDefaultResourcePack().packId());
     }
 
     public static PackResources getDefiningResourcePack(Identifier location) {
-        PackRepository rep = minecraft.getResourcePackRepository();
-        Collection<Pack> packInfos = rep.getSelectedPacks();
-        List<Pack> entries = (List<Pack>)packInfos;
-
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            Pack entry = entries.get(i);
-            PackResources rp = entry.open();
-            if (rp.getResource(PackType.CLIENT_RESOURCES, location) != null) {
-                return rp;
-            }
-        }
-
-        return null;
+        return minecraft.getResourceManager().getResource(location).map(Resource::source).orElse(null);
     }
 
     public static InputStream getResourceStream(PackResources rp, PackType type, Identifier location) throws IOException {
@@ -1072,7 +932,6 @@ public class Config {
             if (str == null) {
                 return defVal;
             }
-
             str = str.trim();
             return Integer.parseInt(str);
         } catch (NumberFormatException e) {
@@ -1085,12 +944,10 @@ public class Config {
             if (str == null) {
                 return defVal;
             }
-
             str = str.trim();
             if (str.startsWith("0x")) {
                 str = str.substring(2);
             }
-
             return Integer.parseInt(str, 16);
         } catch (NumberFormatException e) {
             return defVal;
@@ -1102,7 +959,6 @@ public class Config {
             if (str == null) {
                 return defVal;
             }
-
             str = str.trim();
             return Float.parseFloat(str);
         } catch (NumberFormatException e) {
@@ -1115,7 +971,6 @@ public class Config {
             if (str == null) {
                 return defVal;
             }
-
             str = str.trim();
             return Boolean.parseBoolean(str);
         } catch (NumberFormatException e) {
@@ -1143,13 +998,11 @@ public class Config {
     public static String[] tokenize(String str, String delim) {
         StringTokenizer tok = new StringTokenizer(str, delim);
         List list = new ArrayList();
-
         while (tok.hasMoreTokens()) {
             String token = tok.nextToken();
             list.add(token);
         }
-
-        return (String[])list.toArray(new String[list.size()]);
+        return (String[]) list.toArray(new String[list.size()]);
     }
 
     public static boolean isAnimatedTerrain() {
@@ -1169,10 +1022,7 @@ public class Config {
     }
 
     public static void checkGlError(String loc) {
-        if (isVulkan()) {
-            return;
-        }
-        int errorCode = GlStateManager._getError();
+        int errorCode = ShaderBackends.get().getError();
         if (errorCode != 0 && GlErrors.isEnabled(errorCode)) {
             String errorText = getGlErrorString(errorCode);
             String messageLog = String.format("OpenGL error: %s (%s), at: %s", errorCode, errorText, loc);
@@ -1245,13 +1095,11 @@ public class Config {
         List list = new ArrayList();
         InputStreamReader isr = new InputStreamReader(is, "ASCII");
         BufferedReader br = new BufferedReader(isr);
-
         while (true) {
             String line = br.readLine();
             if (line == null) {
-                return (String[])list.toArray(new String[list.size()]);
+                return (String[]) list.toArray(new String[list.size()]);
             }
-
             list.add(line);
         }
     }
@@ -1269,14 +1117,12 @@ public class Config {
         InputStreamReader inr = new InputStreamReader(in, encoding);
         BufferedReader br = new BufferedReader(inr);
         StringBuffer sb = new StringBuffer();
-
         while (true) {
             String line = br.readLine();
             if (line == null) {
                 in.close();
                 return sb.toString();
             }
-
             sb.append(line);
             sb.append("\n");
         }
@@ -1285,14 +1131,12 @@ public class Config {
     public static byte[] readAll(InputStream is) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         byte[] buf = new byte[1024];
-
         while (true) {
             int len = is.read(buf);
             if (len < 0) {
                 is.close();
                 return baos.toByteArray();
             }
-
             baos.write(buf, 0, len);
         }
     }
@@ -1300,14 +1144,12 @@ public class Config {
     public static String readAll(Reader reader) throws IOException {
         StringBuilder sb = new StringBuilder();
         char[] buf = new char[1024];
-
         while (true) {
             int len = reader.read(buf);
             if (len <= 0) {
                 reader.close();
                 return sb.toString();
             }
-
             sb.append(buf, 0, len);
         }
     }
@@ -1332,25 +1174,21 @@ public class Config {
         if (!branch1.equals(branch2)) {
             return branch1.compareTo(branch2);
         }
-
         int rev1 = parseInt(rels1[1], -1);
         int rev2 = parseInt(rels2[1], -1);
         if (rev1 != rev2) {
             return rev1 - rev2;
         }
-
         String suf1 = rels1[2];
         String suf2 = rels2[2];
         if (!suf1.equals(suf2)) {
             if (suf1.isEmpty()) {
                 return 1;
             }
-
             if (suf2.isEmpty()) {
                 return -1;
             }
         }
-
         return suf1.compareTo(suf2);
     }
 
@@ -1359,15 +1197,14 @@ public class Config {
             Pattern p = Pattern.compile("([A-Z])([0-9]+)(.*)");
             Matcher m = p.matcher(relStr);
             if (!m.matches()) {
-                return new String[]{"", "", ""};
+                return new String[] { "", "", "" };
             }
-
             String branch = normalize(m.group(1));
             String revision = normalize(m.group(2));
             String suffix = normalize(m.group(3));
-            return new String[]{branch, revision, suffix};
+            return new String[] { branch, revision, suffix };
         } else {
-            return new String[]{"", "", ""};
+            return new String[] { "", "", "" };
         }
     }
 
@@ -1426,14 +1263,12 @@ public class Config {
         if (bs == null) {
             return false;
         }
-
         for (int i = 0; i < bs.length; i++) {
             Object b = bs[i];
             if (equals(a, b)) {
                 return true;
             }
         }
-
         return false;
     }
 
@@ -1443,7 +1278,6 @@ public class Config {
                 return true;
             }
         }
-
         return false;
     }
 
@@ -1451,14 +1285,12 @@ public class Config {
         if (bs == null) {
             return false;
         }
-
         for (int i = 0; i < bs.length; i++) {
             Object b = bs[i];
             if (a == b) {
                 return true;
             }
         }
-
         return false;
     }
 
@@ -1470,10 +1302,9 @@ public class Config {
         if (arr == null) {
             throw new NullPointerException("The given array is NULL");
         }
-
         int arrLen = arr.length;
         int newLen = arrLen + 1;
-        Object[] newArr = (Object[])Array.newInstance(arr.getClass().getComponentType(), newLen);
+        Object[] newArr = (Object[]) Array.newInstance(arr.getClass().getComponentType(), newLen);
         System.arraycopy(arr, 0, newArr, 0, arrLen);
         newArr[arrLen] = obj;
         return newArr;
@@ -1482,7 +1313,7 @@ public class Config {
     public static Object[] addObjectToArray(Object[] arr, Object obj, int index) {
         List list = new ArrayList<>(Arrays.asList(arr));
         list.add(index, obj);
-        Object[] newArr = (Object[])Array.newInstance(arr.getClass().getComponentType(), list.size());
+        Object[] newArr = (Object[]) Array.newInstance(arr.getClass().getComponentType(), list.size());
         return list.toArray(newArr);
     }
 
@@ -1490,14 +1321,12 @@ public class Config {
         if (arr == null) {
             throw new NullPointerException("The given array is NULL");
         }
-
         if (objs.length == 0) {
             return arr;
         }
-
         int arrLen = arr.length;
         int newLen = arrLen + objs.length;
-        Object[] newArr = (Object[])Array.newInstance(arr.getClass().getComponentType(), newLen);
+        Object[] newArr = (Object[]) Array.newInstance(arr.getClass().getComponentType(), newLen);
         System.arraycopy(arr, 0, newArr, 0, arrLen);
         System.arraycopy(objs, 0, newArr, arrLen, objs.length);
         return newArr;
@@ -1513,16 +1342,13 @@ public class Config {
         if (coll == null) {
             return null;
         }
-
         if (elementClass == null) {
             return null;
         }
-
         if (elementClass.isPrimitive()) {
             throw new IllegalArgumentException("Can not make arrays with primitive elements (int, double), element class: " + elementClass);
         }
-
-        Object[] array = (Object[])Array.newInstance(elementClass, coll.size());
+        Object[] array = (Object[]) Array.newInstance(elementClass, coll.size());
         return coll.toArray(array);
     }
 
@@ -1565,22 +1391,18 @@ public class Config {
             if (fps <= 0) {
                 fps = 1;
             }
-
-            long timeAvgNs = (long)(1.0 / fps * 1.0E9);
+            long timeAvgNs = (long) (1.0 / fps * 1.0E9);
             long timeMaxNs = timeAvgNs;
             long timeTotalNs = 0L;
-
             for (int ix = sl.size() - 1; ix > 0 && timeTotalNs < 1.0E9; ix--) {
                 long timeNs = sl.get(ix);
                 if (timeNs > timeMaxNs) {
                     timeMaxNs = timeNs;
                 }
-
                 timeTotalNs += timeNs;
             }
-
             double timeMaxSec = timeMaxNs / 1.0E9;
-            fpsMinLast = (int)(1.0 / timeMaxSec);
+            fpsMinLast = (int) (1.0 / timeMaxSec);
         }
     }
 
@@ -1595,8 +1417,7 @@ public class Config {
     }
 
     public static int getBitsJre() {
-        String[] propNames = new String[]{"sun.arch.data.model", "com.ibm.vm.bitmode", "os.arch"};
-
+        String[] propNames = new String[] { "sun.arch.data.model", "com.ibm.vm.bitmode", "os.arch" };
         for (int i = 0; i < propNames.length; i++) {
             String propName = propNames[i];
             String propVal = System.getProperty(propName);
@@ -1604,7 +1425,6 @@ public class Config {
                 return 64;
             }
         }
-
         return 32;
     }
 
@@ -1626,7 +1446,7 @@ public class Config {
     }
 
     public static int[] addIntToArray(int[] intArray, int intValue) {
-        return addIntsToArray(intArray, new int[]{intValue});
+        return addIntsToArray(intArray, new int[] { intValue });
     }
 
     public static int[] addIntsToArray(int[] intArray, int[] copyFrom) {
@@ -1635,11 +1455,9 @@ public class Config {
             int newLen = arrLen + copyFrom.length;
             int[] newArray = new int[newLen];
             System.arraycopy(intArray, 0, newArray, 0, arrLen);
-
             for (int index = 0; index < copyFrom.length; index++) {
                 newArray[index + arrLen] = copyFrom[index];
             }
-
             return newArray;
         } else {
             throw new NullPointerException("The given array is NULL");
@@ -1705,22 +1523,18 @@ public class Config {
         if (arr == null) {
             return null;
         }
-
         if (arr.length == 0) {
             return new int[0];
         }
-
         int[] intArr = new int[arr.length];
-
         for (int i = 0; i < intArr.length; i++) {
             intArr[i] = arr[i];
         }
-
         return intArr;
     }
 
     public static boolean isRenderRegions() {
-        return isMultiTexture() ? false : gameSettings.ofRenderRegions && (isVulkan() || GlStateManager.vboRegions);
+        return isMultiTexture() ? false : gameSettings.ofRenderRegions && ShaderBackends.supportsRegionRendering();
     }
 
     public static boolean isMainFramebufferEnabled() {
@@ -1732,10 +1546,7 @@ public class Config {
     }
 
     public static boolean openWebLink(URI uri) {
-        Util.setExceptionOpenUrl(null);
-        Util.getPlatform().openUri(uri);
-        Exception error = Util.getExceptionOpenUrl();
-        return error == null;
+        return org.lwjgl.sdl.SDLMisc.SDL_OpenURL(uri.toString());
     }
 
     public static boolean isShowGlErrors() {
@@ -1746,18 +1557,14 @@ public class Config {
         if (arr == null) {
             return "";
         }
-
         StringBuffer buf = new StringBuffer(arr.length * 5);
-
         for (int i = 0; i < arr.length; i++) {
             boolean x = arr[i];
             if (i > 0) {
                 buf.append(separator);
             }
-
             buf.append(String.valueOf(x));
         }
-
         return buf.toString();
     }
 
@@ -1774,7 +1581,7 @@ public class Config {
     }
 
     public static String getGlErrorString(int err) {
-        switch (err) {
+        switch(err) {
             case 0:
                 return "No error";
             case 1280:
@@ -1797,7 +1604,7 @@ public class Config {
     }
 
     public static boolean isKeyDown(int key) {
-        return GLFW.glfwGetKey(minecraft.getWindow().handle(), key) == 1;
+        return com.mojang.blaze3d.platform.InputConstants.isKeyDown(key);
     }
 
     public static boolean isTrue(Boolean val) {
@@ -1812,14 +1619,12 @@ public class Config {
         if (minecraft.gui.overlay() == null) {
             return false;
         }
-
         if (minecraft.gui.overlay() instanceof LoadingOverlay) {
-            LoadingOverlay rlpg = (LoadingOverlay)minecraft.gui.overlay();
+            LoadingOverlay rlpg = (LoadingOverlay) minecraft.gui.overlay();
             if (rlpg.isFadeOut()) {
                 return false;
             }
         }
-
         return true;
     }
 
@@ -1852,7 +1657,7 @@ public class Config {
     }
 
     public static float getAverageFrameTimeSec() {
-        return (float)getAverageFrameTimeMs() / 1000.0F;
+        return (float) getAverageFrameTimeMs() / 1000.0F;
     }
 
     public static long getAverageFrameFps() {

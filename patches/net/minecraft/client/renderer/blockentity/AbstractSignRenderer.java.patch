@@ -8,25 +8,27 @@
  import net.minecraft.client.renderer.blockentity.state.SignRenderState;
  import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
  import net.minecraft.client.renderer.state.level.CameraRenderState;
-@@ -18,21 +19,21 @@
- import net.minecraft.world.level.block.entity.SignBlockEntity;
- import net.minecraft.world.level.block.entity.SignText;
+@@ -21,26 +22,33 @@
  import net.minecraft.world.phys.Vec3;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
 +import net.optifine.shaders.Shaders;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public abstract class AbstractSignRenderer<S extends SignRenderState> implements BlockEntityRenderer<SignBlockEntity, S> {
++
      private static final int BLACK_TEXT_OUTLINE_COLOR = -988212;
++
      private static final int OUTLINE_RENDER_DISTANCE = Mth.square(16);
++
      private final Font font;
-+    private static double textRenderDistanceSq = 4096.0;
  
 -    public AbstractSignRenderer(final BlockEntityRendererProvider.Context context) {
++    private static double textRenderDistanceSq = 4096.0;
++
 +    public AbstractSignRenderer(Context context) {
          this.font = context.font();
      }
@@ -36,7 +38,14 @@
          if (state.frontText != null) {
              poseStack.pushPose();
              poseStack.mulPose(state.transformations.frontText());
-@@ -48,7 +49,8 @@
+             this.submitSignText(state, poseStack, submitNodeCollector, state.frontText);
+             poseStack.popPose();
+         }
+-
+         if (state.backText != null) {
+             poseStack.pushPose();
+             poseStack.mulPose(state.transformations.backText());
+@@ -49,7 +57,8 @@
          }
      }
  
@@ -46,19 +55,37 @@
          int darkColor = getDarkColor(signText);
          int signMidpoint = 4 * state.textLineHeight / 2;
          FormattedCharSequence[] formattedLines = signText.getRenderMessages(state.isTextFilteringEnabled, input -> {
-@@ -60,6 +62,10 @@
+@@ -61,6 +70,9 @@
          int lightVal;
          if (signText.hasGlowingText()) {
              textColor = signText.getColor().getTextColor();
 +                if (Config.isCustomColors()) {
 +                    textColor = CustomColors.getSignTextColor(textColor);
 +                }
-+
              drawOutline = textColor == DyeColor.BLACK.getTextColor() || state.drawOutline;
              lightVal = 15728880;
          } else {
-@@ -85,8 +91,9 @@
-             );
+@@ -68,48 +80,33 @@
+             drawOutline = false;
+             lightVal = state.lightCoords;
+         }
+-
+         for (int i = 0; i < formattedLines.length; i++) {
+             FormattedCharSequence actualLine = formattedLines[i];
+             float x1 = -this.font.width(actualLine) / 2;
+-            submitNodeCollector.submitText(
+-                poseStack,
+-                x1,
+-                i * state.textLineHeight - signMidpoint,
+-                actualLine,
+-                false,
+-                Font.DisplayMode.POLYGON_OFFSET,
+-                lightVal,
+-                textColor,
+-                0,
+-                drawOutline ? darkColor : 0
+-            );
++                submitNodeCollector.submitText(poseStack, x1, i * state.textLineHeight - signMidpoint, actualLine, false, Font.DisplayMode.POLYGON_OFFSET, lightVal, textColor, 0, drawOutline ? darkColor : 0);
          }
      }
 +    }
@@ -68,7 +95,10 @@
          Minecraft minecraft = Minecraft.getInstance();
          LocalPlayer player = minecraft.player;
          if (player != null && minecraft.options.getCameraType().isFirstPerson() && player.isScoping()) {
-@@ -97,17 +104,17 @@
+             return true;
+         }
+-
+         Entity camera = minecraft.getCameraEntity();
          return camera != null && camera.distanceToSqr(Vec3.atCenterOf(pos)) < OUTLINE_RENDER_DISTANCE;
      }
  
@@ -78,21 +108,21 @@
 +        if (Config.isCustomColors()) {
 +            color = CustomColors.getSignTextColor(color);
 +        }
-+
          return color == DyeColor.BLACK.getTextColor() && signText.hasGlowingText() ? -988212 : ARGB.scaleRGB(color, 0.4F);
      }
  
-     public void extractRenderState(
+-    public void extractRenderState(
 -        final SignBlockEntity blockEntity,
 -        final S state,
 -        final float partialTicks,
 -        final Vec3 cameraPosition,
 -        final ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress
-+        SignBlockEntity blockEntity, S state, float partialTicks, Vec3 cameraPosition, ModelFeatureRenderer.CrumblingOverlay breakProgress
-     ) {
+-    ) {
++    public void extractRenderState(SignBlockEntity blockEntity, S state, float partialTicks, Vec3 cameraPosition, ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress) {
          BlockEntityRenderer.super.extractRenderState(blockEntity, state, partialTicks, cameraPosition, breakProgress);
          state.maxTextLineWidth = blockEntity.getMaxTextLineWidth();
-@@ -117,4 +124,27 @@
+         state.textLineHeight = blockEntity.getTextLineHeight();
+@@ -118,4 +115,25 @@
          state.isTextFilteringEnabled = Minecraft.getInstance().isTextFilteringEnabled();
          state.drawOutline = isOutlineVisible(blockEntity.getBlockPos());
      }
@@ -103,7 +133,6 @@
 +        if (Shaders.isShadowPass) {
 +            return false;
 +        }
-+
 +        if (!Config.zoomMode) {
 +            Entity viewEntity = Minecraft.getInstance().getCameraEntity();
 +            double distSq = viewEntity.distanceToSqr(tileEntityPos.getX(), tileEntityPos.getY(), tileEntityPos.getZ());
@@ -111,7 +140,6 @@
 +                return false;
 +            }
 +        }
-+
 +        return true;
 +    }
 +

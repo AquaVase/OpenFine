@@ -1,20 +1,30 @@
 --- a/net/minecraft/client/model/geom/builders/PartDefinition.java
 +++ b/net/minecraft/client/model/geom/builders/PartDefinition.java
-@@ -10,26 +10,25 @@
+@@ -3,9 +3,9 @@
+ import com.google.common.collect.Maps;
+ import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
+ import java.util.List;
++import java.util.Map.Entry;
+ import java.util.Map;
+ import java.util.Set;
+-import java.util.Map.Entry;
+ import java.util.function.UnaryOperator;
  import java.util.stream.Collectors;
  import net.minecraft.client.model.geom.ModelPart;
- import net.minecraft.client.model.geom.PartPose;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -15,26 +15,31 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class PartDefinition {
++
      private final List<CubeDefinition> cubes;
++
      private final PartPose partPose;
++
      private final Map<String, PartDefinition> children = Maps.newHashMap();
-+    private String name;
  
 -    PartDefinition(final List<CubeDefinition> cubes, final PartPose partPose) {
++    private String name;
++
 +    PartDefinition(List<CubeDefinition> cubes, PartPose partPose) {
          this.cubes = cubes;
          this.partPose = partPose;
@@ -32,7 +42,16 @@
          PartDefinition previous = this.children.put(name, child);
          if (previous != null) {
              child.children.putAll(previous.children);
-@@ -46,7 +45,7 @@
+         }
+-
+         return child;
+     }
+ 
+@@ -42,11 +47,10 @@
+         for (String name : this.children.keySet()) {
+             this.clearChild(name).clearRecursively();
+         }
+-
          return this;
      }
  
@@ -41,7 +60,7 @@
          PartDefinition child = this.children.get(name);
          if (child == null) {
              throw new IllegalArgumentException("No child with name: " + name);
-@@ -55,7 +54,7 @@
+@@ -55,7 +59,7 @@
          }
      }
  
@@ -50,7 +69,7 @@
          for (Entry<String, PartDefinition> entry : this.children.entrySet()) {
              PartDefinition child = entry.getValue();
              if (!parts.contains(entry.getKey())) {
-@@ -64,7 +63,7 @@
+@@ -64,7 +68,7 @@
          }
      }
  
@@ -59,16 +78,18 @@
          for (Entry<String, PartDefinition> entry : this.children.entrySet()) {
              PartDefinition child = entry.getValue();
              if (parts.contains(entry.getKey())) {
-@@ -75,7 +74,7 @@
+@@ -75,19 +79,17 @@
          }
      }
  
 -    public ModelPart bake(final int texScaleX, final int texScaleY) {
+-        Object2ObjectArrayMap<String, ModelPart> bakedChildren = this.children
+-            .entrySet()
+-            .stream()
+-            .collect(Collectors.toMap(Entry::getKey, e -> ((PartDefinition)e.getValue()).bake(texScaleX, texScaleY), (a, b) -> a, Object2ObjectArrayMap::new));
 +    public ModelPart bake(int texScaleX, int texScaleY) {
-         Object2ObjectArrayMap<String, ModelPart> bakedChildren = this.children
-             .entrySet()
-             .stream()
-@@ -84,10 +83,11 @@
++        Object2ObjectArrayMap<String, ModelPart> bakedChildren = this.children.entrySet().stream().collect(Collectors.toMap(Entry::getKey, e -> ((PartDefinition) e.getValue()).bake(texScaleX, texScaleY), (a, b) -> a, Object2ObjectArrayMap::new));
+         List<ModelPart.Cube> bakedCubes = this.cubes.stream().map(definition -> definition.bake(texScaleX, texScaleY)).toList();
          ModelPart result = new ModelPart(bakedCubes, bakedChildren);
          result.setInitialPose(this.partPose);
          result.loadPose(this.partPose);
@@ -81,7 +102,7 @@
          return this.children.get(name);
      }
  
-@@ -95,9 +95,17 @@
+@@ -95,9 +97,17 @@
          return this.children.entrySet();
      }
  

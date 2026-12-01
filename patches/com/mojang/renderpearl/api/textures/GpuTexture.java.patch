@@ -1,0 +1,98 @@
+--- a/com/mojang/renderpearl/api/textures/GpuTexture.java
++++ b/com/mojang/renderpearl/api/textures/GpuTexture.java
+@@ -10,13 +10,18 @@
+ import net.minecraftforge.api.distmarker.OnlyIn;
+ 
+ @OnlyIn(Dist.CLIENT)
+-public interface GpuTexture extends UncheckedAutoCloseable {
+-    int USAGE_COPY_DST = 1;
+-    int USAGE_COPY_SRC = 2;
+-    int USAGE_TEXTURE_BINDING = 4;
+-    int USAGE_RENDER_ATTACHMENT = 8;
+-    int USAGE_CUBEMAP_COMPATIBLE = 16;
++public interface GpuTexture extends UncheckedAutoCloseable, net.minecraftforge.client.extensions.IForgeGpuTexture {
+ 
++    public int USAGE_COPY_DST = 1;
++
++    public int USAGE_COPY_SRC = 2;
++
++    public int USAGE_TEXTURE_BINDING = 4;
++
++    public int USAGE_RENDER_ATTACHMENT = 8;
++
++    public int USAGE_CUBEMAP_COMPATIBLE = 16;
++
+     int getWidth(int mipLevel);
+ 
+     int getHeight(int mipLevel);
+@@ -27,7 +32,8 @@
+ 
+     GpuFormat getFormat();
+ 
+-    @GpuTexture.Usage int usage();
++    @GpuTexture.Usage
++    int usage();
+ 
+     String getLabel();
+ 
+@@ -38,4 +44,58 @@
+     @OnlyIn(Dist.CLIENT)
+     @interface Usage {
+     }
+-}
+\ No newline at end of file
++
++    int USAGE_STORAGE_BINDING = 32;
++
++    default int getWidth() {
++        return getWidth(0);
++    }
++
++    default int getHeight() {
++        return getHeight(0);
++    }
++
++    net.optifine.shaders.MultiTexID getMultiTex();
++
++    void setMultiTex(net.optifine.shaders.MultiTexID textures);
++
++    default net.optifine.shaders.MultiTexID getMultiTexID() {
++        return net.optifine.shaders.ShadersTex.getMultiTexID(this);
++    }
++
++    default void releaseShaderTextures() {
++        var textures = getMultiTex();
++        if (textures != null) {
++            setMultiTex(null);
++            textures.normTex.close();
++            textures.specTex.close();
++        }
++    }
++
++    default int getGlTextureId() {
++        return 0;
++    }
++
++    default void bindTexture() {
++    }
++
++    default void deleteGlTexture() {
++    }
++
++    default void setUpdateBlurMipmap(boolean update) {
++    }
++
++    void setParentTexture(net.minecraft.client.renderer.texture.AbstractTexture texture);
++
++    net.minecraft.client.renderer.texture.AbstractTexture getParentTexture();
++
++    boolean isShaderTextureBlend();
++
++    void setShaderTextureBlend(boolean blend);
++
++    void setUsage(int usage);
++
++    default com.mojang.renderpearl.backend.opengl.GlTexture getGlTexture() {
++        return (com.mojang.renderpearl.backend.opengl.GlTexture) this;
++    }
++}

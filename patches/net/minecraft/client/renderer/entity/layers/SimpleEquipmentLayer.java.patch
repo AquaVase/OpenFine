@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/entity/layers/SimpleEquipmentLayer.java
 +++ b/net/minecraft/client/renderer/entity/layers/SimpleEquipmentLayer.java
-@@ -6,32 +6,28 @@
+@@ -6,7 +6,7 @@
  import net.minecraft.client.renderer.SubmitNodeCollector;
  import net.minecraft.client.renderer.entity.RenderLayerParent;
  import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
@@ -9,24 +9,31 @@
  import net.minecraft.core.component.DataComponents;
  import net.minecraft.world.item.ItemStack;
  import net.minecraft.world.item.equipment.Equippable;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+@@ -15,24 +15,22 @@
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
- public class SimpleEquipmentLayer<S extends LivingEntityRenderState, RM extends EntityModel<? super S>, EM extends EntityModel<? super S>>
-     extends RenderLayer<S, RM> {
+ @OnlyIn(Dist.CLIENT)
+-public class SimpleEquipmentLayer<S extends LivingEntityRenderState, RM extends EntityModel<? super S>, EM extends EntityModel<? super S>>
+-    extends RenderLayer<S, RM> {
++public class SimpleEquipmentLayer<S extends LivingEntityRenderState, RM extends EntityModel<? super S>, EM extends EntityModel<? super S>> extends RenderLayer<S, RM> {
++
      private final EquipmentLayerRenderer equipmentRenderer;
 -    private final EquipmentClientInfo.LayerType layer;
-+    private final LayerType layer;
++
++    private LayerType layer;
++
      private final Function<S, ItemStack> itemGetter;
 -    private final EM adultModel;
 -    private final @Nullable EM babyModel;
++
 +    public EM adultModel;
++
++    @Nullable
 +    public EM babyModel;
++
      private final int order;
  
-     public SimpleEquipmentLayer(
+-    public SimpleEquipmentLayer(
 -        final RenderLayerParent<S, RM> renderer,
 -        final EquipmentLayerRenderer equipmentRenderer,
 -        final EquipmentClientInfo.LayerType layer,
@@ -34,33 +41,24 @@
 -        final EM adultModel,
 -        final @Nullable EM babyModel,
 -        final int order
-+        RenderLayerParent<S, RM> renderer,
-+        EquipmentLayerRenderer equipmentRenderer,
-+        LayerType layer,
-+        Function<S, ItemStack> itemGetter,
-+        EM adultModel,
-+        EM babyModel,
-+        int order
-     ) {
+-    ) {
++    public SimpleEquipmentLayer(RenderLayerParent<S, RM> renderer, EquipmentLayerRenderer equipmentRenderer, LayerType layer, Function<S, ItemStack> itemGetter, EM adultModel, @Nullable EM babyModel, int order) {
          super(renderer);
          this.equipmentRenderer = equipmentRenderer;
-@@ -43,19 +39,17 @@
+         this.layer = layer;
+@@ -42,38 +40,20 @@
+         this.order = order;
      }
  
-     public SimpleEquipmentLayer(
+-    public SimpleEquipmentLayer(
 -        final RenderLayerParent<S, RM> renderer,
 -        final EquipmentLayerRenderer equipmentRenderer,
 -        final EquipmentClientInfo.LayerType layer,
 -        final Function<S, ItemStack> itemGetter,
 -        final EM adultModel,
 -        final @Nullable EM babyModel
-+        RenderLayerParent<S, RM> renderer,
-+        EquipmentLayerRenderer equipmentRenderer,
-+        LayerType layer,
-+        Function<S, ItemStack> itemGetter,
-+        EM adultModel,
-+        EM babyModel
-     ) {
+-    ) {
++    public SimpleEquipmentLayer(RenderLayerParent<S, RM> renderer, EquipmentLayerRenderer equipmentRenderer, LayerType layer, Function<S, ItemStack> itemGetter, EM adultModel, @Nullable EM babyModel) {
          this(renderer, equipmentRenderer, layer, itemGetter, adultModel, babyModel, 0);
      }
  
@@ -71,8 +69,22 @@
          ItemStack equipment = this.itemGetter.apply(state);
          Equippable equippable = equipment.get(DataComponents.EQUIPPABLE);
          if (equippable != null && !equippable.assetId().isEmpty() && (!state.isBaby || this.babyModel != null)) {
-@@ -76,4 +70,8 @@
-                 );
+             EM model = state.isBaby ? this.babyModel : this.adultModel;
+-            this.equipmentRenderer
+-                .renderLayers(
+-                    this.layer,
+-                    equippable.assetId().get(),
+-                    model,
+-                    state,
+-                    equipment,
+-                    poseStack,
+-                    submitNodeCollector,
+-                    lightCoords,
+-                    null,
+-                    state.outlineColor,
+-                    this.order
+-                );
++            this.equipmentRenderer.renderLayers(this.layer, equippable.assetId().get(), model, state, equipment, poseStack, submitNodeCollector, lightCoords, null, state.outlineColor, this.order);
          }
      }
 -}

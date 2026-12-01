@@ -58,17 +58,20 @@ public class WorldUtils {
 
     public static int getSkyColor(float partialTicks) {
         EnvironmentAttributeProbe probe = Config.getGameRenderer().mainCamera().attributeProbe();
-        return probe.getValue(EnvironmentAttributes.SKY_COLOR, partialTicks);
+        var color=probe.getValue(EnvironmentAttributes.SKY_COLOR,partialTicks);
+        return net.minecraft.util.ARGB.colorFromFloat(1,color.x(),color.y(),color.z());
     }
 
     public static int getFogColor(float partialTicks) {
         EnvironmentAttributeProbe probe = Config.getGameRenderer().mainCamera().attributeProbe();
-        return probe.getValue(EnvironmentAttributes.FOG_COLOR, partialTicks);
+        var color=probe.getValue(EnvironmentAttributes.FOG_COLOR,partialTicks);
+        return net.minecraft.util.ARGB.colorFromFloat(1,color.x(),color.y(),color.z());
     }
 
     public static int getSkyLightColor(float partialTicks) {
         EnvironmentAttributeProbe probe = Config.getGameRenderer().mainCamera().attributeProbe();
-        return probe.getValue(EnvironmentAttributes.SKY_LIGHT_COLOR, partialTicks);
+        var color=probe.getValue(EnvironmentAttributes.SKY_LIGHT_COLOR,partialTicks);
+        return net.minecraft.util.ARGB.colorFromFloat(1,color.x(),color.y(),color.z());
     }
 
     public static float getSkyLightFactor(float partialTicks) {

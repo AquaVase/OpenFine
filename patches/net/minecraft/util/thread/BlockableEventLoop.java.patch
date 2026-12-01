@@ -1,6 +1,6 @@
 --- a/net/minecraft/util/thread/BlockableEventLoop.java
 +++ b/net/minecraft/util/thread/BlockableEventLoop.java
-@@ -16,29 +16,38 @@
+@@ -16,29 +16,47 @@
  import net.minecraft.CrashReport;
  import net.minecraft.ReportedException;
  import net.minecraft.SharedConstants;
@@ -13,19 +13,27 @@
  import net.minecraft.util.profiling.metrics.MetricSampler;
  import net.minecraft.util.profiling.metrics.MetricsRegistry;
  import net.minecraft.util.profiling.metrics.ProfilerMeasured;
--import org.jspecify.annotations.Nullable;
 +import net.optifine.Config;
 +import net.optifine.util.PacketRunnable;
+ import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
  public abstract class BlockableEventLoop<R extends Runnable> implements Executor, TaskScheduler<R>, ProfilerMeasured {
++
      public static final long BLOCK_TIME_NANOS = 100000L;
 -    private static volatile @Nullable Supplier<CrashReport> delayedCrash;
++
++    @Nullable
 +    private static volatile Supplier<CrashReport> delayedCrash;
++
      private final boolean propagatesCrashes;
++
      private final String name;
++
      private static final Logger LOGGER = LogUtils.getLogger();
++
      private final Queue<R> pendingRunnables = Queues.newConcurrentLinkedQueue();
++
      private int blockingCount;
  
 -    protected BlockableEventLoop(final String name, final boolean propagatesCrashes) {
@@ -43,7 +51,7 @@
  
      public boolean isSameThread() {
          return Thread.currentThread() == this.getRunningThread();
-@@ -59,11 +68,11 @@
+@@ -59,11 +77,11 @@
          return this.name;
      }
  
@@ -57,7 +65,7 @@
          return CompletableFuture.supplyAsync(() -> {
              runnable.run();
              return null;
-@@ -71,7 +80,7 @@
+@@ -71,16 +89,15 @@
      }
  
      @CheckReturnValue
@@ -66,7 +74,8 @@
          if (this.scheduleExecutables()) {
              return this.submitAsync(runnable);
          }
-@@ -80,7 +89,7 @@
+-
+         runnable.run();
          return CompletableFuture.completedFuture(null);
      }
  
@@ -75,7 +84,7 @@
          if (!this.isSameThread()) {
              this.submitAsync(runnable).join();
          } else {
-@@ -89,13 +98,13 @@
+@@ -89,13 +106,13 @@
      }
  
      @Override
@@ -91,7 +100,7 @@
          R task = this.wrapRunnable(command);
          if (this.scheduleExecutables()) {
              this.schedule(task);
-@@ -104,7 +113,7 @@
+@@ -104,7 +121,7 @@
          }
      }
  
@@ -100,7 +109,7 @@
          this.execute(command);
      }
  
-@@ -113,9 +122,17 @@
+@@ -113,9 +130,16 @@
      }
  
      protected void runAllTasks() {
@@ -108,7 +117,6 @@
 +        if (Config.isLazyChunkLoading() && this == Minecraft.getInstance()) {
 +            count = this.getTaskCount();
 +        }
-+
          while (this.pollTask()) {
 +            if (--count <= 0) {
 +                break;
@@ -118,16 +126,27 @@
  
      protected boolean shouldRunAllTasks() {
          return this.blockingCount > 0;
-@@ -136,7 +153,7 @@
+@@ -127,18 +151,15 @@
+         if (task == null) {
+             return false;
+         }
+-
+         if (!this.shouldRunAllTasks() && !this.shouldRun(task)) {
+             return false;
+         }
+-
+         this.doRunTask(this.pendingRunnables.remove());
          return true;
      }
  
 -    public void managedBlock(final BooleanSupplier condition) {
 +    public void managedBlock(BooleanSupplier condition) {
          this.blockingCount++;
- 
+-
          try {
-@@ -155,7 +172,7 @@
+             while (!condition.getAsBoolean()) {
+                 if (!this.pollTask()) {
+@@ -155,7 +176,7 @@
          LockSupport.parkNanos("waiting for tasks", 100000L);
      }
  
@@ -136,7 +155,7 @@
          try (Zone ignored = TracyClient.beginZone("Task", SharedConstants.IS_RUNNING_IN_IDE)) {
              task.run();
          } catch (Exception e) {
-@@ -171,7 +188,7 @@
+@@ -171,7 +192,7 @@
          return ImmutableList.of(MetricSampler.create(this.name + "-pending-tasks", MetricCategory.EVENT_LOOPS, this::getPendingTasksCount));
      }
  
@@ -145,7 +164,7 @@
          return t instanceof ReportedException r ? isNonRecoverable(r.getCause()) : t instanceof OutOfMemoryError || t instanceof StackOverflowError;
      }
  
-@@ -184,11 +201,11 @@
+@@ -184,11 +205,11 @@
          }
      }
  
@@ -159,7 +178,7 @@
          Supplier<CrashReport> delayedCrash = BlockableEventLoop.delayedCrash;
          if (delayedCrash == null) {
              BlockableEventLoop.delayedCrash = () -> crashReport;
-@@ -196,4 +213,65 @@
+@@ -196,4 +217,56 @@
              delayedCrash.get().getException().addSuppressed(crashReport.getException());
          }
      }
@@ -170,13 +189,11 @@
 +        if (this.pendingRunnables.isEmpty()) {
 +            return 0;
 +        }
-+
-+        R[] rs = (R[])this.pendingRunnables.toArray(new Runnable[this.pendingRunnables.size()]);
++        R[] rs = (R[]) this.pendingRunnables.toArray(new Runnable[this.pendingRunnables.size()]);
 +        double chunkUpdateWeight = this.getChunkUpdateWeight(rs);
 +        if (chunkUpdateWeight < 5.0) {
 +            return Integer.MAX_VALUE;
 +        }
-+
 +        int queueSize = rs.length;
 +        int fps = Math.max(Config.getFpsAverage(), 1);
 +        double weight = queueSize * 10 / fps;
@@ -185,7 +202,6 @@
 +
 +    private int getCount(R[] rs, double maxWeight) {
 +        double weight = 0.0;
-+
 +        for (int i = 0; i < rs.length; i++) {
 +            R r = rs[i];
 +            weight += this.getChunkUpdateWeight(r);
@@ -193,18 +209,15 @@
 +                return i + 1;
 +            }
 +        }
-+
 +        return rs.length;
 +    }
 +
 +    private double getChunkUpdateWeight(R[] rs) {
 +        double weight = 0.0;
-+
 +        for (int i = 0; i < rs.length; i++) {
 +            R r = rs[i];
 +            weight += this.getChunkUpdateWeight(r);
 +        }
-+
 +        return weight;
 +    }
 +
@@ -214,16 +227,13 @@
 +            if (p instanceof ClientboundLevelChunkWithLightPacket) {
 +                return 1.0;
 +            }
-+
 +            if (p instanceof ClientboundLightUpdatePacket) {
 +                return 0.2;
 +            }
-+
 +            if (p instanceof ClientboundForgetLevelChunkPacket) {
 +                return 2.6;
 +            }
 +        }
-+
 +        return 0.0;
 +    }
 +}

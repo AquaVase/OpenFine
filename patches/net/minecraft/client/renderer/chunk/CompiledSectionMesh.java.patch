@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/chunk/CompiledSectionMesh.java
 +++ b/net/minecraft/client/renderer/chunk/CompiledSectionMesh.java
-@@ -1,57 +1,81 @@
+@@ -1,59 +1,84 @@
  package net.minecraft.client.renderer.chunk;
  
  import com.mojang.blaze3d.vertex.MeshData;
@@ -13,14 +13,16 @@
  import net.minecraft.core.Direction;
  import net.minecraft.util.Util;
  import net.minecraft.world.level.block.entity.BlockEntity;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.render.VboRegion;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class CompiledSectionMesh implements SectionMesh {
++
      public static final SectionMesh UNCOMPILED = new SectionMesh() {
++
          @Override
 -        public boolean facesCanSeeEachother(final Direction direction1, final Direction direction2) {
 +        public boolean facesCanSeeEachother(Direction direction1, Direction direction2) {
@@ -32,7 +34,9 @@
 +            throw new UnsupportedOperationException();
 +        }
      };
++
      public static final SectionMesh EMPTY = new SectionMesh() {
++
          @Override
 -        public boolean facesCanSeeEachother(final Direction direction1, final Direction direction2) {
 +        public boolean facesCanSeeEachother(Direction direction1, Direction direction2) {
@@ -44,45 +48,47 @@
 +            throw new UnsupportedOperationException();
 +        }
      };
-     private final List<BlockEntity> renderableBlockEntities;
-     private final VisibilitySet visibilitySet;
--    private final MeshData.@Nullable SortState transparencyState;
--    private @Nullable TranslucencyPointOfView translucencyPointOfView;
-+    private final MeshData.SortState transparencyState;
-+    private TranslucencyPointOfView translucencyPointOfView;
-     private final Map<ChunkSectionLayer, SectionMesh.SectionDraw> draws = new EnumMap<>(ChunkSectionLayer.class);
-     private final Map<ChunkSectionLayer, AtomicBoolean> vertexBufferUploaded = Util.makeEnumMap(ChunkSectionLayer.class, layer -> new AtomicBoolean());
-     private final Map<ChunkSectionLayer, AtomicBoolean> indexBufferUploaded = Util.makeEnumMap(ChunkSectionLayer.class, layer -> new AtomicBoolean());
-+    private BitSet[] animatedSprites = new BitSet[ChunkSectionLayer.VALUES.length];
-+    private final Set<ChunkSectionLayer> layersUsed = this.draws.keySet();
- 
--    public CompiledSectionMesh(final TranslucencyPointOfView translucencyPointOfView, final SectionCompiler.Results results) {
-+    public CompiledSectionMesh(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results) {
-+        this(translucencyPointOfView, results, null);
-+    }
 +
-+    public CompiledSectionMesh(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, VboRegion[] vboRegions) {
-         this.translucencyPointOfView = translucencyPointOfView;
-         this.visibilitySet = results.visibilitySet;
-         this.renderableBlockEntities = results.blockEntities;
-         this.transparencyState = results.transparencyState;
-         results.renderedLayers
-             .forEach(
+     private final List<BlockEntity> renderableBlockEntities;
++
+     private final VisibilitySet visibilitySet;
++
+     private final MeshData.@Nullable SortState transparencyState;
+-    private @Nullable TranslucencyPointOfView translucencyPointOfView;
++
++    @Nullable
++    private TranslucencyPointOfView translucencyPointOfView;
++
+     private final Map<ChunkSectionLayer, SectionMesh.SectionDraw> draws = new EnumMap<>(ChunkSectionLayer.class);
++
+     private final Map<ChunkSectionLayer, AtomicBoolean> vertexBufferUploaded = Util.makeEnumMap(ChunkSectionLayer.class, layer -> new AtomicBoolean());
++
+     private final Map<ChunkSectionLayer, AtomicBoolean> indexBufferUploaded = Util.makeEnumMap(ChunkSectionLayer.class, layer -> new AtomicBoolean());
++
++    private BitSet[] animatedSprites = new BitSet[ChunkSectionLayer.VALUES.length];
++
++    private final Set<ChunkSectionLayer> layersUsed = this.draws.keySet();
++
+     private final long compileTaskStartTimeNs;
+ 
+-    public CompiledSectionMesh(final TranslucencyPointOfView translucencyPointOfView, final SectionCompiler.Results results, final long compileTaskStartTimeNs) {
+-        this.translucencyPointOfView = translucencyPointOfView;
+-        this.visibilitySet = results.visibilitySet;
+-        this.renderableBlockEntities = results.blockEntities;
+-        this.transparencyState = results.transparencyState;
+-        results.renderedLayers
+-            .forEach(
 -                (layer, mesh) -> this.draws
 -                    .put(layer, new SectionMesh.SectionDraw(mesh.drawState().indexCount(), mesh.drawState().indexType(), mesh.indexBuffer() != null))
-+                (layer, mesh) -> {
-+                    SectionMesh.SectionDraw sectionDraw = new SectionMesh.SectionDraw(
-+                        mesh.drawState().indexCount(), mesh.drawState().indexType(), mesh.indexBuffer() != null
-             );
-+                    if (vboRegions != null) {
-+                        sectionDraw.setVboRegion(vboRegions[layer.ordinal()]);
+-            );
+-        this.compileTaskStartTimeNs = compileTaskStartTimeNs;
++    public CompiledSectionMesh(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, long compileTaskStartTimeNs) {
++        this(translucencyPointOfView, results, null, compileTaskStartTimeNs);
      }
  
 -    public void setTranslucencyPointOfView(final TranslucencyPointOfView translucencyPointOfView) {
-+                    sectionDraw.setMeshData(mesh);
-+                    this.draws.put(layer, sectionDraw);
-+                }
-+            );
++    public CompiledSectionMesh(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, VboRegion[] vboRegions) {
++        this(translucencyPointOfView, results, vboRegions, net.minecraft.util.Util.getNanos());
 +    }
 +
 +    public void setTranslucencyPointOfView(TranslucencyPointOfView translucencyPointOfView) {
@@ -95,7 +101,7 @@
          return !pointOfView.equals(this.translucencyPointOfView);
      }
  
-@@ -61,7 +85,7 @@
+@@ -63,7 +88,7 @@
      }
  
      @Override
@@ -104,7 +110,7 @@
          return !this.draws.containsKey(layer);
      }
  
-@@ -71,44 +95,86 @@
+@@ -73,12 +98,12 @@
      }
  
      @Override
@@ -115,8 +121,12 @@
  
      @Override
 -    public SectionMesh.@Nullable SectionDraw getSectionDraw(final ChunkSectionLayer layer) {
-+    public SectionMesh.SectionDraw getSectionDraw(ChunkSectionLayer layer) {
++    public SectionMesh.@Nullable SectionDraw getSectionDraw(ChunkSectionLayer layer) {
          return this.draws.get(layer);
+     }
+ 
+@@ -87,21 +112,29 @@
+         return this.compileTaskStartTimeNs;
      }
  
 -    public boolean isVertexBufferUploaded(final ChunkSectionLayer layer) {
@@ -149,20 +159,13 @@
  
      @Override
      public boolean hasTranslucentGeometry() {
-         return this.draws.containsKey(ChunkSectionLayer.TRANSLUCENT);
-     }
- 
--    public MeshData.@Nullable SortState getTransparencyState() {
-+    public MeshData.SortState getTransparencyState() {
-         return this.transparencyState;
-     }
+@@ -114,8 +147,57 @@
  
      @Override
      public void close() {
 +        for (SectionMesh.SectionDraw draw : this.draws.values()) {
 +            draw.releaseVertexData();
 +        }
-+
          this.draws.clear();
          this.vertexBufferUploaded.clear();
          this.indexBufferUploaded.clear();
@@ -198,5 +201,21 @@
 +    @Override
 +    public Set<ChunkSectionLayer> getLayersUsed() {
 +        return this.layersUsed;
++    }
++
++    public CompiledSectionMesh(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, VboRegion[] vboRegions, long compileTaskStartTimeNs) {
++        this.translucencyPointOfView = translucencyPointOfView;
++        this.visibilitySet = results.visibilitySet;
++        this.renderableBlockEntities = results.blockEntities;
++        this.transparencyState = results.transparencyState;
++        results.renderedLayers.forEach((layer, mesh) -> {
++            SectionMesh.SectionDraw sectionDraw = new SectionMesh.SectionDraw(mesh.drawState().indexCount(), mesh.drawState().indexType(), mesh.indexBuffer() != null);
++            if (vboRegions != null) {
++                sectionDraw.setVboRegion(vboRegions[layer.ordinal()]);
++            }
++            sectionDraw.setMeshData(mesh);
++            this.draws.put(layer, sectionDraw);
++        });
++        this.compileTaskStartTimeNs = compileTaskStartTimeNs;
 +    }
 +}

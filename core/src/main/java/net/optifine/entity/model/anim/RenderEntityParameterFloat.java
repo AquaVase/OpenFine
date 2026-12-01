@@ -196,7 +196,7 @@ public enum RenderEntityParameterFloat implements IExpressionFloat {
                                             case ANGER_TIME_START:
                                                 return EntityVariableFloat.getEntityValue(KEY_ANGER_TIME_MAX);
                                             case SWING_PROGRESS:
-                                                return livingEntity.getAttackAnim(GameRenderer.getRenderPartialTicks());
+                                                return livingEntity.getSwingAnimation(GameRenderer.getRenderPartialTicks());
                                         }
                                     }
                             }

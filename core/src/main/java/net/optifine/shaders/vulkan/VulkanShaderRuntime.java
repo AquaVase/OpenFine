@@ -1,23 +1,21 @@
 package net.optifine.shaders.vulkan;
 
-import com.mojang.blaze3d.systems.GpuDeviceBackend;
+import com.mojang.renderpearl.backend.api.GpuDeviceBackend;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.RenderPassDescriptor;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuFence;
-import com.mojang.blaze3d.vulkan.VulkanCommandEncoder;
-import java.nio.ByteOrder;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import java.nio.ByteBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK12;
 import org.lwjgl.util.spvc.Spv;
-import com.mojang.blaze3d.vulkan.VulkanDevice;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.AddressMode;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.optifine.Config;
 import java.util.OptionalDouble;
@@ -45,12 +43,12 @@ public class VulkanShaderRuntime {
     private final Map<Integer, DeviceProgram> programs = new LinkedHashMap<>();
     private final Map<Integer, VulkanCompositeRenderer> composites = new LinkedHashMap<>();
     private final Map<SceneKey, VulkanScenePipeline> scenePipelines = new LinkedHashMap<>();
+    private SceneKey lastSceneKey;
+    private VulkanScenePipeline lastScenePipeline;
     private final Map<String, float[]> defaultAttributes = new LinkedHashMap<>();
     private final Map<TextureTarget, TextureBinding> textures = new LinkedHashMap<>();
     private final TextureBinding[] textures2D = new TextureBinding[64];
-    private GpuBuffer centerDepthReadback;
-    private GpuFence centerDepthFence;
-    private float lastCenterDepth = 0.5F;
+    private net.optifine.shaders.backend.ShaderDepthReadback centerDepthReadback;
     private final Map<Integer, GpuTextureView> images = new LinkedHashMap<>();
     private final Map<Integer, VulkanTexelBuffer> texelTextures = new LinkedHashMap<>();
     private final Map<Integer, VulkanTexelBuffer> texelImages = new LinkedHashMap<>();
@@ -193,7 +191,7 @@ public class VulkanShaderRuntime {
             if (renderer != null) {
                 var target = renderer.mainRenderTarget();
                 if (color != null && color == target.getColorTexture() || depth != null && depth == target.getDepthTexture()) {
-                    return framebuffer.getVulkanFramebuffer().createRenderPassDescriptor(framebuffer.getDrawBuffers());
+                    return framebuffer.backend(net.optifine.shaders.vulkan.VulkanShaderFramebuffer.class).target().getSceneRenderPassDescriptor(framebuffer.getDrawBuffers());
                 }
             }
         }
@@ -277,6 +275,8 @@ public class VulkanShaderRuntime {
     }
 
     public void deleteProgram(int id) {
+        this.lastSceneKey = null;
+        this.lastScenePipeline = null;
         this.scenePipelines.keySet().removeIf(key -> key.program() == id);
         VulkanCompositeRenderer composite = this.composites.remove(id);
         if (composite != null) {
@@ -292,14 +292,29 @@ public class VulkanShaderRuntime {
     }
 
     public void drawComposite(int id, RenderPassDescriptor target, boolean writeDepth) {
-        var blends = VulkanBlendState.capture(Shaders.activeProgramID == id ? Shaders.activeProgram : null, target.colorAttachments().size());
+        var blends = VulkanColorState.capture(target.colorAttachments().size(), false);
         this.composites.computeIfAbsent(id, key -> new VulkanCompositeRenderer(this.device, this.getProgram(key), this)).draw(target, writeDepth, blends);
     }
 
     public VulkanScenePipeline getScenePipeline(int id, RenderPipeline state, List<Integer> colors, int depth) {
-        var blends = VulkanBlendState.capture(Shaders.activeProgram, colors.size());
-        return this.scenePipelines.computeIfAbsent(new SceneKey(id, state, List.copyOf(colors), depth, Shaders.isShadowPass, this.shadowCull, this.sceneCull, this.sceneDepthWrite, blends),
-            key -> new VulkanScenePipeline(this.device, this.getProgram(id), state, key.colors(), depth, key.shadow(), key.shadowCull(), key.cull(), key.depthWrite(), key.blends()));
+        var blends = VulkanColorState.capture(colors.size(), Shaders.isShadowPass);
+        SceneKey previous = this.lastSceneKey;
+        if (previous != null && previous.program() == id && previous.state() == state && previous.depth() == depth
+            && previous.shadow() == Shaders.isShadowPass && previous.shadowCull() == this.shadowCull
+            && previous.cull() == this.sceneCull && previous.depthWrite() == this.sceneDepthWrite
+            && previous.blends() == blends && (previous.colors() == colors || previous.colors().equals(colors))) {
+            return this.lastScenePipeline;
+        }
+        SceneKey key = new SceneKey(id, state, List.copyOf(colors), depth, Shaders.isShadowPass,
+            this.shadowCull, this.sceneCull, this.sceneDepthWrite, blends);
+        VulkanScenePipeline pipeline = this.scenePipelines.get(key);
+        if (pipeline == null) {
+            pipeline = new VulkanScenePipeline(this.device, this.getProgram(id), state, key.colors(), depth,
+                key.shadow(), key.shadowCull(), key.cull(), key.depthWrite(), key.blends());
+            this.scenePipelines.put(key, pipeline);
+        }
+        this.lastSceneKey = key;
+        return this.lastScenePipeline = pipeline;
     }
 
     public void setSceneCull(Boolean cull) {
@@ -379,18 +394,13 @@ public class VulkanShaderRuntime {
     }
 
     public void clear() {
+        this.lastSceneKey = null;
+        this.lastScenePipeline = null;
         if (this.rayTracingScene != null) {
             this.rayTracingScene.close();
             this.rayTracingScene = null;
         }
-        if (this.centerDepthFence != null) {
-            this.centerDepthFence.close();
-            this.centerDepthFence = null;
-        }
-        if (this.centerDepthReadback != null) {
-            this.centerDepthReadback.close();
-            this.centerDepthReadback = null;
-        }
+        if (this.centerDepthReadback != null) { this.centerDepthReadback.close(); this.centerDepthReadback = null; }
         this.cancelCompilation();
         for (int id : this.programs.keySet().stream().toList()) {
             this.deleteProgram(id);
@@ -451,7 +461,7 @@ public class VulkanShaderRuntime {
         if (unit < 0 || view.isClosed() || view.texture().isClosed() || sampler == 0L) {
             throw new IllegalArgumentException("Invalid shader texture binding at unit " + unit);
         }
-        var texture = (com.mojang.blaze3d.vulkan.VulkanGpuTexture)view.texture();
+        var texture = (com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture)view.texture();
         int dimension = (texture.usage() & 16) != 0 ? Spv.SpvDimCube : switch (texture.imageType()) {
             case VK12.VK_IMAGE_TYPE_1D -> Spv.SpvDim1D;
             case VK12.VK_IMAGE_TYPE_3D -> Spv.SpvDim3D;
@@ -503,25 +513,9 @@ public class VulkanShaderRuntime {
         this.images.remove(unit);
     }
 
-    public float readDepthAsync(GpuTexture texture, int x, int y) {
-        if (this.centerDepthFence != null) {
-            if (!this.centerDepthFence.awaitCompletion(0L)) {
-                return this.lastCenterDepth;
-            }
-            try (var mapping = this.centerDepthReadback.map(true, false)) {
-                this.lastCenterDepth = mapping.data().order(ByteOrder.nativeOrder()).getFloat(0);
-            }
-            this.centerDepthFence.close();
-            this.centerDepthFence = null;
-        }
-        if (this.centerDepthReadback == null) {
-            this.centerDepthReadback = this.device.createBuffer(() -> "OptiFine asynchronous center depth",
-                GpuBuffer.USAGE_COPY_DST | GpuBuffer.USAGE_MAP_READ, Float.BYTES);
-        }
-        var encoder = this.device.createCommandEncoder();
-        encoder.copyTextureToBuffer(texture, this.centerDepthReadback, 0, () -> {}, 0, x, y, 1, 1);
-        this.centerDepthFence = encoder.createFence();
-        return this.lastCenterDepth;
+    public float readDepth(GpuTexture texture, int x, int y) {
+        if (this.centerDepthReadback == null) this.centerDepthReadback = new net.optifine.shaders.backend.ShaderDepthReadback(RenderSystem.getDevice());
+        return this.centerDepthReadback.read(texture, x, y, Boolean.getBoolean("optifine.vulkan.asyncCenterDepth"));
     }
 
     public void dispatchCompute(int id, int x, int y, int z) {
@@ -593,7 +587,7 @@ public class VulkanShaderRuntime {
     private record StageSource(ShaderType type, String path, String source) {
     }
 
-    private record SceneKey(int program, RenderPipeline state, List<Integer> colors, int depth, boolean shadow, boolean shadowCull, Boolean cull, Boolean depthWrite, List<VulkanBlendState> blends) {
+    private record SceneKey(int program, RenderPipeline state, List<Integer> colors, int depth, boolean shadow, boolean shadowCull, Boolean cull, Boolean depthWrite, List<VulkanColorState> blends) {
     }
 
     public record DeviceProgram(VulkanShaderProgram source, VulkanDeviceProgram deviceProgram, VulkanProgramUniforms uniforms) {

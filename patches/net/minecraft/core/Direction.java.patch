@@ -8,51 +8,75 @@
  import java.util.Comparator;
  import java.util.Iterator;
  import java.util.List;
-@@ -20,6 +21,8 @@
+@@ -15,9 +16,11 @@
+ import java.util.stream.Stream;
+ import net.minecraft.network.codec.ByteBufCodecs;
+ import net.minecraft.network.codec.StreamCodec;
++import net.minecraft.util.ByIdMap.OutOfBoundsStrategy;
+ import net.minecraft.util.ByIdMap;
+ import net.minecraft.util.Mth;
  import net.minecraft.util.RandomSource;
++import net.minecraft.util.StringRepresentable.EnumCodec;
  import net.minecraft.util.StringRepresentable;
  import net.minecraft.util.Util;
-+import net.minecraft.util.ByIdMap.OutOfBoundsStrategy;
-+import net.minecraft.util.StringRepresentable.EnumCodec;
  import net.minecraft.world.entity.Entity;
- import net.minecraft.world.phys.Vec3;
- import org.jetbrains.annotations.Contract;
-@@ -27,7 +30,6 @@
- import org.joml.Quaternionf;
- import org.joml.Vector3f;
- import org.joml.Vector3fc;
--import org.jspecify.annotations.Nullable;
+@@ -30,6 +33,7 @@
+ import org.jspecify.annotations.Nullable;
  
- public enum Direction implements StringRepresentable {
+ public enum Direction implements Directional, StringRepresentable {
++
      DOWN(0, 1, -1, "down", Direction.AxisDirection.NEGATIVE, Direction.Axis.Y, new Vec3i(0, -1, 0)),
-@@ -37,9 +39,9 @@
+     UP(1, 0, -1, "up", Direction.AxisDirection.POSITIVE, Direction.Axis.Y, new Vec3i(0, 1, 0)),
+     NORTH(2, 3, 2, "north", Direction.AxisDirection.NEGATIVE, Direction.Axis.Z, new Vec3i(0, 0, -1)),
+@@ -37,41 +41,61 @@
      WEST(4, 5, 1, "west", Direction.AxisDirection.NEGATIVE, Direction.Axis.X, new Vec3i(-1, 0, 0)),
      EAST(5, 4, 3, "east", Direction.AxisDirection.POSITIVE, Direction.Axis.X, new Vec3i(1, 0, 0));
  
 -    public static final StringRepresentable.EnumCodec<Direction> CODEC = StringRepresentable.fromEnum(Direction::values);
-+    public static final EnumCodec<Direction> CODEC = StringRepresentable.fromEnum(Direction::values);
++    public static EnumCodec<Direction> CODEC = StringRepresentable.fromEnum(Direction::values);
++
      public static final Codec<Direction> VERTICAL_CODEC = CODEC.validate(Direction::verifyVertical);
 -    public static final IntFunction<Direction> BY_ID = ByIdMap.continuous(Direction::get3DDataValue, values(), ByIdMap.OutOfBoundsStrategy.WRAP);
++
 +    public static final IntFunction<Direction> BY_ID = ByIdMap.continuous(Direction::get3DDataValue, values(), OutOfBoundsStrategy.WRAP);
++
      public static final StreamCodec<ByteBuf, Direction> STREAM_CODEC = ByteBufCodecs.idMapper(BY_ID, Direction::get3DDataValue);
++
      @Deprecated
-     public static final Codec<Direction> LEGACY_ID_CODEC = Codec.BYTE.xmap(Direction::from3DDataValue, d -> (byte)d.get3DDataValue());
-@@ -56,22 +58,26 @@
+-    public static final Codec<Direction> LEGACY_ID_CODEC = Codec.BYTE.xmap(Direction::from3DDataValue, d -> (byte)d.get3DDataValue());
++    public static final Codec<Direction> LEGACY_ID_CODEC = Codec.BYTE.xmap(Direction::from3DDataValue, d -> (byte) d.get3DDataValue());
++
+     @Deprecated
+-    public static final Codec<Direction> LEGACY_ID_CODEC_2D = Codec.BYTE.xmap(Direction::from2DDataValue, d -> (byte)d.get2DDataValue());
++    public static final Codec<Direction> LEGACY_ID_CODEC_2D = Codec.BYTE.xmap(Direction::from2DDataValue, d -> (byte) d.get2DDataValue());
++
+     private static final ImmutableList<Direction.Axis> YXZ_AXIS_ORDER = ImmutableList.of(Direction.Axis.Y, Direction.Axis.X, Direction.Axis.Z);
++
+     private static final ImmutableList<Direction.Axis> YZX_AXIS_ORDER = ImmutableList.of(Direction.Axis.Y, Direction.Axis.Z, Direction.Axis.X);
++
+     private final int data3d;
++
+     private final int oppositeIndex;
++
+     private final int data2d;
++
+     private final String name;
++
+     private final Direction.Axis axis;
++
+     private final Direction.AxisDirection axisDirection;
++
      private final Vec3i normal;
++
      private final Vec3 normalVec3;
++
      private final Vector3fc normalVec3f;
 -    private static final Direction[] VALUES = values();
 -    private static final Direction[] BY_3D_DATA = Arrays.stream(VALUES).sorted(Comparator.comparingInt(d -> d.data3d)).toArray(Direction[]::new);
-+    public static final Direction[] VALUES = values();
-+    public static final Direction[] BY_3D_DATA = Arrays.stream(VALUES).sorted(Comparator.comparingInt(d -> d.data3d)).toArray(Direction[]::new);
-     private static final Direction[] BY_2D_DATA = Arrays.stream(VALUES)
-         .filter(d -> d.getAxis().isHorizontal())
-         .sorted(Comparator.comparingInt(d -> d.data2d))
-         .toArray(Direction[]::new);
-+    private static final List<Direction> VALUES_VIEW = Collections.unmodifiableList(Arrays.asList(VALUES));
-+    private static final List<Direction> UPDATE_ORDER = Collections.unmodifiableList(
-+        Stream.concat(Direction.Plane.HORIZONTAL.stream(), Direction.Plane.VERTICAL.stream()).toList()
-+    );
+-    private static final Direction[] BY_2D_DATA = Arrays.stream(VALUES)
+-        .filter(d -> d.getAxis().isHorizontal())
+-        .sorted(Comparator.comparingInt(d -> d.data2d))
+-        .toArray(Direction[]::new);
  
 -    Direction(
 -        final int data3d,
@@ -63,6 +87,16 @@
 -        final Direction.Axis axis,
 -        final Vec3i normal
 -    ) {
++    public static final Direction[] VALUES = values();
++
++    public static final Direction[] BY_3D_DATA = Arrays.stream(VALUES).sorted(Comparator.comparingInt(d -> d.data3d)).toArray(Direction[]::new);
++
++    private static final Direction[] BY_2D_DATA = Arrays.stream(VALUES).filter(d -> d.getAxis().isHorizontal()).sorted(Comparator.comparingInt(d -> d.data2d)).toArray(Direction[]::new);
++
++    private static final List<Direction> VALUES_VIEW = Collections.unmodifiableList(Arrays.asList(VALUES));
++
++    private static final List<Direction> UPDATE_ORDER = Collections.unmodifiableList(Stream.concat(Direction.Plane.HORIZONTAL.stream(), Direction.Plane.VERTICAL.stream()).toList());
++
 +    public static final List<Direction> valuesView() {
 +        return VALUES_VIEW;
 +    }
@@ -75,7 +109,7 @@
          this.data3d = data3d;
          this.data2d = data2d;
          this.oppositeIndex = oppositeIndex;
-@@ -83,7 +89,7 @@
+@@ -83,7 +107,7 @@
          this.normalVec3f = new Vector3f(normal.getX(), normal.getY(), normal.getZ());
      }
  
@@ -84,13 +118,14 @@
          float pitch = entity.getViewXRot(1.0F) * (float) (Math.PI / 180.0);
          float yaw = -entity.getViewYRot(1.0F) * (float) (Math.PI / 180.0);
          float pitchSin = Mth.sin(pitch);
-@@ -114,16 +120,16 @@
+@@ -114,16 +138,16 @@
          }
      }
  
 -    private static Direction[] makeDirectionArray(final Direction axis1, final Direction axis2, final Direction axis3) {
+-        return new Direction[]{axis1, axis2, axis3, axis3.getOpposite(), axis2.getOpposite(), axis1.getOpposite()};
 +    private static Direction[] makeDirectionArray(Direction axis1, Direction axis2, Direction axis3) {
-         return new Direction[]{axis1, axis2, axis3, axis3.getOpposite(), axis2.getOpposite(), axis1.getOpposite()};
++        return new Direction[] { axis1, axis2, axis3, axis3.getOpposite(), axis2.getOpposite(), axis1.getOpposite() };
      }
  
 -    public static Direction rotate(final Matrix4fc matrix, final Direction facing) {
@@ -104,25 +139,74 @@
          return Util.shuffledCopy(values(), random);
      }
  
-@@ -131,7 +137,7 @@
+@@ -131,24 +155,35 @@
          return Stream.of(VALUES);
      }
  
 -    public static float getYRot(final Direction direction) {
+-        return switch (direction) {
+-            case NORTH -> 180.0F;
+-            case SOUTH -> 0.0F;
+-            case WEST -> 90.0F;
+-            case EAST -> -90.0F;
+-            default -> throw new IllegalStateException("No y-Rot for vertical axis: " + direction);
 +    public static float getYRot(Direction direction) {
-         return switch (direction) {
-             case NORTH -> 180.0F;
-             case SOUTH -> 0.0F;
-@@ -164,7 +170,7 @@
++        return switch(direction) {
++            case NORTH ->
++                180.0F;
++            case SOUTH ->
++                0.0F;
++            case WEST ->
++                90.0F;
++            case EAST ->
++                -90.0F;
++            default ->
++                throw new IllegalStateException("No y-Rot for vertical axis: " + direction);
+         };
+     }
+ 
+     public Quaternionf getRotation() {
+-        return switch (this) {
+-            case DOWN -> new Quaternionf().rotationX((float) Math.PI);
+-            case UP -> new Quaternionf();
+-            case NORTH -> new Quaternionf().rotationXYZ((float) (Math.PI / 2), 0.0F, (float) Math.PI);
+-            case SOUTH -> new Quaternionf().rotationX((float) (Math.PI / 2));
+-            case WEST -> new Quaternionf().rotationXYZ((float) (Math.PI / 2), 0.0F, (float) (Math.PI / 2));
+-            case EAST -> new Quaternionf().rotationXYZ((float) (Math.PI / 2), 0.0F, (float) (-Math.PI / 2));
++        return switch(this) {
++            case DOWN ->
++                new Quaternionf().rotationX((float) Math.PI);
++            case UP ->
++                new Quaternionf();
++            case NORTH ->
++                new Quaternionf().rotationXYZ((float) (Math.PI / 2), 0.0F, (float) Math.PI);
++            case SOUTH ->
++                new Quaternionf().rotationX((float) (Math.PI / 2));
++            case WEST ->
++                new Quaternionf().rotationXYZ((float) (Math.PI / 2), 0.0F, (float) (Math.PI / 2));
++            case EAST ->
++                new Quaternionf().rotationXYZ((float) (Math.PI / 2), 0.0F, (float) (-Math.PI / 2));
+         };
+     }
+ 
+@@ -164,91 +199,130 @@
          return this.axisDirection;
      }
  
 -    public static Direction getFacingAxis(final Entity entity, final Direction.Axis axis) {
+-        return switch (axis) {
+-            case X -> EAST.isFacingAngle(entity.getViewYRot(1.0F)) ? EAST : WEST;
+-            case Y -> entity.getViewXRot(1.0F) < 0.0F ? UP : DOWN;
+-            case Z -> SOUTH.isFacingAngle(entity.getViewYRot(1.0F)) ? SOUTH : NORTH;
 +    public static Direction getFacingAxis(Entity entity, Direction.Axis axis) {
-         return switch (axis) {
-             case X -> EAST.isFacingAngle(entity.getViewYRot(1.0F)) ? EAST : WEST;
-             case Y -> entity.getViewXRot(1.0F) < 0.0F ? UP : DOWN;
-@@ -173,10 +179,10 @@
++        return switch(axis) {
++            case X ->
++                EAST.isFacingAngle(entity.getViewYRot(1.0F)) ? EAST : WEST;
++            case Y ->
++                entity.getViewXRot(1.0F) < 0.0F ? UP : DOWN;
++            case Z ->
++                SOUTH.isFacingAngle(entity.getViewYRot(1.0F)) ? SOUTH : NORTH;
+         };
      }
  
      public Direction getOpposite() {
@@ -131,24 +215,169 @@
      }
  
 -    public Direction getClockWise(final Direction.Axis axis) {
+-        return switch (axis) {
+-            case X -> this != WEST && this != EAST ? this.getClockWiseX() : this;
+-            case Y -> this != UP && this != DOWN ? this.getClockWise() : this;
+-            case Z -> this != NORTH && this != SOUTH ? this.getClockWiseZ() : this;
 +    public Direction getClockWise(Direction.Axis axis) {
-         return switch (axis) {
-             case X -> this != WEST && this != EAST ? this.getClockWiseX() : this;
-             case Y -> this != UP && this != DOWN ? this.getClockWise() : this;
-@@ -184,7 +190,7 @@
++        return switch(axis) {
++            case X ->
++                this != WEST && this != EAST ? this.getClockWiseX() : this;
++            case Y ->
++                this != UP && this != DOWN ? this.getClockWise() : this;
++            case Z ->
++                this != NORTH && this != SOUTH ? this.getClockWiseZ() : this;
          };
      }
  
 -    public Direction getCounterClockWise(final Direction.Axis axis) {
+-        return switch (axis) {
+-            case X -> this != WEST && this != EAST ? this.getCounterClockWiseX() : this;
+-            case Y -> this != UP && this != DOWN ? this.getCounterClockWise() : this;
+-            case Z -> this != NORTH && this != SOUTH ? this.getCounterClockWiseZ() : this;
 +    public Direction getCounterClockWise(Direction.Axis axis) {
-         return switch (axis) {
-             case X -> this != WEST && this != EAST ? this.getCounterClockWiseX() : this;
-             case Y -> this != UP && this != DOWN ? this.getCounterClockWise() : this;
-@@ -276,23 +282,23 @@
++        return switch(axis) {
++            case X ->
++                this != WEST && this != EAST ? this.getCounterClockWiseX() : this;
++            case Y ->
++                this != UP && this != DOWN ? this.getCounterClockWise() : this;
++            case Z ->
++                this != NORTH && this != SOUTH ? this.getCounterClockWiseZ() : this;
+         };
+     }
+ 
+     public Direction getClockWise() {
+-        return switch (this) {
+-            case NORTH -> EAST;
+-            case SOUTH -> WEST;
+-            case WEST -> NORTH;
+-            case EAST -> SOUTH;
+-            default -> throw new IllegalStateException("Unable to get Y-rotated facing of " + this);
++        return switch(this) {
++            case NORTH ->
++                EAST;
++            case SOUTH ->
++                WEST;
++            case WEST ->
++                NORTH;
++            case EAST ->
++                SOUTH;
++            default ->
++                throw new IllegalStateException("Unable to get Y-rotated facing of " + this);
+         };
+     }
+ 
+     private Direction getClockWiseX() {
+-        return switch (this) {
+-            case DOWN -> SOUTH;
+-            case UP -> NORTH;
+-            case NORTH -> DOWN;
+-            case SOUTH -> UP;
+-            default -> throw new IllegalStateException("Unable to get X-rotated facing of " + this);
++        return switch(this) {
++            case DOWN ->
++                SOUTH;
++            case UP ->
++                NORTH;
++            case NORTH ->
++                DOWN;
++            case SOUTH ->
++                UP;
++            default ->
++                throw new IllegalStateException("Unable to get X-rotated facing of " + this);
+         };
+     }
+ 
+     private Direction getCounterClockWiseX() {
+-        return switch (this) {
+-            case DOWN -> NORTH;
+-            case UP -> SOUTH;
+-            case NORTH -> UP;
+-            case SOUTH -> DOWN;
+-            default -> throw new IllegalStateException("Unable to get X-rotated facing of " + this);
++        return switch(this) {
++            case DOWN ->
++                NORTH;
++            case UP ->
++                SOUTH;
++            case NORTH ->
++                UP;
++            case SOUTH ->
++                DOWN;
++            default ->
++                throw new IllegalStateException("Unable to get X-rotated facing of " + this);
+         };
+     }
+ 
+     private Direction getClockWiseZ() {
+-        return switch (this) {
+-            case DOWN -> WEST;
+-            case UP -> EAST;
+-            default -> throw new IllegalStateException("Unable to get Z-rotated facing of " + this);
+-            case WEST -> UP;
+-            case EAST -> DOWN;
++        return switch(this) {
++            case DOWN ->
++                WEST;
++            case UP ->
++                EAST;
++            default ->
++                throw new IllegalStateException("Unable to get Z-rotated facing of " + this);
++            case WEST ->
++                UP;
++            case EAST ->
++                DOWN;
+         };
+     }
+ 
+     private Direction getCounterClockWiseZ() {
+-        return switch (this) {
+-            case DOWN -> EAST;
+-            case UP -> WEST;
+-            default -> throw new IllegalStateException("Unable to get Z-rotated facing of " + this);
+-            case WEST -> DOWN;
+-            case EAST -> UP;
++        return switch(this) {
++            case DOWN ->
++                EAST;
++            case UP ->
++                WEST;
++            default ->
++                throw new IllegalStateException("Unable to get Z-rotated facing of " + this);
++            case WEST ->
++                DOWN;
++            case EAST ->
++                UP;
+         };
+     }
+ 
+     public Direction getCounterClockWise() {
+-        return switch (this) {
+-            case NORTH -> WEST;
+-            case SOUTH -> EAST;
+-            case WEST -> SOUTH;
+-            case EAST -> NORTH;
+-            default -> throw new IllegalStateException("Unable to get CCW facing of " + this);
++        return switch(this) {
++            case NORTH ->
++                WEST;
++            case SOUTH ->
++                EAST;
++            case WEST ->
++                SOUTH;
++            case EAST ->
++                NORTH;
++            default ->
++                throw new IllegalStateException("Unable to get CCW facing of " + this);
+         };
+     }
+ 
+@@ -284,27 +358,31 @@
          return this.axis;
      }
  
 -    public static @Nullable Direction byName(final String name) {
++    @Nullable
 +    public static Direction byName(String name) {
          return CODEC.byName(name);
      }
@@ -169,11 +398,22 @@
      }
  
 -    public static Direction fromAxisAndDirection(final Direction.Axis axis, final Direction.AxisDirection direction) {
+-        return switch (axis) {
+-            case X -> direction == Direction.AxisDirection.POSITIVE ? EAST : WEST;
+-            case Y -> direction == Direction.AxisDirection.POSITIVE ? UP : DOWN;
+-            case Z -> direction == Direction.AxisDirection.POSITIVE ? SOUTH : NORTH;
 +    public static Direction fromAxisAndDirection(Direction.Axis axis, Direction.AxisDirection direction) {
-         return switch (axis) {
-             case X -> direction == Direction.AxisDirection.POSITIVE ? EAST : WEST;
-             case Y -> direction == Direction.AxisDirection.POSITIVE ? UP : DOWN;
-@@ -304,15 +310,15 @@
++        return switch(axis) {
++            case X ->
++                direction == Direction.AxisDirection.POSITIVE ? EAST : WEST;
++            case Y ->
++                direction == Direction.AxisDirection.POSITIVE ? UP : DOWN;
++            case Z ->
++                direction == Direction.AxisDirection.POSITIVE ? SOUTH : NORTH;
+         };
+     }
+ 
+@@ -312,18 +390,17 @@
          return (this.data2d & 3) * 90;
      }
  
@@ -183,16 +423,24 @@
      }
  
 -    public static Direction getApproximateNearest(final double dx, final double dy, final double dz) {
+-        return getApproximateNearest((float)dx, (float)dy, (float)dz);
 +    public static Direction getApproximateNearest(double dx, double dy, double dz) {
-         return getApproximateNearest((float)dx, (float)dy, (float)dz);
++        return getApproximateNearest((float) dx, (float) dy, (float) dz);
      }
  
 -    public static Direction getApproximateNearest(final float dx, final float dy, final float dz) {
 +    public static Direction getApproximateNearest(float dx, float dy, float dz) {
          Direction result = NORTH;
          float highestDot = Float.MIN_VALUE;
- 
-@@ -327,12 +333,12 @@
+-
+         for (Direction direction : VALUES) {
+             float dot = dx * direction.normal.getX() + dy * direction.normal.getY() + dz * direction.normal.getZ();
+             if (dot > highestDot) {
+@@ -331,16 +408,16 @@
+                 result = direction;
+             }
+         }
+-
          return result;
      }
  
@@ -203,20 +451,22 @@
  
      @Contract("_,_,_,!null->!null;_,_,_,_->_")
 -    public static @Nullable Direction getNearest(final int x, final int y, final int z, final @Nullable Direction orElse) {
-+    public static Direction getNearest(int x, int y, int z, Direction orElse) {
++    @Nullable
++    public static Direction getNearest(int x, int y, int z, @Nullable Direction orElse) {
          int absX = Math.abs(x);
          int absY = Math.abs(y);
          int absZ = Math.abs(z);
-@@ -348,7 +354,7 @@
+@@ -356,7 +433,8 @@
      }
  
      @Contract("_,!null->!null;_,_->_")
 -    public static @Nullable Direction getNearest(final Vec3i vec, final @Nullable Direction orElse) {
-+    public static Direction getNearest(Vec3i vec, Direction orElse) {
++    @Nullable
++    public static Direction getNearest(Vec3i vec, @Nullable Direction orElse) {
          return getNearest(vec.getX(), vec.getY(), vec.getZ(), orElse);
      }
  
-@@ -362,11 +368,11 @@
+@@ -370,21 +448,20 @@
          return this.name;
      }
  
@@ -230,7 +480,9 @@
          for (Direction direction : VALUES) {
              if (direction.getAxisDirection() == axisDirection && direction.getAxis() == axis) {
                  return direction;
-@@ -376,7 +382,7 @@
+             }
+         }
+-
          throw new IllegalArgumentException("No such direction: " + axisDirection + " " + axis);
      }
  
@@ -239,7 +491,7 @@
          return Math.abs(movement.x) < Math.abs(movement.z) ? YZX_AXIS_ORDER : YXZ_AXIS_ORDER;
      }
  
-@@ -392,27 +398,42 @@
+@@ -400,27 +477,41 @@
          return this.normalVec3f;
      }
  
@@ -254,7 +506,6 @@
 +    public static Direction getNearestStable(float x, float y, float z) {
 +        Direction direction = NORTH;
 +        float f = Float.MIN_VALUE;
-+
 +        for (Direction direction1 : VALUES) {
 +            float f1 = x * direction1.normal.getX() + y * direction1.normal.getY() + z * direction1.normal.getZ();
 +            if (f1 > f + 1.0E-6F) {
@@ -262,78 +513,21 @@
 +                direction = direction1;
 +            }
 +        }
-+
 +        return direction;
 +    }
 +
      public enum Axis implements Predicate<Direction>, StringRepresentable {
-         X("x") {
-             @Override
--            public int choose(final int x, final int y, final int z) {
-+            public int choose(int x, int y, int z) {
-                 return x;
-             }
+-        X("x"),
+-        Y("y"),
+-        Z("z");
  
-             @Override
--            public boolean choose(final boolean x, final boolean y, final boolean z) {
-+            public boolean choose(boolean x, boolean y, boolean z) {
-                 return x;
-             }
- 
-             @Override
--            public double choose(final double x, final double y, final double z) {
-+            public double choose(double x, double y, double z) {
-                 return x;
-             }
- 
-@@ -428,17 +449,17 @@
-         },
-         Y("y") {
-             @Override
--            public int choose(final int x, final int y, final int z) {
-+            public int choose(int x, int y, int z) {
-                 return y;
-             }
- 
-             @Override
--            public double choose(final double x, final double y, final double z) {
-+            public double choose(double x, double y, double z) {
-                 return y;
-             }
- 
-             @Override
--            public boolean choose(final boolean x, final boolean y, final boolean z) {
-+            public boolean choose(boolean x, boolean y, boolean z) {
-                 return y;
-             }
- 
-@@ -454,17 +475,17 @@
-         },
-         Z("z") {
-             @Override
--            public int choose(final int x, final int y, final int z) {
-+            public int choose(int x, int y, int z) {
-                 return z;
-             }
- 
-             @Override
--            public double choose(final double x, final double y, final double z) {
-+            public double choose(double x, double y, double z) {
-                 return z;
-             }
- 
-             @Override
--            public boolean choose(final boolean x, final boolean y, final boolean z) {
-+            public boolean choose(boolean x, boolean y, boolean z) {
-                 return z;
-             }
- 
-@@ -480,14 +501,14 @@
-         };
- 
++        X("x"), Y("y"), Z("z");
++
          public static final Direction.Axis[] VALUES = values();
 -        public static final StringRepresentable.EnumCodec<Direction.Axis> CODEC = StringRepresentable.fromEnum(Direction.Axis::values);
-+        public static final EnumCodec<Direction.Axis> CODEC = StringRepresentable.fromEnum(Direction.Axis::values);
++
++        public static EnumCodec<Direction.Axis> CODEC = StringRepresentable.fromEnum(Direction.Axis::values);
++
          private final String name;
  
 -        Axis(final String name) {
@@ -342,11 +536,50 @@
          }
  
 -        public static Direction.@Nullable Axis byName(final String name) {
-+        public static Direction.Axis byName(String name) {
++        public static Direction.@Nullable Axis byName(String name) {
              return CODEC.byName(name);
          }
  
-@@ -516,11 +537,11 @@
+@@ -437,23 +528,29 @@
+         }
+ 
+         public Direction getPositive() {
+-            return switch (this) {
+-                case X -> Direction.EAST;
+-                case Y -> Direction.UP;
+-                case Z -> Direction.SOUTH;
++            return switch(this) {
++                case X ->
++                    Direction.EAST;
++                case Y ->
++                    Direction.UP;
++                case Z ->
++                    Direction.SOUTH;
+             };
+         }
+ 
+         public Direction getNegative() {
+-            return switch (this) {
+-                case X -> Direction.WEST;
+-                case Y -> Direction.DOWN;
+-                case Z -> Direction.NORTH;
++            return switch(this) {
++                case X ->
++                    Direction.WEST;
++                case Y ->
++                    Direction.DOWN;
++                case Z ->
++                    Direction.NORTH;
+             };
+         }
+ 
+         public Direction[] getDirections() {
+-            return new Direction[]{this.getPositive(), this.getNegative()};
++            return new Direction[] { this.getPositive(), this.getNegative() };
+         }
+ 
+         @Override
+@@ -461,18 +558,20 @@
              return this.name;
          }
  
@@ -356,27 +589,83 @@
          }
  
 -        public boolean test(final @Nullable Direction input) {
-+        public boolean test(Direction input) {
++        public boolean test(@Nullable Direction input) {
              return input != null && input.getAxis() == this;
          }
  
-@@ -536,11 +557,11 @@
+         public Direction.Plane getPlane() {
+-            return switch (this) {
+-                case X, Z -> Direction.Plane.HORIZONTAL;
+-                case Y -> Direction.Plane.VERTICAL;
++            return switch(this) {
++                case X, Z ->
++                    Direction.Plane.HORIZONTAL;
++                case Y ->
++                    Direction.Plane.VERTICAL;
+             };
+         }
+ 
+@@ -481,39 +580,49 @@
              return this.name;
          }
  
--        public abstract int choose(final int x, final int y, final int z);
-+        public abstract int choose(int var1, int var2, int var3);
+-        public int choose(final int x, final int y, final int z) {
+-            return switch (this) {
+-                case X -> x;
+-                case Y -> y;
+-                case Z -> z;
++        public int choose(int x, int y, int z) {
++            return switch(this) {
++                case X ->
++                    x;
++                case Y ->
++                    y;
++                case Z ->
++                    z;
+             };
+         }
  
--        public abstract double choose(final double x, final double y, final double z);
-+        public abstract double choose(double var1, double var3, double var5);
+-        public double choose(final double x, final double y, final double z) {
+-            return switch (this) {
+-                case X -> x;
+-                case Y -> y;
+-                case Z -> z;
++        public double choose(double x, double y, double z) {
++            return switch(this) {
++                case X ->
++                    x;
++                case Y ->
++                    y;
++                case Z ->
++                    z;
+             };
+         }
  
--        public abstract boolean choose(final boolean x, final boolean y, final boolean z);
-+        public abstract boolean choose(boolean var1, boolean var2, boolean var3);
+-        public boolean choose(final boolean x, final boolean y, final boolean z) {
+-            return switch (this) {
+-                case X -> x;
+-                case Y -> y;
+-                case Z -> z;
++        public boolean choose(boolean x, boolean y, boolean z) {
++            return switch(this) {
++                case X ->
++                    x;
++                case Y ->
++                    y;
++                case Z ->
++                    z;
+             };
+         }
      }
  
      public enum AxisDirection {
-@@ -550,7 +571,7 @@
+-        POSITIVE(1, "Towards positive"),
+-        NEGATIVE(-1, "Towards negative");
+ 
++        POSITIVE(1, "Towards positive"), NEGATIVE(-1, "Towards negative");
++
          private final int step;
++
          private final String name;
  
 -        AxisDirection(final int step, final String name) {
@@ -384,8 +673,17 @@
              this.step = step;
              this.name = name;
          }
-@@ -580,20 +601,20 @@
+@@ -537,26 +646,27 @@
+     }
+ 
+     public enum Plane implements Predicate<Direction>, Iterable<Direction> {
+-        HORIZONTAL(new Direction[]{Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST}, new Direction.Axis[]{Direction.Axis.X, Direction.Axis.Z}),
+-        VERTICAL(new Direction[]{Direction.UP, Direction.DOWN}, new Direction.Axis[]{Direction.Axis.Y});
+ 
++        HORIZONTAL(new Direction[] { Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST }, new Direction.Axis[] { Direction.Axis.X, Direction.Axis.Z }), VERTICAL(new Direction[] { Direction.UP, Direction.DOWN }, new Direction.Axis[] { Direction.Axis.Y });
++
          private final Direction[] faces;
++
          private final Direction.Axis[] axis;
  
 -        Plane(final Direction[] faces, final Direction.Axis[] axis) {
@@ -405,11 +703,11 @@
          }
  
 -        public boolean test(final @Nullable Direction input) {
-+        public boolean test(Direction input) {
++        public boolean test(@Nullable Direction input) {
              return input != null && input.getAxis().getPlane() == this;
          }
  
-@@ -606,7 +627,7 @@
+@@ -569,7 +679,7 @@
              return Arrays.stream(this.faces);
          }
  
@@ -418,7 +716,7 @@
              return Util.shuffledCopy(this.faces, random);
          }
  
-@@ -614,4 +635,4 @@
+@@ -577,4 +687,4 @@
              return this.faces.length;
          }
      }

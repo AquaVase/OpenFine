@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 import net.optifine.expr.IExpression;
 import net.optifine.expr.IExpressionCached;
-import net.optifine.shaders.vulkan.VulkanProgramUniforms;
+import net.optifine.shaders.backend.ShaderUniformBackend;
 
 public class CustomUniforms {
     private CustomUniform[] uniforms;
@@ -29,10 +29,10 @@ public class CustomUniforms {
         this.setProgram(program, null);
     }
 
-    public void setProgram(int program, VulkanProgramUniforms vulkanUniforms) {
+    public void setProgram(int program, ShaderUniformBackend backend) {
         for (int i = 0; i < this.uniforms.length; i++) {
             CustomUniform uniform = this.uniforms[i];
-            uniform.getShaderUniform().setProgram(program, vulkanUniforms);
+            uniform.getShaderUniform().setProgram(program, backend);
         }
     }
 

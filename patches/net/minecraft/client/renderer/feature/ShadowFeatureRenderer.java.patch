@@ -1,18 +1,18 @@
 --- a/net/minecraft/client/renderer/feature/ShadowFeatureRenderer.java
 +++ b/net/minecraft/client/renderer/feature/ShadowFeatureRenderer.java
-@@ -10,26 +10,28 @@
- import net.minecraft.resources.Identifier;
- import net.minecraft.util.ARGB;
+@@ -12,31 +12,37 @@
  import net.minecraft.world.phys.AABB;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.shaders.Shaders;
  import org.joml.Matrix4fc;
  import org.joml.Vector3f;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ShadowFeatureRenderer extends RenderTypeFeatureRenderer<ShadowFeatureRenderer.Submit> {
++
      public static final FeatureRendererType<ShadowFeatureRenderer.Submit> TYPE = FeatureRendererType.create("Shadow");
++
      private static final RenderType SHADOW_RENDER_TYPE = RenderTypes.entityShadow(Identifier.withDefaultNamespace("textures/misc/shadow.png"));
  
      @Override
@@ -21,7 +21,7 @@
 +        if (!Shaders.isShadowPass) {
 +            if (!submits.isEmpty()) {
          VertexConsumer builder = this.getVertexBuilder(SHADOW_RENDER_TYPE);
- 
+-
          for (ShadowFeatureRenderer.Submit submit : submits) {
              this.prepare(submit, builder);
          }
@@ -33,8 +33,20 @@
 +    private void prepare(ShadowFeatureRenderer.Submit submit, VertexConsumer builder) {
          for (EntityRenderState.ShadowPiece piece : submit.pieces()) {
              AABB aabb = piece.shapeBelow().bounds();
-             float x01 = piece.relativeX() + (float)aabb.minX;
-@@ -50,18 +52,15 @@
+-            float x01 = piece.relativeX() + (float)aabb.minX;
+-            float x11 = piece.relativeX() + (float)aabb.maxX;
+-            float y01 = piece.relativeY() + (float)aabb.minY;
+-            float z01 = piece.relativeZ() + (float)aabb.minZ;
+-            float z11 = piece.relativeZ() + (float)aabb.maxZ;
++            float x01 = piece.relativeX() + (float) aabb.minX;
++            float x11 = piece.relativeX() + (float) aabb.maxX;
++            float y01 = piece.relativeY() + (float) aabb.minY;
++            float z01 = piece.relativeZ() + (float) aabb.minZ;
++            float z11 = piece.relativeZ() + (float) aabb.maxZ;
+             float radius = submit.radius();
+             float u0 = -x01 / 2.0F / radius + 0.5F;
+             float u1 = -x11 / 2.0F / radius + 0.5F;
+@@ -50,18 +56,17 @@
          }
      }
  
@@ -46,8 +58,9 @@
          buffer.addVertex(position.x(), position.y(), position.z(), color, u, v, OverlayTexture.NO_OVERLAY, 15728880, 0.0F, 1.0F, 0.0F);
      }
  
--    @OnlyIn(Dist.CLIENT)
+     @OnlyIn(Dist.CLIENT)
      public record Submit(Matrix4fc pose, float radius, List<EntityRenderState.ShadowPiece> pieces) implements SubmitNode {
++
          @Override
          public FeatureRendererType<ShadowFeatureRenderer.Submit> featureType() {
              return ShadowFeatureRenderer.TYPE;

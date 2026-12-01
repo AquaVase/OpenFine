@@ -4,7 +4,6 @@ import java.nio.FloatBuffer;
 import net.optifine.util.BufferUtil;
 import net.optifine.util.MathUtils;
 import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL20;
 import org.lwjgl.system.MemoryUtil;
 
 public class ShaderUniformM4 extends ShaderUniformBase {
@@ -40,9 +39,7 @@ public class ShaderUniformM4 extends ShaderUniformBase {
         int location = this.getLocation();
         if (location >= 0) {
             flushRenderBuffers();
-            if (!this.setVulkanMatrix(4, transpose, this.matrixBuffer)) {
-                GL20.glUniformMatrix4fv(location, transpose, this.matrixBuffer);
-            }
+            this.uploadMatrix(location, 4, transpose, this.matrixBuffer);
             this.checkGLError();
             this.uploaded = true;
         }

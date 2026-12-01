@@ -45,12 +45,12 @@ public class GuiSliderEnumShaderOption extends GuiButtonEnumShaderOption {
 
     @Override
     protected boolean isValidClickButton(MouseButtonInfo info) {
-        return info.button() == 0;
+        return info.button() == org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LEFT;
     }
 
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
-        if (!this.active || event.button() != 0) {
+        if (!this.active || event.button() != org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LEFT) {
             return;
         }
         this.dragging = true;
@@ -77,7 +77,7 @@ public class GuiSliderEnumShaderOption extends GuiButtonEnumShaderOption {
 
     @Override
     public void onRelease(MouseButtonEvent event) {
-        if (this.dragging && event.button() == 0) {
+        if (this.dragging && event.button() == org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LEFT) {
             this.setValueFromMouse(event);
             this.dragging = false;
             this.applyValue();
@@ -86,10 +86,10 @@ public class GuiSliderEnumShaderOption extends GuiButtonEnumShaderOption {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (!this.active || this.dragging || event.key() != 263 && event.key() != 262) {
+        if (!this.active || this.dragging || event.key() != org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_LEFT && event.key() != org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_RIGHT) {
             return false;
         }
-        this.valueIndex = Mth.clamp(this.valueIndex + (event.key() == 263 ? -1 : 1), 0, this.values.length - 1);
+        this.valueIndex = Mth.clamp(this.valueIndex + (event.key() == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_LEFT ? -1 : 1), 0, this.values.length - 1);
         this.keyboardChanging = true;
         this.updateButtonText();
         return true;
@@ -97,7 +97,7 @@ public class GuiSliderEnumShaderOption extends GuiButtonEnumShaderOption {
 
     @Override
     public boolean keyReleased(KeyEvent event) {
-        if (this.keyboardChanging && (event.key() == 263 || event.key() == 262)) {
+        if (this.keyboardChanging && (event.key() == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_LEFT || event.key() == org.lwjgl.sdl.SDLScancode.SDL_SCANCODE_RIGHT)) {
             this.keyboardChanging = false;
             this.applyValue();
             return true;

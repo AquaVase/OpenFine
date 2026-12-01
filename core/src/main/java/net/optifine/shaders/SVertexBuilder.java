@@ -1,10 +1,11 @@
 package net.optifine.shaders;
 
-import com.mojang.blaze3d.PrimitiveTopology;
+import net.optifine.shaders.backend.ShaderBackends;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
@@ -14,7 +15,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.optifine.Config;
 import net.optifine.render.VertexPosition;
 import org.joml.Vector3f;
-import org.lwjgl.opengl.GL20;
 
 public class SVertexBuilder {
     private VertexFormat vertexFormat;
@@ -307,33 +307,7 @@ public class SVertexBuilder {
         }
     }
 
-    public static boolean preDrawArrays(VertexFormat vf) {
-        if (net.optifine.Config.isVulkan()) {
-            return false;
-        }
-        int vertexSizeByte = vf.getVertexSize();
-        if (vertexSizeByte != 72) {
-            return false;
-        }
+    public static boolean preDrawArrays(VertexFormat vf) { return ShaderBackends.get().draw().preDrawArrays(vf); }
 
-        GL20.glVertexAttribPointer(Shaders.midTexCoordAttrib, 2, 5126, false, vertexSizeByte, 36L);
-        GL20.glVertexAttribPointer(Shaders.tangentAttrib, 4, 5122, false, vertexSizeByte, 44L);
-        GL20.glVertexAttribPointer(Shaders.entityAttrib, 3, 5122, false, vertexSizeByte, 52L);
-        GL20.glVertexAttribPointer(Shaders.velocityAttrib, 3, 5126, false, vertexSizeByte, 60L);
-        GL20.glEnableVertexAttribArray(Shaders.midTexCoordAttrib);
-        GL20.glEnableVertexAttribArray(Shaders.tangentAttrib);
-        GL20.glEnableVertexAttribArray(Shaders.entityAttrib);
-        GL20.glEnableVertexAttribArray(Shaders.velocityAttrib);
-        return true;
-    }
-
-    public static void postDrawArrays() {
-        if (net.optifine.Config.isVulkan()) {
-            return;
-        }
-        GL20.glDisableVertexAttribArray(Shaders.midTexCoordAttrib);
-        GL20.glDisableVertexAttribArray(Shaders.tangentAttrib);
-        GL20.glDisableVertexAttribArray(Shaders.entityAttrib);
-        GL20.glDisableVertexAttribArray(Shaders.velocityAttrib);
-    }
+    public static void postDrawArrays() { ShaderBackends.get().draw().postDrawArrays(); }
 }

@@ -32,6 +32,7 @@ public class ModelAdapterDonkey extends ModelAdapterHorse {
 
     @Override
     protected Model makeModel(ModelPart root) {
+        if (this.isBaby()) return new net.minecraft.client.model.animal.equine.BabyDonkeyModel(root);
         return new DonkeyModel(root);
     }
 

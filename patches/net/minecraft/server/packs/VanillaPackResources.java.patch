@@ -1,153 +1,88 @@
 --- a/net/minecraft/server/packs/VanillaPackResources.java
 +++ b/net/minecraft/server/packs/VanillaPackResources.java
-@@ -2,6 +2,7 @@
+@@ -9,16 +9,18 @@
+ import net.minecraft.server.packs.resources.FallbackResourceManager;
+ import net.minecraft.server.packs.resources.ResourceManager;
  
- import com.mojang.logging.LogUtils;
- import java.io.InputStream;
-+import java.net.URL;
- import java.nio.file.Files;
- import java.nio.file.Path;
- import java.util.HashMap;
-@@ -11,12 +12,14 @@
- import java.util.Set;
- import java.util.function.Consumer;
- import net.minecraft.resources.Identifier;
-+import net.minecraft.server.packs.PackResources.ResourceOutput;
- import net.minecraft.server.packs.metadata.MetadataSectionType;
- import net.minecraft.server.packs.resources.IoSupplier;
- import net.minecraft.server.packs.resources.Resource;
- import net.minecraft.server.packs.resources.ResourceMetadata;
- import net.minecraft.server.packs.resources.ResourceProvider;
- import net.minecraft.util.FileUtil;
-+import net.optifine.reflect.ReflectorForge;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
+-public class VanillaPackResources {
++public class VanillaPackResources implements PackResources {
++
+     private final FixedPathPackResources fullResources;
++
+     private final List<PackResources> resourceLayers;
  
-@@ -24,17 +27,13 @@
-     private static final Logger LOGGER = LogUtils.getLogger();
-     private final PackLocationInfo location;
-     private final ResourceMetadata builtInMetadata;
--    private @Nullable ResourceMetadata resourceMetadata;
-+    private ResourceMetadata resourceMetadata;
-     private final Set<String> namespaces;
-     private final List<Path> rootPaths;
-     private final Map<PackType, List<Path>> pathsForType;
- 
-     VanillaPackResources(
--        final PackLocationInfo location,
--        final ResourceMetadata metadata,
--        final Set<String> namespaces,
--        final List<Path> rootPaths,
--        final Map<PackType, List<Path>> pathsForType
-+        PackLocationInfo location, ResourceMetadata metadata, Set<String> namespaces, List<Path> rootPaths, Map<PackType, List<Path>> pathsForType
-     ) {
-         this.location = location;
-         this.builtInMetadata = metadata;
-@@ -44,7 +43,7 @@
-     }
- 
-     @Override
--    public @Nullable IoSupplier<InputStream> getRootResource(final String... path) {
-+    public IoSupplier<InputStream> getRootResource(String... path) {
-         FileUtil.validatePath(path);
-         List<String> pathList = List.of(path);
- 
-@@ -58,7 +57,7 @@
-         return null;
+-    public VanillaPackResources(final FixedPathPackResources fullResources, final List<PackResources> resourceLayers) {
++    public VanillaPackResources(FixedPathPackResources fullResources, List<PackResources> resourceLayers) {
+         this.fullResources = fullResources;
+         this.resourceLayers = resourceLayers;
      }
  
 -    public void listRawPaths(final PackType type, final Identifier resource, final Consumer<Path> output) {
 +    public void listRawPaths(PackType type, Identifier resource, Consumer<Path> output) {
-         FileUtil.decomposePath(resource.getPath()).ifSuccess(decomposedPath -> {
-             String namespace = resource.getNamespace();
- 
-@@ -70,12 +69,22 @@
+         this.fullResources.listRawPaths(type, resource, output);
      }
  
-     @Override
--    public void listResources(final PackType type, final String namespace, final String directory, final PackResources.ResourceOutput output) {
-+    public void listResources(PackType type, String namespace, String directory, ResourceOutput output) {
-+        ResourceOutput outputOF = (locIn, suppIn) -> {
-+            if (locIn.getPath().startsWith("models/block/template_glass_pane")) {
-+                IoSupplier<InputStream> suppOF = this.getResourceOF(type, locIn);
-+                if (suppOF != null) {
-+                    suppIn = suppOF;
-+                }
-+            }
+@@ -28,13 +30,14 @@
+ 
+     public Pack.ResourcesSupplier asResourcesSupplier() {
+         return new Pack.ResourcesSupplier() {
 +
-+            output.accept(locIn, suppIn);
-+        };
-         FileUtil.decomposePath(directory).ifSuccess(decomposedPath -> {
-             List<Path> paths = this.pathsForType.get(type);
-             int pathsSize = paths.size();
-             if (pathsSize == 1) {
--                getResources(output, namespace, paths.get(0), (List<String>)decomposedPath);
-+                getResources(outputOF, namespace, paths.get(0), (List<String>)decomposedPath);
-             } else if (pathsSize > 1) {
-                 Map<Identifier, IoSupplier<InputStream>> resources = new HashMap<>();
- 
-@@ -85,22 +94,27 @@
- 
-                 Path lastPath = paths.get(pathsSize - 1);
-                 if (resources.isEmpty()) {
--                    getResources(output, namespace, lastPath, (List<String>)decomposedPath);
-+                    getResources(outputOF, namespace, lastPath, (List<String>)decomposedPath);
-                 } else {
-                     getResources(resources::putIfAbsent, namespace, lastPath, (List<String>)decomposedPath);
--                    resources.forEach(output);
-+                    resources.forEach(outputOF);
-                 }
+             @Override
+-            public PackMetadataResources openMetadata(final PackLocationInfo location) {
++            public PackMetadataResources openMetadata(PackLocationInfo location) {
+                 return VanillaPackResources.this.fullResources;
              }
-         }).ifError(error -> LOGGER.error("Invalid path {}: {}", directory, error.message()));
-     }
  
--    private static void getResources(final PackResources.ResourceOutput result, final String namespace, final Path root, final List<String> directory) {
-+    private static void getResources(ResourceOutput result, String namespace, Path root, List<String> directory) {
-         Path namespaceDir = root.resolve(namespace);
-         PathPackResources.listPath(namespace, namespaceDir, directory, result);
-     }
- 
-     @Override
--    public @Nullable IoSupplier<InputStream> getResource(final PackType type, final Identifier location) {
-+    public IoSupplier<InputStream> getResource(PackType type, Identifier location) {
-+        IoSupplier<InputStream> res = this.getResourcesImpl(type, location);
-+        return res != null ? res : this.getResourceOF(type, location);
-+    }
-+
-+    public @Nullable IoSupplier<InputStream> getResourcesImpl(PackType type, Identifier location) {
-         return FileUtil.decomposePath(location.getPath()).mapOrElse(decomposedPath -> {
-             String namespace = location.getNamespace();
- 
-@@ -119,12 +133,12 @@
-     }
- 
-     @Override
--    public Set<String> getNamespaces(final PackType type) {
-+    public Set<String> getNamespaces(PackType type) {
-         return this.namespaces;
-     }
- 
-     @Override
--    public <T> @Nullable T getMetadataSection(final MetadataSectionType<T> metadataSerializer) {
-+    public <T> T getMetadataSection(MetadataSectionType<T> metadataSerializer) {
-         try {
-             if (this.resourceMetadata == null) {
-                 this.resourceMetadata = AbstractPackResources.loadMetadata(this);
-@@ -153,4 +167,15 @@
-     public ResourceProvider asProvider() {
-         return location -> Optional.ofNullable(this.getResource(PackType.CLIENT_RESOURCES, location)).map(s -> new Resource(this, (IoSupplier<InputStream>)s));
+             @Override
+-            public Stream<PackResources> openResources(final PackLocationInfo location, final Pack.Metadata metadata) {
++            public Stream<PackResources> openResources(PackLocationInfo location, Pack.Metadata metadata) {
+                 return VanillaPackResources.this.resourceLayers.stream();
+             }
+         };
+@@ -45,4 +48,44 @@
+         vanillaOnlyResourceManager.push(this.fullResources);
+         return vanillaOnlyResourceManager;
      }
 -}
 \ No newline at end of file
 +
-+    public IoSupplier<InputStream> getResourceOF(PackType type, Identifier locationIn) {
-+        String pathStr = "/" + type.getDirectory() + "/" + locationIn.getNamespace() + "/" + locationIn.getPath();
-+        InputStream is = ReflectorForge.getOptiFineResourceStream(pathStr);
-+        if (is != null) {
-+            return () -> is;
-+        }
++    public PackLocationInfo location() {
++        return fullResources.location();
++    }
 +
-+        URL url = VanillaPackResources.class.getResource(pathStr);
-+        return url != null ? () -> url.openStream() : null;
++    public net.minecraft.server.packs.resources.IoSupplier<java.io.InputStream> getRootResource(String... path) {
++        return fullResources.getRootResource(path);
++    }
++
++    public <T> T getMetadataSection(net.minecraft.server.packs.metadata.MetadataSectionType<T> type) throws java.io.IOException {
++        return fullResources.getMetadataSection(type);
++    }
++
++    public void close() {
++        fullResources.close();
++    }
++
++    public java.util.Set<String> getNamespaces(PackType type) {
++        return fullResources.getNamespaces(type);
++    }
++
++    public void listResources(PackType type, String namespace, String directory, ResourceOutput output) {
++        fullResources.listResources(type, namespace, directory, output);
++    }
++
++    public net.minecraft.server.packs.resources.IoSupplier<java.io.InputStream> getResource(PackType type, Identifier location) {
++        return fullResources.getResource(type, location);
++    }
++
++    public net.minecraft.server.packs.resources.IoSupplier<java.io.InputStream> getResourcesImpl(PackType type, Identifier location) {
++        return fullResources.getResourcesImpl(type, location);
++    }
++
++    public net.minecraft.server.packs.resources.IoSupplier<java.io.InputStream> getResourceOF(PackType type, Identifier location) {
++        return FixedPathPackResources.getResourceOF(type, location);
++    }
++
++    public net.minecraft.server.packs.resources.ResourceProvider asProvider() {
++        return asResourceManager();
 +    }
 +}

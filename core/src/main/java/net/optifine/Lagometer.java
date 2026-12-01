@@ -1,8 +1,9 @@
 package net.optifine;
 
-import com.mojang.blaze3d.PrimitiveTopology;
+import net.optifine.shaders.backend.ShaderBackends;
+import net.optifine.shaders.backend.ShaderRenderState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -112,14 +113,7 @@ public class Lagometer {
     public static void renderLines(GuiRenderer rendererIn) {
         if (renderLines) {
             long timeRenderStartNano = System.nanoTime();
-            if (Config.isVulkan()) {
-                var depth = mc.gameRenderer.mainRenderTarget().getDepthTexture();
-                if (depth != null) {
-                    RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(depth, 0.0);
-                }
-            } else {
-                GlStateManager._clear(256);
-            }
+            ShaderBackends.get().draw().clearOverlayDepth(mc);
             RenderSystem.backupProjectionMatrix();
             int displayWidth = mc.getWindow().getWidth();
             int displayHeight = mc.getWindow().getHeight();
@@ -129,9 +123,9 @@ public class Lagometer {
             Matrix4fStack modelViewStack = RenderSystem.getModelViewStack();
             modelViewStack.pushMatrix();
             modelViewStack.translate(0.0F, 0.0F, -0.95F * guiFarPlane);
-            GlStateManager.disableTexture();
-            GlStateManager._depthMask(false);
-            GlStateManager._disableCull();
+            ShaderBackends.get().draw().textureEnabled(false);
+            ShaderRenderState._depthMask(false);
+            ShaderRenderState._disableCull();
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             Tesselator tess = Tesselator.getInstance();
             BufferBuilder buffer = tess.begin(PrimitiveTopology.LINES, DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH);
@@ -158,9 +152,9 @@ public class Lagometer {
             renderTimeDivider(0, timesFrame.length, 33333333L, 196, 196, 196, displayHeight, buffer);
             renderTimeDivider(0, timesFrame.length, 16666666L, 196, 196, 196, displayHeight, buffer);
             tess.draw(RenderPipelines.LINES, buffer, () -> "Lagometer");
-            GlStateManager._enableCull();
-            GlStateManager._depthMask(true);
-            GlStateManager.enableTexture();
+            ShaderRenderState._enableCull();
+            ShaderRenderState._depthMask(true);
+            ShaderBackends.get().draw().textureEnabled(true);
             modelViewStack.popMatrix();
             RenderSystem.restoreProjectionMatrix();
             renderTimeNano = System.nanoTime() - timeRenderStartNano;

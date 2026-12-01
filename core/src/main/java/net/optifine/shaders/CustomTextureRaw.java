@@ -1,76 +1,43 @@
 package net.optifine.shaders;
 
-import java.nio.ByteBuffer;
-import net.optifine.shaders.vulkan.VulkanRawTexture;
-import net.optifine.texture.InternalFormat;
-import net.optifine.texture.PixelFormat;
-import net.optifine.texture.PixelType;
-import net.optifine.texture.TextureType;
-import net.optifine.util.TextureUtils;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL20;
+import net.optifine.shaders.backend.*;
+import net.optifine.texture.*;
 
-public class CustomTextureRaw implements ICustomTexture {
-    private TextureType type;
-    private int textureUnit;
-    private int textureId;
-    private VulkanRawTexture vulkanTexture;
+import java.nio.ByteBuffer;
+
+public final class CustomTextureRaw implements ICustomTexture {
+    private final TextureType type;
+    private final int textureUnit;
+    private final ShaderTextureResource resource;
 
     public CustomTextureRaw(
-        TextureType type,
-        InternalFormat internalFormat,
-        int width,
-        int height,
-        int depth,
-        PixelFormat pixelFormat,
-        PixelType pixelType,
-        ByteBuffer data,
-        int textureUnit,
-        boolean blur,
-        boolean clamp
-    ) {
+            TextureType type,
+            InternalFormat internalFormat,
+            int width,
+            int height,
+            int depth,
+            PixelFormat pixelFormat,
+            PixelType pixelType,
+            ByteBuffer data,
+            int textureUnit,
+            boolean blur,
+            boolean clamp) {
         this.type = type;
         this.textureUnit = textureUnit;
-        if (net.optifine.Config.isVulkan()) {
-            this.vulkanTexture = new VulkanRawTexture(type, internalFormat, width, height, depth, pixelFormat, pixelType, data, blur, clamp);
-            return;
-        }
-        this.textureId = GL11.glGenTextures();
-        GL11.glBindTexture(this.getTarget(), this.textureId);
-        TextureUtils.resetDataUnpacking();
-        int wrapMode = clamp ? 33071 : 10497;
-        int filterMode = blur ? 9729 : 9728;
-        switch (type) {
-            case TEXTURE_1D:
-                GL11.glTexImage1D(3552, 0, internalFormat.getId(), width, 0, pixelFormat.getId(), pixelType.getId(), data);
-                GL11.glTexParameteri(3552, 10242, wrapMode);
-                GL11.glTexParameteri(3552, 10240, filterMode);
-                GL11.glTexParameteri(3552, 10241, filterMode);
-                break;
-            case TEXTURE_2D:
-                GL11.glTexImage2D(3553, 0, internalFormat.getId(), width, height, 0, pixelFormat.getId(), pixelType.getId(), data);
-                GL11.glTexParameteri(3553, 10242, wrapMode);
-                GL11.glTexParameteri(3553, 10243, wrapMode);
-                GL11.glTexParameteri(3553, 10240, filterMode);
-                GL11.glTexParameteri(3553, 10241, filterMode);
-                break;
-            case TEXTURE_3D:
-                GL20.glTexImage3D(32879, 0, internalFormat.getId(), width, height, depth, 0, pixelFormat.getId(), pixelType.getId(), data);
-                GL11.glTexParameteri(32879, 10242, wrapMode);
-                GL11.glTexParameteri(32879, 10243, wrapMode);
-                GL11.glTexParameteri(32879, 32882, wrapMode);
-                GL11.glTexParameteri(32879, 10240, filterMode);
-                GL11.glTexParameteri(32879, 10241, filterMode);
-                break;
-            case TEXTURE_RECTANGLE:
-                GL11.glTexImage2D(34037, 0, internalFormat.getId(), width, height, 0, pixelFormat.getId(), pixelType.getId(), data);
-                GL11.glTexParameteri(34037, 10242, wrapMode);
-                GL11.glTexParameteri(34037, 10243, wrapMode);
-                GL11.glTexParameteri(34037, 10240, filterMode);
-                GL11.glTexParameteri(34037, 10241, filterMode);
-        }
-
-        GL11.glBindTexture(this.getTarget(), 0);
+        this.resource =
+                ShaderBackends.get()
+                        .textures()
+                        .createRawTexture(
+                                type,
+                                internalFormat,
+                                width,
+                                height,
+                                depth,
+                                pixelFormat,
+                                pixelType,
+                                data,
+                                blur,
+                                clamp);
     }
 
     @Override
@@ -80,7 +47,7 @@ public class CustomTextureRaw implements ICustomTexture {
 
     @Override
     public int getTextureId() {
-        return this.textureId;
+        return this.resource.legacyId();
     }
 
     @Override
@@ -89,21 +56,12 @@ public class CustomTextureRaw implements ICustomTexture {
     }
 
     @Override
-    public void bindVulkan() {
-        this.vulkanTexture.bind(this.textureUnit);
+    public void bind() {
+        this.resource.bind(this.textureUnit);
     }
 
     @Override
     public void deleteTexture() {
-        if (this.vulkanTexture != null) {
-            this.vulkanTexture.close();
-        }
-        if (net.optifine.Config.isVulkan()) {
-            return;
-        }
-        if (this.textureId > 0) {
-            GL11.glDeleteTextures(this.textureId);
-            this.textureId = 0;
-        }
+        this.resource.close();
     }
 }

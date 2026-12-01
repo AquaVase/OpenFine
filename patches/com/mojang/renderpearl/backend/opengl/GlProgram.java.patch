@@ -1,0 +1,123 @@
+--- a/com/mojang/renderpearl/backend/opengl/GlProgram.java
++++ b/com/mojang/renderpearl/backend/opengl/GlProgram.java
+@@ -18,27 +18,30 @@
+ 
+ @OnlyIn(Dist.CLIENT)
+ public class GlProgram implements UncheckedAutoCloseable {
++
+     private static final Logger LOGGER = LogUtils.getLogger();
++
+     private final List<@Nullable Uniform> uniforms = new ReferenceArrayList<>();
++
+     private Uniform.@Nullable Ubo pushConstant = null;
++
+     private final int programId;
++
+     private final String debugLabel;
+ 
+-    private GlProgram(final int programId, final String debugLabel) {
++    private GlProgram(int programId, String debugLabel) {
+         this.programId = programId;
+         this.debugLabel = debugLabel;
+     }
+ 
+-    public static GlProgram link(final List<GlShaderModule> compiledShaders, final String debugLabel) throws ShaderCompileException {
++    public static GlProgram link(List<GlShaderModule> compiledShaders, String debugLabel) throws ShaderCompileException {
+         int programId = GlStateManager.glCreateProgram();
+         if (programId <= 0) {
+             throw new ShaderCompileException("Could not create shader program (returned program ID " + programId + ")");
+         }
+-
+         for (GlShaderModule shaderModule : compiledShaders) {
+             GlStateManager.glAttachShader(programId, shaderModule.getShaderId());
+         }
+-
+         GlStateManager.glLinkProgram(programId);
+         int linkStatus = GlStateManager.glGetProgrami(programId, 35714);
+         String linkMessage = GlStateManager.glGetProgramInfoLog(programId, 32768);
+@@ -46,20 +49,17 @@
+             if (!linkMessage.isEmpty()) {
+                 LOGGER.info("Info log when linking program containing {}. Log output: {}", shaderList(compiledShaders), linkMessage);
+             }
+-
+             return new GlProgram(programId, debugLabel);
+         } else {
+-            throw new ShaderCompileException(
+-                "Error encountered when linking program containing " + shaderList(compiledShaders) + ". Log output: " + linkMessage
+-            );
++            throw new ShaderCompileException("Error encountered when linking program containing " + shaderList(compiledShaders) + ". Log output: " + linkMessage);
+         }
+     }
+ 
+-    private static String shaderList(final List<GlShaderModule> compiledShaders) {
++    private static String shaderList(List<GlShaderModule> compiledShaders) {
+         return compiledShaders.stream().map(shader -> shader.getType() + " " + shader.getLabel()).collect(Collectors.joining(", "));
+     }
+ 
+-    public void setupBindGroupLayouts(final List<BindGroupLayout.UniformDescription> uniforms) {
++    public void setupBindGroupLayouts(List<BindGroupLayout.UniformDescription> uniforms) {
+         int nextUboBinding = 0;
+         int nextSamplerIndex = 0;
+         GlStateManager._glUseProgram(this.programId);
+@@ -69,13 +69,12 @@
+             GL33C.glUniformBlockBinding(this.programId, pushConstantBlock, uboBinding);
+             this.pushConstant = new Uniform.Ubo(uboBinding);
+         }
+-
+         for (int i = 0; i < uniforms.size(); i++) {
+             BindGroupLayout.UniformDescription uniformDescription = uniforms.get(i);
+             String uniformName = String.format(Locale.ROOT, "_uniform_%02d_%02d", 0, i);
+-
+-            Uniform uniform = switch (uniformDescription.type()) {
+-                case UNIFORM_BUFFER -> {
++            Uniform uniform = switch(uniformDescription.type()) {
++                case UNIFORM_BUFFER ->
++                    {
+                     int index = GL33C.glGetUniformBlockIndex(this.programId, uniformName);
+                     if (index == -1) {
+                         yield null;
+@@ -85,7 +84,8 @@
+                         yield new Uniform.Ubo(uboBinding);
+                     }
+                 }
+-                case TEXEL_BUFFER -> {
++                case TEXEL_BUFFER ->
++                    {
+                     int location = GlStateManager._glGetUniformLocation(this.programId, uniformName);
+                     if (location == -1) {
+                         yield null;
+@@ -95,7 +95,8 @@
+                         yield new Uniform.Utb(samplerIndex, Objects.requireNonNull(uniformDescription.gpuFormat()));
+                     }
+                 }
+-                case COMBINED_IMAGE_SAMPLER -> {
++                case COMBINED_IMAGE_SAMPLER ->
++                    {
+                     int location = GlStateManager._glGetUniformLocation(this.programId, uniformName);
+                     if (location == -1) {
+                         yield null;
+@@ -108,7 +109,6 @@
+             };
+             this.uniforms.add(uniform);
+         }
+-
+         GlStateManager._glUseProgram(0);
+     }
+ 
+@@ -118,7 +118,8 @@
+         GlStateManager.glDeleteProgram(this.programId);
+     }
+ 
+-    public @Nullable Uniform getUniform(final int index) {
++    @Nullable
++    public Uniform getUniform(int index) {
+         return index >= this.uniforms.size() ? null : this.uniforms.get(index);
+     }
+ 
+@@ -143,4 +144,4 @@
+     public Uniform.@Nullable Ubo pushConstant() {
+         return this.pushConstant;
+     }
+-}
+\ No newline at end of file
++}

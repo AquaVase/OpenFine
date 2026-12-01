@@ -1,44 +1,68 @@
 --- a/com/mojang/blaze3d/vertex/ByteBufferBuilder.java
 +++ b/com/mojang/blaze3d/vertex/ByteBufferBuilder.java
-@@ -4,15 +4,14 @@
+@@ -4,31 +4,55 @@
  import com.mojang.jtracy.TracyClient;
  import com.mojang.logging.LogUtils;
  import java.nio.ByteBuffer;
 +import java.nio.FloatBuffer;
 +import java.nio.IntBuffer;
  import net.minecraft.util.Mth;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.render.BufferBuilderCache;
- import org.lwjgl.system.MemoryUtil;
+ import org.jspecify.annotations.Nullable;
+-import org.lwjgl.system.MemoryUtil;
  import org.lwjgl.system.MemoryUtil.MemoryAllocator;
++import org.lwjgl.system.MemoryUtil;
  import org.slf4j.Logger;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ByteBufferBuilder implements AutoCloseable {
++
      private static final MemoryPool MEMORY_POOL = TracyClient.createMemoryPool("ByteBufferBuilder");
++
      private static final Logger LOGGER = LogUtils.getLogger();
-@@ -27,8 +26,12 @@
++
+     private static final MemoryAllocator ALLOCATOR = MemoryUtil.getAllocator(false);
++
+     private static final long DEFAULT_MAX_CAPACITY = 4294967295L;
++
+     private static final int MAX_GROWTH_SIZE = 2097152;
++
+     private static final int BUFFER_FREED_GENERATION = -1;
++
+     private long pointer;
++
+     private long capacity;
++
+     private final long maxCapacity;
++
+     private long writeOffset;
++
      private long nextResultOffset;
++
      private int resultCount;
++
      private int generation;
-+    private BufferBuilderCache bufferBuilderCache;
-+    private ByteBuffer byteBuffer;
-+    private IntBuffer intBuffer;
-+    private FloatBuffer floatBuffer;
  
 -    public ByteBufferBuilder(final int initialCapacity, final long maxCapacity) {
++    private BufferBuilderCache bufferBuilderCache;
++
++    private ByteBuffer byteBuffer;
++
++    private IntBuffer intBuffer;
++
++    private FloatBuffer floatBuffer;
++
 +    public ByteBufferBuilder(int initialCapacity, long maxCapacity) {
          this.capacity = initialCapacity;
          this.maxCapacity = maxCapacity;
          this.pointer = ALLOCATOR.malloc(initialCapacity);
-@@ -36,17 +39,21 @@
+@@ -36,17 +60,20 @@
          if (this.pointer == 0L) {
              throw new OutOfMemoryError("Failed to allocate " + initialCapacity + " bytes");
          }
-+
-+        this.byteBuffer = MemoryUtil.memByteBuffer(this.pointer, (int)this.capacity);
++        this.byteBuffer = MemoryUtil.memByteBuffer(this.pointer, (int) this.capacity);
 +        this.intBuffer = this.byteBuffer.asIntBuffer();
 +        this.floatBuffer = this.byteBuffer.asFloatBuffer();
      }
@@ -58,7 +82,7 @@
          long offset = this.writeOffset;
          long nextOffset = Math.addExact(offset, size);
          this.ensureCapacity(nextOffset);
-@@ -54,7 +61,7 @@
+@@ -54,28 +81,29 @@
          return Math.addExact(this.pointer, offset);
      }
  
@@ -67,7 +91,11 @@
          if (requiredCapacity > this.capacity) {
              if (requiredCapacity > this.maxCapacity) {
                  throw new IllegalArgumentException("Maximum capacity of ByteBufferBuilder (" + this.maxCapacity + ") exceeded, required " + requiredCapacity);
-@@ -66,7 +73,7 @@
+             }
+-
+             long preferredGrowth = Math.min(this.capacity, 2097152L);
+             long newCapacity = Mth.clamp(this.capacity + preferredGrowth, requiredCapacity, this.maxCapacity);
+             this.resize(newCapacity);
          }
      }
  
@@ -75,22 +103,44 @@
 +    private void resize(long newCapacity) {
          MEMORY_POOL.free(this.pointer);
          this.pointer = ALLOCATOR.realloc(this.pointer, newCapacity);
-         MEMORY_POOL.malloc(this.pointer, (int)Math.min(newCapacity, 2147483647L));
-@@ -76,9 +83,12 @@
+-        MEMORY_POOL.malloc(this.pointer, (int)Math.min(newCapacity, 2147483647L));
++        MEMORY_POOL.malloc(this.pointer, (int) Math.min(newCapacity, 2147483647L));
+         LOGGER.debug("Needed to grow BufferBuilder buffer: Old size {} bytes, new size {} bytes.", this.capacity, newCapacity);
+         if (this.pointer == 0L) {
+             throw new OutOfMemoryError("Failed to resize buffer from " + this.capacity + " bytes to " + newCapacity + " bytes");
          }
- 
+-
          this.capacity = newCapacity;
-+        this.byteBuffer = MemoryUtil.memByteBuffer(this.pointer, (int)this.capacity);
++        this.byteBuffer = MemoryUtil.memByteBuffer(this.pointer, (int) this.capacity);
 +        this.intBuffer = this.byteBuffer.asIntBuffer();
 +        this.floatBuffer = this.byteBuffer.asFloatBuffer();
      }
  
--    public ByteBufferBuilder.@Nullable Result build() {
-+    public ByteBufferBuilder.Result build() {
-         this.checkOpen();
-         long offset = this.nextResultOffset;
-         long size = this.writeOffset - offset;
-@@ -111,7 +121,7 @@
+     public ByteBufferBuilder.@Nullable Result build() {
+@@ -85,21 +113,18 @@
+         if (size == 0L) {
+             return null;
+         }
+-
+         if (size > 2147483647L) {
+             throw new IllegalStateException("Cannot build buffer larger than 2147483647 bytes (was " + size + ")");
+         }
+-
+         this.nextResultOffset = this.writeOffset;
+         this.resultCount++;
+-        return new ByteBufferBuilder.Result(offset, (int)size, this.generation);
++        return new ByteBufferBuilder.Result(offset, (int) size, this.generation);
+     }
+ 
+     public void clear() {
+         if (this.resultCount > 0) {
+             LOGGER.warn("Clearing BufferBuilder with unused batches");
+         }
+-
+         this.discard();
+     }
+ 
+@@ -111,7 +136,7 @@
          }
      }
  
@@ -99,7 +149,15 @@
          return generation == this.generation;
      }
  
-@@ -139,6 +149,9 @@
+@@ -126,7 +151,6 @@
+         if (currentSize > 0L) {
+             MemoryUtil.memCopy(this.pointer + this.nextResultOffset, this.pointer, currentSize);
+         }
+-
+         this.writeOffset = currentSize;
+         this.nextResultOffset = 0L;
+         this.generation++;
+@@ -139,6 +163,9 @@
              ALLOCATOR.free(this.pointer);
              this.pointer = 0L;
              this.generation = -1;
@@ -109,13 +167,12 @@
          }
      }
  
-@@ -148,14 +161,50 @@
+@@ -148,14 +175,54 @@
          }
      }
  
--    @OnlyIn(Dist.CLIENT)
 +    public int getCapacity() {
-+        return (int)this.capacity;
++        return (int) this.capacity;
 +    }
 +
 +    public ByteBuffer getByteBuffer() {
@@ -131,18 +188,17 @@
 +    }
 +
 +    public int getNextResultOffset() {
-+        return (int)this.nextResultOffset;
++        return (int) this.nextResultOffset;
 +    }
 +
 +    public int getWriteOffset() {
-+        return (int)this.writeOffset;
++        return (int) this.writeOffset;
 +    }
 +
 +    public BufferBuilderCache getBufferBuilderCache() {
 +        if (this.bufferBuilderCache == null) {
 +            this.bufferBuilderCache = new BufferBuilderCache();
 +        }
-+
 +        return this.bufferBuilderCache;
 +    }
 +
@@ -151,10 +207,15 @@
 +        return "resultOffset: " + this.nextResultOffset + ", writeOffset: " + this.writeOffset + ", capacity: " + this.capacity;
 +    }
 +
+     @OnlyIn(Dist.CLIENT)
      public class Result implements AutoCloseable {
++
          private final long offset;
++
          private final int size;
++
          private final int generation;
++
          private boolean closed;
  
 -        private Result(final long offset, final int size, final int generation) {
@@ -162,7 +223,7 @@
              this.offset = offset;
              this.size = size;
              this.generation = generation;
-@@ -182,5 +231,10 @@
+@@ -182,5 +249,10 @@
                  }
              }
          }

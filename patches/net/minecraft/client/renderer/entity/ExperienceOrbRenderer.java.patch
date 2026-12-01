@@ -8,19 +8,19 @@
  import net.minecraft.client.renderer.entity.state.ExperienceOrbRenderState;
  import net.minecraft.client.renderer.rendertype.RenderType;
  import net.minecraft.client.renderer.rendertype.RenderTypes;
-@@ -12,27 +13,24 @@
- import net.minecraft.resources.Identifier;
- import net.minecraft.util.Mth;
+@@ -14,25 +15,27 @@
  import net.minecraft.world.entity.ExperienceOrb;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class ExperienceOrbRenderer extends EntityRenderer<ExperienceOrb, ExperienceOrbRenderState> {
++
      private static final Identifier EXPERIENCE_ORB_LOCATION = Identifier.withDefaultNamespace("textures/entity/experience/experience_orb.png");
-     private static final RenderType RENDER_TYPE = RenderTypes.entityTranslucentCullItemTarget(EXPERIENCE_ORB_LOCATION);
++
+     private static final RenderType RENDER_TYPE = RenderTypes.entityTranslucent(EXPERIENCE_ORB_LOCATION);
  
 -    public ExperienceOrbRenderer(final EntityRendererProvider.Context context) {
 +    public ExperienceOrbRenderer(Context context) {
@@ -41,19 +41,21 @@
          poseStack.pushPose();
          int icon = state.icon;
          float u0 = (icon % 4 * 16 + 0) / 64.0F;
-@@ -44,6 +42,11 @@
+@@ -44,49 +47,48 @@
          float yo = 0.25F;
          float br = 255.0F;
          float rr = state.ageInTicks / 2.0F;
+-        int rc = (int)((Mth.sin(rr + 0.0F) + 1.0F) * 0.5F * 255.0F);
 +        if (Config.isCustomColors()) {
 +            rr = CustomColors.getXpOrbTimer(rr);
 +        }
-+
 +        float rrF = rr;
-         int rc = (int)((Mth.sin(rr + 0.0F) + 1.0F) * 0.5F * 255.0F);
++        int rc = (int) ((Mth.sin(rr + 0.0F) + 1.0F) * 0.5F * 255.0F);
          int gc = 255;
-         int bc = (int)((Mth.sin(rr + (float) (Math.PI * 4.0 / 3.0)) + 1.0F) * 0.1F * 255.0F);
-@@ -52,27 +55,28 @@
+-        int bc = (int)((Mth.sin(rr + (float) (Math.PI * 4.0 / 3.0)) + 1.0F) * 0.1F * 255.0F);
++        int bc = (int) ((Mth.sin(rr + (float) (Math.PI * 4.0 / 3.0)) + 1.0F) * 0.1F * 255.0F);
+         poseStack.translate(0.0F, 0.1F, 0.0F);
+         poseStack.rotate(camera.orientation);
          float s = 0.3F;
          poseStack.scale(0.3F, 0.3F, 0.3F);
          submitNodeCollector.submitCustomGeometry(poseStack, RENDER_TYPE, (pose, buffer) -> {
@@ -72,7 +74,6 @@
 +                    blue = col >> 0 & 0xFF;
 +                }
 +            }
-+
 +            vertex(buffer, pose, -0.5F, -0.25F, red, green, blue, u0, v1, state.lightCoords);
 +            vertex(buffer, pose, 0.5F, -0.25F, red, green, blue, u1, v1, state.lightCoords);
 +            vertex(buffer, pose, 0.5F, 0.75F, red, green, blue, u1, v0, state.lightCoords);
@@ -94,11 +95,17 @@
 -        final float v,
 -        final int lightCoords
 -    ) {
+-        buffer.addVertex(pose, x, y, 0.0F)
+-            .setColor(r, g, b, 128)
+-            .setUv(u, v)
+-            .setOverlay(OverlayTexture.NO_OVERLAY)
+-            .setLight(lightCoords)
+-            .setNormal(pose, 0.0F, 1.0F, 0.0F);
 +    private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, int r, int g, int b, float u, float v, int lightCoords) {
-         buffer.addVertex(pose, x, y, 0.0F)
-             .setColor(r, g, b, 128)
-             .setUv(u, v)
-@@ -85,8 +89,8 @@
++        buffer.addVertex(pose, x, y, 0.0F).setColor(r, g, b, 128).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(lightCoords).setNormal(pose, 0.0F, 1.0F, 0.0F);
+     }
+ 
+     public ExperienceOrbRenderState createRenderState() {
          return new ExperienceOrbRenderState();
      }
  

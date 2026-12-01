@@ -1,18 +1,52 @@
 --- a/net/minecraft/client/renderer/chunk/VisGraph.java
 +++ b/net/minecraft/client/renderer/chunk/VisGraph.java
-@@ -8,10 +8,7 @@
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Direction;
- import net.minecraft.util.Util;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
+@@ -13,24 +13,37 @@
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class VisGraph {
++
      private static final int SIZE_IN_BITS = 4;
++
      private static final int LEN = 16;
-@@ -43,16 +40,16 @@
++
+     private static final int MASK = 15;
++
+     private static final int SIZE = 4096;
++
+     private static final int X_SHIFT = 0;
++
+     private static final int Z_SHIFT = 4;
++
+     private static final int Y_SHIFT = 8;
+-    private static final int DX = (int)Math.pow(16.0, 0.0);
+-    private static final int DZ = (int)Math.pow(16.0, 1.0);
+-    private static final int DY = (int)Math.pow(16.0, 2.0);
++
++    private static final int DX = (int) Math.pow(16.0, 0.0);
++
++    private static final int DZ = (int) Math.pow(16.0, 1.0);
++
++    private static final int DY = (int) Math.pow(16.0, 2.0);
++
+     private static final int INVALID_INDEX = -1;
++
+     private static final Direction[] DIRECTIONS = Direction.values();
++
+     private final BitSet bitSet = new BitSet(4096);
++
+     private static final int[] INDEX_OF_EDGES = Util.make(new int[1352], map -> {
+         int min = 0;
+         int max = 15;
+         int index = 0;
+-
+         for (int x = 0; x < 16; x++) {
+             for (int y = 0; y < 16; y++) {
+                 for (int z = 0; z < 16; z++) {
+@@ -41,18 +54,19 @@
+             }
+         }
      });
++
      private int empty = 4096;
  
 -    public void setOpaque(final BlockPos pos) {
@@ -31,7 +65,11 @@
          return x << 0 | y << 8 | z << 4;
      }
  
-@@ -73,9 +70,9 @@
+@@ -69,20 +83,17 @@
+                 }
+             }
+         }
+-
          return visibilitySet;
      }
  
@@ -42,8 +80,19 @@
 +        IntPriorityQueue queue = new IntArrayFIFOQueue(384);
          queue.enqueue(startIndex);
          this.bitSet.set(startIndex, true);
- 
-@@ -95,7 +92,7 @@
+-
+         while (!queue.isEmpty()) {
+             int index = queue.dequeueInt();
+             this.addEdges(index, edges);
+-
+             for (Direction direction : DIRECTIONS) {
+                 int neighborIndex = this.getNeighborIndexAtFace(index, direction);
+                 if (neighborIndex >= 0 && !this.bitSet.get(neighborIndex)) {
+@@ -91,25 +102,22 @@
+                 }
+             }
+         }
+-
          return edges;
      }
  
@@ -52,17 +101,46 @@
          int x = index >> 0 & 15;
          if (x == 0) {
              edges.add(Direction.WEST);
-@@ -118,7 +115,7 @@
+         } else if (x == 15) {
+             edges.add(Direction.EAST);
+         }
+-
+         int y = index >> 8 & 15;
+         if (y == 0) {
+             edges.add(Direction.DOWN);
+         } else if (y == 15) {
+             edges.add(Direction.UP);
+         }
+-
+         int z = index >> 4 & 15;
+         if (z == 0) {
+             edges.add(Direction.NORTH);
+@@ -118,14 +126,20 @@
          }
      }
  
 -    private int getNeighborIndexAtFace(final int index, final Direction direction) {
+-        return switch (direction) {
+-            case DOWN -> (index >> 8 & 15) == 0 ? -1 : index - DY;
+-            case UP -> (index >> 8 & 15) == 15 ? -1 : index + DY;
+-            case NORTH -> (index >> 4 & 15) == 0 ? -1 : index - DZ;
+-            case SOUTH -> (index >> 4 & 15) == 15 ? -1 : index + DZ;
+-            case WEST -> (index >> 0 & 15) == 0 ? -1 : index - DX;
+-            case EAST -> (index >> 0 & 15) == 15 ? -1 : index + DX;
 +    private int getNeighborIndexAtFace(int index, Direction direction) {
-         return switch (direction) {
-             case DOWN -> (index >> 8 & 15) == 0 ? -1 : index - DY;
-             case UP -> (index >> 8 & 15) == 15 ? -1 : index + DY;
-@@ -128,4 +125,4 @@
-             case EAST -> (index >> 0 & 15) == 15 ? -1 : index + DX;
++        return switch(direction) {
++            case DOWN ->
++                (index >> 8 & 15) == 0 ? -1 : index - DY;
++            case UP ->
++                (index >> 8 & 15) == 15 ? -1 : index + DY;
++            case NORTH ->
++                (index >> 4 & 15) == 0 ? -1 : index - DZ;
++            case SOUTH ->
++                (index >> 4 & 15) == 15 ? -1 : index + DZ;
++            case WEST ->
++                (index >> 0 & 15) == 0 ? -1 : index - DX;
++            case EAST ->
++                (index >> 0 & 15) == 15 ? -1 : index + DX;
          };
      }
 -}

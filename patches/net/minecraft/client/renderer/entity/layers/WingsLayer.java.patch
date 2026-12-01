@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/entity/layers/WingsLayer.java
 +++ b/net/minecraft/client/renderer/entity/layers/WingsLayer.java
-@@ -5,36 +5,33 @@
+@@ -5,11 +5,12 @@
  import net.minecraft.client.model.geom.EntityModelSet;
  import net.minecraft.client.model.geom.ModelLayers;
  import net.minecraft.client.model.object.equipment.ElytraModel;
@@ -14,18 +14,21 @@
  import net.minecraft.core.component.DataComponents;
  import net.minecraft.resources.Identifier;
  import net.minecraft.world.entity.player.PlayerSkin;
- import net.minecraft.world.item.ItemStack;
+@@ -17,24 +18,27 @@
  import net.minecraft.world.item.equipment.Equippable;
--import net.minecraftforge.api.distmarker.Dist;
--import net.minecraftforge.api.distmarker.OnlyIn;
--import org.jspecify.annotations.Nullable;
+ import net.minecraftforge.api.distmarker.Dist;
+ import net.minecraftforge.api.distmarker.OnlyIn;
 +import net.optifine.Config;
 +import net.optifine.CustomItems;
+ import org.jspecify.annotations.Nullable;
  
--@OnlyIn(Dist.CLIENT)
+ @OnlyIn(Dist.CLIENT)
  public class WingsLayer<S extends HumanoidRenderState, M extends EntityModel<S>> extends RenderLayer<S, M> {
++
      private final ElytraModel elytraModel;
++
      private final ElytraModel elytraBabyModel;
++
      private final EquipmentLayerRenderer equipmentRenderer;
  
 -    public WingsLayer(final RenderLayerParent<S, M> renderer, final EntityModelSet modelSet, final EquipmentLayerRenderer equipmentRenderer) {
@@ -43,20 +46,31 @@
          ItemStack itemStack = state.chestEquipment;
          Equippable equippable = itemStack.get(DataComponents.EQUIPPABLE);
          if (equippable != null && !equippable.assetId().isEmpty()) {
-@@ -44,7 +41,7 @@
+@@ -42,36 +46,34 @@
+             ElytraModel model = state.isBaby ? this.elytraBabyModel : this.elytraModel;
+             poseStack.pushPose();
              poseStack.translate(0.0F, 0.0F, 0.125F);
-             this.equipmentRenderer
-                 .renderLayers(
+-            this.equipmentRenderer
+-                .renderLayers(
 -                    EquipmentClientInfo.LayerType.WINGS,
-+                    LayerType.WINGS,
-                     equippable.assetId().get(),
-                     model,
-                     state,
-@@ -60,18 +57,32 @@
+-                    equippable.assetId().get(),
+-                    model,
+-                    state,
+-                    itemStack,
+-                    poseStack,
+-                    submitNodeCollector,
+-                    lightCoords,
+-                    playerElytraTexture,
+-                    state.outlineColor,
+-                    0
+-                );
++            this.equipmentRenderer.renderLayers(LayerType.WINGS, equippable.assetId().get(), model, state, itemStack, poseStack, submitNodeCollector, lightCoords, playerElytraTexture, state.outlineColor, 0);
+             poseStack.popPose();
          }
      }
  
 -    private static @Nullable Identifier getPlayerElytraTexture(final HumanoidRenderState state) {
++    @Nullable
 +    protected static Identifier getPlayerElytraTexture(HumanoidRenderState state) {
 +        if (Config.isCustomItems()) {
 +            Identifier customElytra = CustomItems.getCustomElytraTexture(state.chestEquipment, null);
@@ -64,7 +78,6 @@
 +                return customElytra;
 +            }
 +        }
-+
          if (state instanceof AvatarRenderState playerState) {
              PlayerSkin skin = playerState.skin;
 -            if (skin.elytra() != null) {
@@ -74,17 +87,16 @@
 +                    return elytraTexture;
 +                }
 +            }
-+
 +            if (Config.isShowCapes() && skin.elytra() != null) {
                  return skin.elytra().texturePath();
              }
- 
+-
 -            if (skin.cape() != null && playerState.showCape) {
 +            if (Config.isShowCapes() && skin.cape() != null && playerState.showCape) {
                  return skin.cape().texturePath();
              }
          }
- 
+-
          return null;
      }
 -}

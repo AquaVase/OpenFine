@@ -1,10 +1,21 @@
 --- a/net/minecraft/world/phys/Vec3.java
 +++ b/net/minecraft/world/phys/Vec3.java
-@@ -23,11 +23,11 @@
-             pos -> List.of(pos.x(), pos.y(), pos.z())
-         );
+@@ -16,71 +16,77 @@
+ import org.joml.Vector3fc;
+ 
+ public class Vec3 implements Position {
+-    public static final Codec<Vec3> CODEC = Codec.DOUBLE
+-        .listOf()
+-        .comapFlatMap(
+-            input -> Util.fixedSize((List<Double>)input, 3).map(doubles -> new Vec3(doubles.get(0), doubles.get(1), doubles.get(2))),
+-            pos -> List.of(pos.x(), pos.y(), pos.z())
+-        );
++
++    public static final Codec<Vec3> CODEC = Codec.DOUBLE.listOf().comapFlatMap(input -> Util.fixedSize((List<Double>) input, 3).map(doubles -> new Vec3(doubles.get(0), doubles.get(1), doubles.get(2))), pos -> List.of(pos.x(), pos.y(), pos.z()));
++
      public static final StreamCodec<ByteBuf, Vec3> STREAM_CODEC = new StreamCodec<ByteBuf, Vec3>() {
 -        public Vec3 decode(final ByteBuf input) {
++
 +        public Vec3 decode(ByteBuf input) {
              return new Vec3(input.readDouble(), input.readDouble(), input.readDouble());
          }
@@ -14,18 +25,29 @@
              output.writeDouble(value.x());
              output.writeDouble(value.y());
              output.writeDouble(value.z());
-@@ -38,45 +38,45 @@
+         }
+     };
++
+     public static final StreamCodec<ByteBuf, Vec3> LP_STREAM_CODEC = StreamCodec.of(LpVec3::write, LpVec3::read);
++
+     public static final Vec3 ZERO = new Vec3(0.0, 0.0, 0.0);
++
      public static final Vec3 X_AXIS = new Vec3(1.0, 0.0, 0.0);
++
      public static final Vec3 Y_AXIS = new Vec3(0.0, 1.0, 0.0);
++
      public static final Vec3 Z_AXIS = new Vec3(0.0, 0.0, 1.0);
 -    public final double x;
 -    public final double y;
 -    public final double z;
-+    public double x;
-+    public double y;
-+    public double z;
  
 -    public static Vec3 atLowerCornerOf(final Vec3i pos) {
++    public double x;
++
++    public double y;
++
++    public double z;
++
 +    public static Vec3 atLowerCornerOf(Vec3i pos) {
          return new Vec3(pos.getX(), pos.getY(), pos.getZ());
      }
@@ -38,6 +60,11 @@
 -    public static Vec3 atCenterOf(final Vec3i pos) {
 +    public static Vec3 atCenterOf(Vec3i pos) {
          return atLowerCornerWithOffset(pos, 0.5, 0.5, 0.5);
+     }
+ 
+-    public static Vec3 atCenterOfWithY(final Vec3i pos, final double y) {
++    public static Vec3 atCenterOfWithY(Vec3i pos, double y) {
+         return new Vec3(pos.getX() + 0.5, y, pos.getZ() + 0.5);
      }
  
 -    public static Vec3 atBottomCenterOf(final Vec3i pos) {
@@ -72,7 +99,7 @@
          return new Vec3(vec.x - this.x, vec.y - this.y, vec.z - this.z);
      }
  
-@@ -85,71 +85,71 @@
+@@ -89,71 +95,71 @@
          return dist < 1.0E-5F ? ZERO : new Vec3(this.x / dist, this.y / dist, this.z / dist);
      }
  
@@ -158,7 +185,7 @@
          return this.multiply(scale, scale, scale);
      }
  
-@@ -157,11 +157,11 @@
+@@ -161,11 +167,11 @@
          return this.scale(-1.0);
      }
  
@@ -172,7 +199,7 @@
          return new Vec3(this.x * xScale, this.y * yScale, this.z * zScale);
      }
  
-@@ -169,11 +169,11 @@
+@@ -173,11 +179,11 @@
          return new Vec3(this.x, 0.0, this.z);
      }
  
@@ -186,7 +213,7 @@
          return this.add((random.nextFloat() - 0.5F) * offset, 0.0, (random.nextFloat() - 0.5F) * offset);
      }
  
-@@ -194,7 +194,7 @@
+@@ -198,11 +204,10 @@
      }
  
      @Override
@@ -195,7 +222,26 @@
          if (this == o) {
              return true;
          }
-@@ -225,11 +225,11 @@
+-
+         if (o instanceof Vec3 vec3) {
+             if (Double.compare(vec3.x, this.x) != 0) {
+                 return false;
+@@ -217,11 +222,11 @@
+     @Override
+     public int hashCode() {
+         long temp = Double.doubleToLongBits(this.x);
+-        int result = (int)(temp ^ temp >>> 32);
++        int result = (int) (temp ^ temp >>> 32);
+         temp = Double.doubleToLongBits(this.y);
+-        result = 31 * result + (int)(temp ^ temp >>> 32);
++        result = 31 * result + (int) (temp ^ temp >>> 32);
+         temp = Double.doubleToLongBits(this.z);
+-        return 31 * result + (int)(temp ^ temp >>> 32);
++        return 31 * result + (int) (temp ^ temp >>> 32);
+     }
+ 
+     @Override
+@@ -229,11 +234,11 @@
          return "(" + this.x + ", " + this.y + ", " + this.z + ")";
      }
  
@@ -209,7 +255,7 @@
          float cos = Mth.cos(radians);
          float sin = Mth.sin(radians);
          double xx = this.x;
-@@ -238,7 +238,7 @@
+@@ -242,7 +247,7 @@
          return new Vec3(xx, yy, zz);
      }
  
@@ -218,7 +264,7 @@
          float cos = Mth.cos(radians);
          float sin = Mth.sin(radians);
          double xx = this.x * cos + this.z * sin;
-@@ -247,7 +247,7 @@
+@@ -251,7 +256,7 @@
          return new Vec3(xx, yy, zz);
      }
  
@@ -227,7 +273,7 @@
          float cos = Mth.cos(radians);
          float sin = Mth.sin(radians);
          double xx = this.x * cos + this.y * sin;
-@@ -260,11 +260,11 @@
+@@ -264,11 +269,11 @@
          return new Vec3(-this.z, this.y, this.x);
      }
  
@@ -241,7 +287,14 @@
          float yCos = Mth.cos(-rotY * (float) (Math.PI / 180.0) - (float) Math.PI);
          float ySin = Mth.sin(-rotY * (float) (Math.PI / 180.0) - (float) Math.PI);
          float xCos = -Mth.cos(-rotX * (float) (Math.PI / 180.0));
-@@ -278,25 +278,25 @@
+@@ -277,30 +282,30 @@
+     }
+ 
+     public Vec2 rotation() {
+-        float yaw = (float)Math.atan2(-this.x, this.z) * (180.0F / (float)Math.PI);
+-        float pitch = (float)Math.asin(-this.y / Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z)) * (180.0F / (float)Math.PI);
++        float yaw = (float) Math.atan2(-this.x, this.z) * (180.0F / (float) Math.PI);
++        float pitch = (float) Math.asin(-this.y / Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z)) * (180.0F / (float) Math.PI);
          return new Vec2(pitch, yaw);
      }
  
@@ -271,27 +324,17 @@
          Vec3i normal = direction.getUnitVec3i();
          return new Vec3(this.x + distance * normal.getX(), this.y + distance * normal.getY(), this.z + distance * normal.getZ());
      }
-@@ -320,11 +320,11 @@
-         return new Vector3f((float)this.x, (float)this.y, (float)this.z);
+@@ -321,14 +326,14 @@
+     }
+ 
+     public Vector3f toVector3f() {
+-        return new Vector3f((float)this.x, (float)this.y, (float)this.z);
++        return new Vector3f((float) this.x, (float) this.y, (float) this.z);
      }
  
 -    public Vec3 projectedOn(final Vec3 onto) {
 +    public Vec3 projectedOn(Vec3 onto) {
          return onto.lengthSqr() == 0.0 ? onto : onto.scale(this.dot(onto)).scale(1.0 / onto.lengthSqr());
-     }
- 
--    public static Vec3 applyLocalCoordinatesToRotation(final Vec2 rotation, final Vec3 direction) {
-+    public static Vec3 applyLocalCoordinatesToRotation(Vec2 rotation, Vec3 direction) {
-         float yCos = Mth.cos((rotation.y + 90.0F) * (float) (Math.PI / 180.0));
-         float ySin = Mth.sin((rotation.y + 90.0F) * (float) (Math.PI / 180.0));
-         float xCos = Mth.cos(-rotation.x * (float) (Math.PI / 180.0));
-@@ -340,11 +340,11 @@
-         return new Vec3(xa, ya, za);
-     }
- 
--    public Vec3 addLocalCoordinates(final Vec3 direction) {
-+    public Vec3 addLocalCoordinates(Vec3 direction) {
-         return applyLocalCoordinatesToRotation(this.rotation(), direction);
      }
  
      public boolean isFinite() {

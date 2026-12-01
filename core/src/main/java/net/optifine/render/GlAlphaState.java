@@ -1,6 +1,6 @@
 package net.optifine.render;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
+import net.optifine.shaders.backend.ShaderRenderState;
 
 public class GlAlphaState {
     private boolean enabled;
@@ -64,10 +64,10 @@ public class GlAlphaState {
 
     public void apply() {
         if (!this.enabled) {
-            GlStateManager.disableAlphaTest();
+            ShaderRenderState.disableAlphaTest();
         } else {
-            GlStateManager.enableAlphaTest();
-            GlStateManager.alphaFunc(this.func, this.ref);
+            ShaderRenderState.enableAlphaTest();
+            ShaderRenderState.alphaFunc(this.func, this.ref);
         }
     }
 

@@ -1,20 +1,35 @@
 --- a/net/minecraft/world/level/entity/EntitySectionStorage.java
 +++ b/net/minecraft/world/level/entity/EntitySectionStorage.java
-@@ -19,7 +19,6 @@
- import net.minecraft.util.VisibleForDebug;
- import net.minecraft.world.level.ChunkPos;
- import net.minecraft.world.phys.AABB;
--import org.jspecify.annotations.Nullable;
+@@ -9,8 +9,8 @@
+ import it.unimi.dsi.fastutil.longs.LongSet;
+ import it.unimi.dsi.fastutil.longs.LongSortedSet;
+ import java.util.Objects;
+-import java.util.Spliterators;
+ import java.util.PrimitiveIterator.OfLong;
++import java.util.Spliterators;
+ import java.util.stream.LongStream;
+ import java.util.stream.Stream;
+ import java.util.stream.StreamSupport;
+@@ -22,41 +22,44 @@
+ import org.jspecify.annotations.Nullable;
  
  public class EntitySectionStorage<T extends EntityAccess> {
++
      public static final int CHONKY_ENTITY_SEARCH_GRACE = 2;
-@@ -28,13 +27,14 @@
++
+     public static final int MAX_NON_CHONKY_ENTITY_SIZE = 4;
++
+     private final Class<T> entityClass;
++
      private final Long2ObjectFunction<Visibility> intialSectionVisibility;
++
      private final Long2ObjectMap<EntitySection<T>> sections = new Long2ObjectOpenHashMap<>();
++
      private final LongSortedSet sectionIds = new LongAVLTreeSet();
-+    private boolean updated;
  
 -    public EntitySectionStorage(final Class<T> entityClass, final Long2ObjectFunction<Visibility> intialSectionVisibility) {
++    private boolean updated;
++
 +    public EntitySectionStorage(Class<T> entityClass, Long2ObjectFunction<Visibility> intialSectionVisibility) {
          this.entityClass = entityClass;
          this.intialSectionVisibility = intialSectionVisibility;
@@ -25,7 +40,18 @@
          int xMin = SectionPos.posToSectionCoord(bb.minX - 2.0);
          int yMin = SectionPos.posToSectionCoord(bb.minY - 4.0);
          int zMin = SectionPos.posToSectionCoord(bb.minZ - 2.0);
-@@ -53,10 +53,7 @@
+         int xMax = SectionPos.posToSectionCoord(bb.maxX + 2.0);
+         int yMax = SectionPos.posToSectionCoord(bb.maxY + 0.0);
+         int zMax = SectionPos.posToSectionCoord(bb.maxZ + 2.0);
+-
+         for (int x = xMin; x <= xMax; x++) {
+             long lowestAbsoluteSectionKey = SectionPos.asLong(x, 0, 0);
+             long highestAbsoluteSectionKey = SectionPos.asLong(x, -1, -1);
+             LongIterator it = this.sectionIds.subSet(lowestAbsoluteSectionKey, highestAbsoluteSectionKey + 1L).iterator();
+-
+             while (it.hasNext()) {
+                 long sectionKey = it.nextLong();
+                 int y = SectionPos.y(sectionKey);
                  int z = SectionPos.z(sectionKey);
                  if (y >= yMin && y <= yMax && z >= zMin && z <= zMax) {
                      EntitySection<T> entitySection = this.sections.get(sectionKey);
@@ -37,7 +63,7 @@
                          return;
                      }
                  }
-@@ -64,7 +61,7 @@
+@@ -64,41 +67,48 @@
          }
      }
  
@@ -46,7 +72,11 @@
          int x = ChunkPos.getX(chunkKey);
          int z = ChunkPos.getZ(chunkKey);
          LongSortedSet chunkSections = this.getChunkSections(x, z);
-@@ -76,29 +73,37 @@
+         if (chunkSections.isEmpty()) {
+             return LongStream.empty();
+         }
+-
+         OfLong iterator = chunkSections.iterator();
          return StreamSupport.longStream(Spliterators.spliteratorUnknownSize(iterator, 1301), false);
      }
  
@@ -70,7 +100,6 @@
 -    public EntitySection<T> getOrCreateSection(final long key) {
 +    public EntitySection<T> getOrCreateSection(long key) {
 +        int sizePre = this.sections.size();
-+
 +        try {
          return this.sections.computeIfAbsent(key, this::createSection);
 +        } finally {
@@ -81,6 +110,7 @@
 +    }
  
 -    public @Nullable EntitySection<T> getSection(final long key) {
++    @Nullable
 +    public EntitySection<T> getSection(long key) {
          return this.sections.get(key);
      }
@@ -90,7 +120,7 @@
          long chunkPos = getChunkKeyFromSectionKey(sectionPos);
          Visibility chunkStatus = this.intialSectionVisibility.get(chunkPos);
          this.sectionIds.add(sectionPos);
-@@ -107,25 +112,43 @@
+@@ -107,25 +117,43 @@
  
      public LongSet getAllChunksWithExistingSections() {
          LongSet chunks = new LongOpenHashSet();

@@ -1,0 +1,75 @@
+--- a/net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer.java
++++ b/net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer.java
+@@ -103,6 +103,7 @@
+     private static final float BOW_CHARGE_Z_SCALE = 0.2F;
+     private static final float BOW_MIN_SHAKE_CHARGE = 0.1F;
+     private final Minecraft minecraft;
++    private static boolean renderItemHand;
+ 
+     public FirstPersonHandsAndItemsRenderer(final Minecraft minecraft) {
+         this.minecraft = minecraft;
+@@ -343,6 +344,10 @@
+         final FirstPersonHandsAndItemsRenderState state
+     ) {
+         AvatarRenderState avatarRenderState = playerState.avatarRenderState;
++        if (net.optifine.Config.isShaders()) {
++            net.optifine.shaders.Shaders.setItemToRenderMain(state.mainHandItem);
++            net.optifine.shaders.Shaders.setItemToRenderOff(state.offHandItem);
++        }
+         if (avatarRenderState != null && state.handRenderSelection != null) {
+             float attackValue = avatarRenderState.swingAnimation;
+             InteractionHand attackHand = state.attackHand;
+@@ -352,6 +357,8 @@
+             if (state.handRenderSelection.renderMainHand) {
+                 float mainHandAttack = attackHand == InteractionHand.MAIN_HAND ? attackValue : 0.0F;
+                 float mainhandInverseArmHeight = state.mainHandSwapScale * (1.0F - Mth.lerp(partialTicks, state.oldMainHandHeight, state.mainHandHeight));
++                net.optifine.CustomItems.setRenderOffHand(false);
++                renderItemHand = true;
+                 this.submitArmWithItem(
+                     playerState,
+                     state,
+@@ -370,6 +377,8 @@
+             if (state.handRenderSelection.renderOffHand) {
+                 float offHandAttack = attackHand == InteractionHand.OFF_HAND ? attackValue : 0.0F;
+                 float offhandInverseArmHeight = state.offHandSwapScale * (1.0F - Mth.lerp(partialTicks, state.oldOffHandHeight, state.offHandHeight));
++                net.optifine.CustomItems.setRenderOffHand(true);
++                renderItemHand = true;
+                 this.submitArmWithItem(
+                     playerState,
+                     state,
+@@ -385,6 +394,8 @@
+                 );
+             }
+         }
++        renderItemHand = false;
++        net.optifine.CustomItems.setRenderOffHand(false);
+     }
+ 
+     private void submitArmWithItem(
+@@ -400,6 +411,7 @@
+         final SubmitNodeCollector submitNodeCollector,
+         final int lightCoords
+     ) {
++        if (net.optifine.Config.isShaders() && net.optifine.shaders.Shaders.isSkipRenderHand(hand)) return;
+         if (!state.isScoping) {
+             AvatarRenderState avatarRenderState = playerState.avatarRenderState;
+             if (avatarRenderState != null) {
+@@ -577,4 +589,16 @@
+         poseStack.translate(invert * xSwingPosition, ySwingPosition, zSwingPosition);
+         this.applyItemArmAttackTransform(poseStack, arm, animation);
+     }
+-}
+\ No newline at end of file
++
++    public void updateShaderHandItems() {
++        var state = minecraft.gameRenderer.gameRenderState().levelRenderState.playerRenderState.firstPersonHandsAndItems;
++        net.optifine.shaders.Shaders.setItemToRenderMain(state.mainHandItem);
++        net.optifine.shaders.Shaders.setItemToRenderOff(state.offHandItem);
++    }
++    public static boolean isRenderItemHand() { return renderItemHand; }
++    public void submitHandsWithItems(float partialTicks, PoseStack pose, SubmitNodeCollector collector,
++                                    net.minecraft.client.player.LocalPlayer player, int lightCoords) {
++        var state=minecraft.gameRenderer.gameRenderState().levelRenderState.playerRenderState;
++        submitHandsWithItems(partialTicks,pose,collector,state,state.firstPersonHandsAndItems);
++    }
++}

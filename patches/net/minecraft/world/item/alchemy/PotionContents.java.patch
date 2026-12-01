@@ -1,30 +1,61 @@
 --- a/net/minecraft/world/item/alchemy/PotionContents.java
 +++ b/net/minecraft/world/item/alchemy/PotionContents.java
-@@ -28,15 +28,19 @@
+@@ -28,8 +28,10 @@
+ import net.minecraft.world.effect.MobEffectUtil;
  import net.minecraft.world.entity.LivingEntity;
  import net.minecraft.world.entity.ai.attributes.Attribute;
- import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 +import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
+ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
  import net.minecraft.world.entity.player.Player;
++import net.minecraft.world.item.Item.TooltipContext;
  import net.minecraft.world.item.Item;
  import net.minecraft.world.item.ItemStack;
  import net.minecraft.world.item.TooltipFlag;
-+import net.minecraft.world.item.Item.TooltipContext;
- import net.minecraft.world.item.component.Consumable;
- import net.minecraft.world.item.component.ConsumableListener;
+@@ -38,50 +40,38 @@
  import net.minecraft.world.item.component.ItemAttributeModifiers;
  import net.minecraft.world.item.component.TooltipProvider;
  import net.minecraft.world.level.Level;
 +import net.optifine.Config;
 +import net.optifine.CustomColors;
  
- public record PotionContents(Optional<Holder<Potion>> potion, Optional<Integer> customColor, List<MobEffectInstance> customEffects, Optional<String> customName)
-     implements ConsumableListener,
-@@ -66,17 +70,17 @@
-         PotionContents::new
-     );
+-public record PotionContents(Optional<Holder<Potion>> potion, Optional<Integer> customColor, List<MobEffectInstance> customEffects, Optional<String> customName)
+-    implements ConsumableListener,
+-    TooltipProvider {
++public record PotionContents(Optional<Holder<Potion>> potion, Optional<Integer> customColor, List<MobEffectInstance> customEffects, Optional<String> customName) implements ConsumableListener, TooltipProvider {
++
+     public static final PotionContents EMPTY = new PotionContents(Optional.empty(), Optional.empty(), List.of(), Optional.empty());
++
+     private static final Component NO_EFFECT = Component.translatable("effect.none").withStyle(ChatFormatting.GRAY);
++
+     public static final int BASE_POTION_COLOR = -13083194;
+-    private static final Codec<PotionContents> FULL_CODEC = RecordCodecBuilder.create(
+-        i -> i.group(
+-                Potion.CODEC.optionalFieldOf("potion").forGetter(PotionContents::potion),
+-                Codec.INT.optionalFieldOf("custom_color").forGetter(PotionContents::customColor),
+-                MobEffectInstance.CODEC.listOf().optionalFieldOf("custom_effects", List.of()).forGetter(PotionContents::customEffects),
+-                Codec.STRING.optionalFieldOf("custom_name").forGetter(PotionContents::customName)
+-            )
+-            .apply(i, PotionContents::new)
+-    );
++
++    private static final Codec<PotionContents> FULL_CODEC = RecordCodecBuilder.create(i -> i.group(Potion.CODEC.optionalFieldOf("potion").forGetter(PotionContents::potion), Codec.INT.optionalFieldOf("custom_color").forGetter(PotionContents::customColor), MobEffectInstance.CODEC.listOf().optionalFieldOf("custom_effects", List.of()).forGetter(PotionContents::customEffects), Codec.STRING.optionalFieldOf("custom_name").forGetter(PotionContents::customName)).apply(i, PotionContents::new));
++
+     public static final Codec<PotionContents> CODEC = Codec.withAlternative(FULL_CODEC, Potion.CODEC, PotionContents::new);
+-    public static final StreamCodec<RegistryFriendlyByteBuf, PotionContents> STREAM_CODEC = StreamCodec.composite(
+-        Potion.STREAM_CODEC.apply(ByteBufCodecs::optional),
+-        PotionContents::potion,
+-        ByteBufCodecs.INT.apply(ByteBufCodecs::optional),
+-        PotionContents::customColor,
+-        MobEffectInstance.STREAM_CODEC.apply(ByteBufCodecs.list()),
+-        PotionContents::customEffects,
+-        ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs::optional),
+-        PotionContents::customName,
+-        PotionContents::new
+-    );
  
 -    public PotionContents(final Holder<Potion> potion) {
++    public static final StreamCodec<RegistryFriendlyByteBuf, PotionContents> STREAM_CODEC = StreamCodec.composite(Potion.STREAM_CODEC.apply(ByteBufCodecs::optional), PotionContents::potion, ByteBufCodecs.INT.apply(ByteBufCodecs::optional), PotionContents::customColor, MobEffectInstance.STREAM_CODEC.apply(ByteBufCodecs.list()), PotionContents::customEffects, ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs::optional), PotionContents::customName, PotionContents::new);
++
 +    public PotionContents(Holder<Potion> potion) {
          this(Optional.of(potion), Optional.empty(), List.of(), Optional.empty());
      }
@@ -38,10 +69,22 @@
  
 -    public boolean is(final Holder<Potion> potion) {
 +    public boolean is(Holder<Potion> potion) {
-         return this.potion.isPresent() && this.potion.get().is(potion) && this.customEffects.isEmpty();
+         return this.isPotionWithoutCustomEffects() && this.potion.get().is(potion);
      }
  
-@@ -90,7 +94,7 @@
+-    public boolean is(final TagKey<Potion> potion) {
++    public boolean is(TagKey<Potion> potion) {
+         return this.isPotionWithoutCustomEffects() && this.potion.get().is(potion);
+     }
+ 
+@@ -93,29 +83,26 @@
+         if (this.potion.isEmpty()) {
+             return this.customEffects;
+         } else {
+-            return this.customEffects.isEmpty()
+-                ? this.potion.get().value().getEffects()
+-                : Iterables.concat(this.potion.get().value().getEffects(), this.customEffects);
++            return this.customEffects.isEmpty() ? this.potion.get().value().getEffects() : Iterables.concat(this.potion.get().value().getEffects(), this.customEffects);
          }
      }
  
@@ -50,7 +93,11 @@
          if (this.potion.isPresent()) {
              for (MobEffectInstance effect : this.potion.get().value().getEffects()) {
                  consumer.accept(effect.withScaledDuration(durationScale));
-@@ -102,11 +106,11 @@
+             }
+         }
+-
+         for (MobEffectInstance effect : this.customEffects) {
+             consumer.accept(effect.withScaledDuration(durationScale));
          }
      }
  
@@ -64,7 +111,7 @@
          return new PotionContents(this.potion, this.customColor, Util.copyAndAdd(this.customEffects, effect), this.customName);
      }
  
-@@ -114,16 +118,16 @@
+@@ -123,24 +110,26 @@
          return this.getColorOr(-13083194);
      }
  
@@ -84,18 +131,26 @@
          int red = 0;
          int green = 0;
          int blue = 0;
-@@ -132,6 +136,10 @@
+         int totalWeight = 0;
+-
          for (MobEffectInstance effect : effects) {
              if (effect.isVisible()) {
                  int color = effect.getEffect().value().getColor();
 +                if (Config.isCustomColors()) {
 +                    color = CustomColors.getPotionColor(effect.getEffect().value(), color);
 +                }
-+
                  int amplifier = effect.getAmplifier() + 1;
                  red += amplifier * ARGB.red(color);
                  green += amplifier * ARGB.green(color);
-@@ -151,7 +159,7 @@
+@@ -148,7 +137,6 @@
+                 totalWeight += amplifier;
+             }
+         }
+-
+         return totalWeight == 0 ? OptionalInt.empty() : OptionalInt.of(ARGB.color(red / totalWeight, green / totalWeight, blue / totalWeight));
+     }
+ 
+@@ -160,7 +148,7 @@
          return Lists.transform(this.customEffects, MobEffectInstance::new);
      }
  
@@ -104,7 +159,7 @@
          if (entity.level() instanceof ServerLevel serverLevel) {
              Player player = entity instanceof Player playerEntity ? playerEntity : null;
              this.forEachEffect(effect -> {
-@@ -164,9 +172,7 @@
+@@ -173,12 +161,9 @@
          }
      }
  
@@ -114,8 +169,27 @@
 +    public static void addPotionTooltip(Iterable<MobEffectInstance> effects, Consumer<Component> lines, float durationScale, float tickrate) {
          List<Pair<Holder<Attribute>, AttributeModifier>> modifiers = Lists.newArrayList();
          boolean noEffects = true;
- 
-@@ -195,8 +201,7 @@
+-
+         for (MobEffectInstance effect : effects) {
+             noEffects = false;
+             Holder<MobEffect> mobEffect = effect.getEffect();
+@@ -188,67 +173,45 @@
+             if (!effect.endsWithin(20)) {
+                 line = Component.translatable("potion.withDuration", line, MobEffectUtil.formatDuration(effect, durationScale, tickrate));
+             }
+-
+             lines.accept(line.withStyle(mobEffect.value().getCategory().getTooltipFormatting()));
+         }
+-
+         if (noEffects) {
+             lines.accept(NO_EFFECT);
+         }
+-
+         if (!modifiers.isEmpty()) {
+             lines.accept(CommonComponents.EMPTY);
+             lines.accept(Component.translatable("potion.whenDrank").withStyle(ChatFormatting.DARK_PURPLE));
+-
+             for (Pair<Holder<Attribute>, AttributeModifier> entry : modifiers) {
                  AttributeModifier modifier = entry.getSecond();
                  double amount = modifier.amount();
                  double displayAmount;
@@ -125,7 +199,31 @@
                      displayAmount = modifier.amount();
                  } else {
                      displayAmount = modifier.amount() * 100.0;
-@@ -226,20 +231,18 @@
+                 }
+-
+                 if (amount > 0.0) {
+-                    lines.accept(
+-                        Component.translatable(
+-                                "attribute.modifier.plus." + modifier.operation().id(),
+-                                ItemAttributeModifiers.ATTRIBUTE_MODIFIER_FORMAT.format(displayAmount),
+-                                Component.translatable(entry.getFirst().value().getDescriptionId())
+-                            )
+-                            .withStyle(ChatFormatting.BLUE)
+-                    );
++                    lines.accept(Component.translatable("attribute.modifier.plus." + modifier.operation().id(), ItemAttributeModifiers.ATTRIBUTE_MODIFIER_FORMAT.format(displayAmount), Component.translatable(entry.getFirst().value().getDescriptionId())).withStyle(ChatFormatting.BLUE));
+                 } else if (amount < 0.0) {
+                     displayAmount *= -1.0;
+-                    lines.accept(
+-                        Component.translatable(
+-                                "attribute.modifier.take." + modifier.operation().id(),
+-                                ItemAttributeModifiers.ATTRIBUTE_MODIFIER_FORMAT.format(displayAmount),
+-                                Component.translatable(entry.getFirst().value().getDescriptionId())
+-                            )
+-                            .withStyle(ChatFormatting.RED)
+-                    );
++                    lines.accept(Component.translatable("attribute.modifier.take." + modifier.operation().id(), ItemAttributeModifiers.ATTRIBUTE_MODIFIER_FORMAT.format(displayAmount), Component.translatable(entry.getFirst().value().getDescriptionId())).withStyle(ChatFormatting.RED));
+                 }
+             }
          }
      }
  

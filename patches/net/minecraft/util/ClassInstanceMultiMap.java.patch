@@ -1,7 +1,19 @@
 --- a/net/minecraft/util/ClassInstanceMultiMap.java
 +++ b/net/minecraft/util/ClassInstanceMultiMap.java
-@@ -17,13 +17,13 @@
+@@ -9,58 +9,56 @@
+ import java.util.Collections;
+ import java.util.Iterator;
+ import java.util.List;
+-import java.util.Map;
+ import java.util.Map.Entry;
++import java.util.Map;
+ 
+ public class ClassInstanceMultiMap<T> extends AbstractCollection<T> {
++
+     private final Map<Class<?>, List<T>> byClass = Maps.newHashMap();
++
      private final Class<T> baseClass;
++
      private final List<T> allInstances = Lists.newArrayList();
  
 -    public ClassInstanceMultiMap(final Class<T> baseClass) {
@@ -14,18 +26,29 @@
 -    public boolean add(final T instance) {
 +    public boolean add(T instance) {
          boolean success = false;
- 
+-
          for (Entry<Class<?>, List<T>> entry : this.byClass.entrySet()) {
-@@ -36,7 +36,7 @@
+             if (entry.getKey().isInstance(instance)) {
+                 success |= entry.getValue().add(instance);
+             }
+         }
+-
+         return success;
      }
  
      @Override
 -    public boolean remove(final Object object) {
 +    public boolean remove(Object object) {
          boolean success = false;
- 
+-
          for (Entry<Class<?>, List<T>> entry : this.byClass.entrySet()) {
-@@ -50,11 +50,11 @@
+             if (entry.getKey().isInstance(object)) {
+                 List<T> list = entry.getValue();
+                 success |= list.remove(object);
+             }
+         }
+-
+         return success;
      }
  
      @Override
@@ -39,7 +62,14 @@
          if (!this.baseClass.isAssignableFrom(index)) {
              throw new IllegalArgumentException("Don't know how to search for " + index);
          }
-@@ -76,4 +76,8 @@
+-
+         List<? extends T> instances = this.byClass.computeIfAbsent(index, k -> this.allInstances.stream().filter(k::isInstance).collect(Util.toMutableList()));
+-        return (Collection<S>)Collections.unmodifiableCollection(instances);
++        return (Collection<S>) Collections.unmodifiableCollection(instances);
+     }
+ 
+     @Override
+@@ -76,4 +74,8 @@
      public int size() {
          return this.allInstances.size();
      }

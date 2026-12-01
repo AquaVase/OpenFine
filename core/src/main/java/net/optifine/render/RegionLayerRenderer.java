@@ -1,7 +1,7 @@
 package net.optifine.render;
 
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.EnumMap;
 import java.util.List;
@@ -55,6 +55,11 @@ public class RegionLayerRenderer {
         for (int i = 0; i < this.renderers.length; i++) {
             this.renderers[i].reset();
         }
+    }
+
+    public void prepareDraws(List<net.minecraft.client.renderer.DynamicGpuData.ChunkSectionInfo> infos,
+            java.util.Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> draws) {
+        for (RegionRenderer renderer : this.renderers) renderer.prepareDraws(infos, draws);
     }
 
     public void clear() {
