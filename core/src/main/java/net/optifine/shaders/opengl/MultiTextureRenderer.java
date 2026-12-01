@@ -29,12 +29,17 @@ public class MultiTextureRenderer {
             int firstIndexIn,
             int indexTypeIn,
             MultiTextureData multiTextureData) {
+        draw(drawMode, baseVertexIn, firstIndexIn, indexTypeIn, multiTextureData, 0);
+    }
+
+    public static void draw(PrimitiveTopology drawMode, int baseVertexIn, int firstIndexIn,
+            int indexTypeIn, MultiTextureData multiTextureData, int textureUnit) {
         shaders = Config.isShaders();
         SpriteRenderData[] srds = multiTextureData.getSpriteRenderDatas();
 
         for (int i = 0; i < srds.length; i++) {
             SpriteRenderData srd = srds[i];
-            draw(drawMode, baseVertexIn, firstIndexIn, indexTypeIn, srd);
+            draw(drawMode, baseVertexIn, firstIndexIn, indexTypeIn, srd, textureUnit);
         }
     }
 
@@ -43,10 +48,13 @@ public class MultiTextureRenderer {
             int baseVertexIn,
             int firstIndexIn,
             int indexTypeIn,
-            SpriteRenderData srd) {
+            SpriteRenderData srd, int textureUnit) {
         TextureAtlasSprite sprite = srd.getSprite();
         int[] positions = srd.getPositions();
         int[] counts = srd.getCounts();
+        // Bind Sampler0's native unit; other samplers can precede it.
+        GlStateManager._activeTexture(33984 + textureUnit);
+        GlStateManager.bindSampler(textureUnit, 0);
         sprite.bindSpriteTexture();
         if (shaders) {
             int normalTex =

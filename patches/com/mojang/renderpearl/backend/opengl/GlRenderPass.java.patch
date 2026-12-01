@@ -113,7 +113,7 @@
          this.scissorState.enable(x, y, width, height);
          this.scissorStateDirty = true;
      }
-@@ -127,64 +147,126 @@
+@@ -127,64 +147,138 @@
      }
  
      @Override
@@ -201,7 +201,19 @@
 +    private VertexArrayCache.VertexArray shaderVertexArray;
 +    private boolean shaderVertexBufferDirty = true;
 +    private boolean shaderTerrainPipeline;
++    private int baseSamplerBinding = -1;
++
++    int baseTextureUnit() {
++        if (net.optifine.Config.isShaders()) return 0;
++        if (this.pipeline != null && this.baseSamplerBinding >= 0
++                && this.pipeline.program().getUniform(this.baseSamplerBinding) instanceof Uniform.Sampler sampler) {
++            return sampler.samplerIndex();
++        }
++        throw new IllegalStateException("Multi-texture terrain pipeline has no base sampler");
++    }
++
 +    public void setShaderPipeline(com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,java.util.Map<String,Integer> indices){
++        this.baseSamplerBinding = indices.getOrDefault("Sampler0", -1);
 +        if (this.shaderPipeline != pipeline) {
 +            this.shaderVertexBufferDirty = true;
 +            this.shaderTerrainPipeline = com.mojang.renderpearl.api.pipeline.BindGroupLayout.flattenUniforms(pipeline.getBindGroupLayouts()).stream().anyMatch(uniform -> uniform.name().equals("TerrainUniform"));

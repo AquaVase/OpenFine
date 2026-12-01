@@ -10,7 +10,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public class ListQuadsOverlay {
     private List<BakedQuad> listQuads = new ArrayList<>();
     private List<BlockState> listBlockStates = new ArrayList<>();
-    private List<BakedQuad> listQuadsSingle = Arrays.asList();
+    private List<BakedQuad> listQuadsSingle = Arrays.asList(new BakedQuad[1]);
 
     public void addQuad(BakedQuad quad, BlockState blockState) {
         if (quad != null) {

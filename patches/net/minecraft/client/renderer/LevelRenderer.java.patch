@@ -1078,11 +1078,13 @@
                  profiler.push("compileSectionSynchronously");
                  section.compileSync(state.region());
                  profiler.pop();
-@@ -984,35 +941,33 @@
+@@ -984,35 +941,35 @@
                  section.compileAsync(state.region());
              }
          }
 -
++        // A scheduled task owns its snapshot; repeated compilation must not resubmit it.
++        this.levelRenderState.sectionUpdateRenderStates.clear();
 +        net.optifine.Lagometer.timerChunkUpdate.end();
          profiler.popPush("scheduleTranslucentResort");
          this.scheduleTranslucentSectionResort(camera.pos);
@@ -1118,7 +1120,7 @@
          for (BlockEntityRenderState renderState : levelRenderState.blockEntityRenderStates) {
              BlockPos blockPos = renderState.blockPos;
              poseStack.pushPose();
-@@ -1022,7 +977,7 @@
+@@ -1022,7 +979,7 @@
          }
      }
  
@@ -1127,7 +1129,7 @@
          if (!levelRenderState.blockBreakingRenderStates.isEmpty()) {
              Vec3 cameraPos = levelRenderState.cameraRenderState.pos;
              double camX = cameraPos.x();
-@@ -1030,7 +985,6 @@
+@@ -1030,7 +987,6 @@
              double camZ = cameraPos.z();
              List<BlockStateModelPart> parts = new ArrayList<>();
              RandomSource random = RandomSource.createThreadLocalInstance();
@@ -1135,7 +1137,7 @@
              for (BlockBreakingRenderState state : levelRenderState.blockBreakingRenderStates) {
                  if (state.blockState().getRenderShape() == RenderShape.MODEL) {
                      BlockPos pos = state.blockPos();
-@@ -1048,7 +1002,7 @@
+@@ -1048,7 +1004,7 @@
          }
      }
  
@@ -1144,7 +1146,7 @@
          this.performTransientBlockRemovals();
          ObjectIterator<Entry<TransientBlockRenderState>> iterator = this.transientBlocks.long2ObjectEntrySet().fastIterator();
          long currentTimeMs = Util.getMillis();
-@@ -1056,7 +1010,6 @@
+@@ -1056,7 +1012,6 @@
          double camX = cameraPos.x();
          double camY = cameraPos.y();
          double camZ = cameraPos.z();
@@ -1152,7 +1154,7 @@
          while (iterator.hasNext()) {
              Entry<TransientBlockRenderState> entry = iterator.next();
              TransientBlockRenderState state = entry.getValue();
-@@ -1072,9 +1025,13 @@
+@@ -1072,9 +1027,13 @@
          }
      }
  
@@ -1167,7 +1169,7 @@
              Vec3 cameraPos = levelRenderState.cameraRenderState.pos;
              BlockPos pos = state.pos();
              poseStack.pushPose();
-@@ -1082,7 +1039,6 @@
+@@ -1082,7 +1041,6 @@
              if (state.highContrast()) {
                  this.submitHitOutline(poseStack, submitNodeCollector, RenderTypes.secondaryBlockOutline(), state, -16777216, 7.0F, state.isTranslucent());
              }
@@ -1175,7 +1177,7 @@
              int outlineColor = state.highContrast() ? -11010079 : ARGB.black(102);
              RenderType blockOutlineRenderType;
              if (state.highContrast()) {
-@@ -1092,54 +1048,30 @@
+@@ -1092,54 +1050,30 @@
              } else {
                  blockOutlineRenderType = RenderTypes.linesTranslucent();
              }
@@ -1237,7 +1239,7 @@
          this.sectionOcclusionGraph.invalidate();
          this.entityOutlineTarget.resize(width, height);
      }
-@@ -1155,11 +1087,9 @@
+@@ -1155,11 +1089,9 @@
          if (this.skyRenderer != null) {
              this.skyRenderer.close();
          }
@@ -1249,7 +1251,7 @@
          this.worldBorderRenderer.close();
          this.cloudRenderer.close();
          this.weatherEffectRenderer.close();
-@@ -1167,85 +1097,62 @@
+@@ -1167,85 +1099,62 @@
  
      public void blitEntityOutline() {
          if (this.currentFrameRendersEntityOutline) {
@@ -1356,7 +1358,7 @@
              section.resortTransparency();
          }
      }
-@@ -1253,6 +1160,7 @@
+@@ -1253,6 +1162,7 @@
      public void clearVisibleSections() {
          this.visibleSections.clear();
          this.nearbyVisibleSections.clear();
@@ -1364,7 +1366,7 @@
      }
  
      public void resetLevelRenderData() {
-@@ -1260,11 +1168,9 @@
+@@ -1260,11 +1170,9 @@
              this.viewArea.releaseAllBuffers();
              this.viewArea = null;
          }
@@ -1376,7 +1378,7 @@
          this.sectionRenderDispatcher = null;
          this.sectionOcclusionGraph.waitAndReset(null);
          this.clearVisibleSections();
-@@ -1274,18 +1180,16 @@
+@@ -1274,18 +1182,16 @@
          return this.sectionRenderDispatcher == null || this.sectionRenderDispatcher.isQueueEmpty();
      }
  
@@ -1399,7 +1401,7 @@
          return this.sectionRenderDispatcher;
      }
  
-@@ -1301,7 +1205,8 @@
+@@ -1301,7 +1207,8 @@
          return this.cloudRenderer;
      }
  
@@ -1409,7 +1411,7 @@
          return this.skyRenderer;
      }
  
-@@ -1313,7 +1218,8 @@
+@@ -1313,7 +1220,8 @@
          return this.worldBorderRenderer;
      }
  
@@ -1419,7 +1421,7 @@
          return this.viewArea;
      }
  
-@@ -1345,25 +1251,421 @@
+@@ -1345,25 +1253,421 @@
          DrawableGizmoPrimitives standardPrimitives = new DrawableGizmoPrimitives();
          DrawableGizmoPrimitives alwaysOnTopPrimitives = new DrawableGizmoPrimitives();
          long currentMillis = Util.getMillis();
