@@ -22,7 +22,7 @@
      private final Function<EquipmentLayerRenderer.TrimTextureKey, PalettedTextureManager.Handle> trimTextureLookup;
  
      public EquipmentLayerRenderer(EquipmentAssetManager equipmentAssets, PalettedTextureManager palettedTextures) {
-@@ -38,76 +47,56 @@
+@@ -38,76 +47,57 @@
          this.trimTextureLookup = Util.memoize(key -> key.getOrPrepareTexture(palettedTextures));
      }
  
@@ -54,6 +54,7 @@
 -        int outlineColor,
 -        int order
 -    ) {
++    /** Submits the supplied equipment layers and foil in order and returns the next available order. */
 +    public <S> int renderLayers(LayerType layerType, ResourceKey<EquipmentAsset> equipmentAssetId, Model<? super S> model, S state, ItemStack itemStack, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, @Nullable Identifier playerTextureOverride, int outlineColor, int order) {
          EquipmentClientInfo equipmentInfo = this.equipmentAssets.get(equipmentAssetId);
          List<EquipmentClientInfo.Layer> layers = equipmentInfo.getLayers(layerType);
@@ -122,7 +123,7 @@
          if (dyeable.isPresent()) {
              int colorWhenUndyed = dyeable.get().colorWhenUndyed().map(ARGB::opaque).orElse(0);
              return dyeColor != 0 ? dyeColor : colorWhenUndyed;
-@@ -116,14 +105,14 @@
+@@ -116,14 +106,14 @@
          }
      }
  
@@ -140,7 +141,7 @@
              for (EquipmentClientInfo.TrimOverride override : this.equipmentInfo.trimOverrides()) {
                  if (override.predicate().matches(this.trim)) {
                      textureId = override.textureId().orElse(textureId);
-@@ -131,7 +120,6 @@
+@@ -131,7 +121,6 @@
                      break;
                  }
              }
@@ -148,7 +149,7 @@
              Identifier baseTexture = textureId.withPath(path -> this.layerType.trimAssetPrefix() + "/" + path);
              return paletteId == null ? createTextureWithNoPalette(baseTexture) : palettedTextures.getOrPrepare(baseTexture, paletteId);
          }
-@@ -139,6 +127,7 @@
+@@ -139,6 +128,7 @@
          private static PalettedTextureManager.Handle createTextureWithNoPalette(Identifier texture) {
              final Identifier textureLocation = texture.withPath(path -> "textures/" + path + ".png");
              return new PalettedTextureManager.Handle() {
@@ -156,7 +157,7 @@
                  @Override
                  public Identifier textureLocation() {
                      return textureLocation;
-@@ -157,3 +146,4 @@
+@@ -157,3 +147,4 @@
          }
      }
  }

@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/special/TridentSpecialRenderer.java
 +++ b/net/minecraft/client/renderer/special/TridentSpecialRenderer.java
-@@ -13,22 +13,32 @@
+@@ -13,26 +13,45 @@
  import net.neoforged.api.distmarker.OnlyIn;
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
@@ -23,21 +23,35 @@
          this.model = model;
      }
  
++    /** Submits the supplied trident model and optional foil without changing the base texture matrix. */
      @Override
      public void submit(PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, int overlayCoords, boolean hasFoil, int outlineColor) {
+-        if (hasFoil) {
+-            submitNodeCollector.submitModel(
+-                this.model, Unit.INSTANCE, poseStack, RenderTypes.entitySolidGlint(TridentModel.TEXTURE), lightCoords, overlayCoords, outlineColor
+-            );
 +        if (CustomEntityModels.isActive() && !this.modelUpdated) {
 +            this.model = ArrayUtils.firstNonNull(CustomStaticModels.getTridentModel(), this.model);
 +            this.modelUpdated = true;
 +        }
-         if (hasFoil) {
--            submitNodeCollector.submitModel(
--                this.model, Unit.INSTANCE, poseStack, RenderTypes.entitySolidGlint(TridentModel.TEXTURE), lightCoords, overlayCoords, outlineColor
--            );
++        boolean separateShaderGlint = hasFoil && net.optifine.Config.isShaders();
++        if (hasFoil && !separateShaderGlint) {
 +            submitNodeCollector.submitModel(this.model, Unit.INSTANCE, poseStack, RenderTypes.entitySolidGlint(TridentModel.TEXTURE), lightCoords, overlayCoords, outlineColor);
          } else {
              submitNodeCollector.submitModel(this.model, Unit.INSTANCE, poseStack, TridentModel.TEXTURE, lightCoords, overlayCoords, outlineColor);
          }
-@@ -41,6 +51,7 @@
++        if (separateShaderGlint) {
++            // The existing entity foil pass has the same texture and transform as the combined entity pipeline.
++            submitNodeCollector.order(1).submitModel(
++                this.model, Unit.INSTANCE, poseStack, RenderTypes.patternedShieldGlint(),
++                lightCoords, overlayCoords, 0
++            );
+     }
++    }
+ 
+     @Override
+     public void getExtents(Consumer<Vector3fc> output) {
+@@ -41,6 +60,7 @@
      }
  
      public record Unbaked() implements NoDataSpecialModelRenderer.Unbaked {
@@ -45,7 +59,7 @@
          public static final MapCodec<TridentSpecialRenderer.Unbaked> MAP_CODEC = MapCodec.unit(new TridentSpecialRenderer.Unbaked());
  
          @Override
-@@ -48,8 +59,9 @@
+@@ -48,8 +68,9 @@
              return MAP_CODEC;
          }
  

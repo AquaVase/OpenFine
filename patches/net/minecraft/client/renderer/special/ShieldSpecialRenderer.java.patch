@@ -1,6 +1,6 @@
 --- a/net/minecraft/client/renderer/special/ShieldSpecialRenderer.java
 +++ b/net/minecraft/client/renderer/special/ShieldSpecialRenderer.java
-@@ -24,71 +24,50 @@
+@@ -24,71 +24,58 @@
  import org.joml.Vector3f;
  import org.joml.Vector3fc;
  import org.jspecify.annotations.Nullable;
@@ -44,6 +44,7 @@
 -        BannerPatternLayers patterns = components != null
 -            ? components.getOrDefault(DataComponents.BANNER_PATTERNS, BannerPatternLayers.EMPTY)
 -            : BannerPatternLayers.EMPTY;
++    /** Submits the supplied shield layers and foil while retaining independent base texture coordinates. */
 +    public void submit(@Nullable DataComponentMap components, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, int overlayCoords, boolean hasFoil, int outlineColor) {
 +        if (CustomEntityModels.isActive() && !this.modelUpdated) {
 +            this.model = ArrayUtils.firstNonNull(CustomStaticModels.getShieldModel(), this.model);
@@ -53,7 +54,7 @@
          DyeColor baseColor = components != null ? components.get(DataComponents.BASE_COLOR) : null;
          boolean hasPatterns = !patterns.layers().isEmpty() || baseColor != null;
          SpriteId base = hasPatterns ? Sheets.SHIELD_BASE : Sheets.SHIELD_BASE_NO_PATTERN;
-         if (hasFoil && !hasPatterns) {
+-        if (hasFoil && !hasPatterns) {
 -            submitNodeCollector.submitModel(
 -                this.model,
 -                Unit.INSTANCE,
@@ -65,12 +66,14 @@
 -                this.sprites.get(base),
 -                outlineColor
 -            );
++        boolean separateShaderGlint = hasFoil && net.optifine.Config.isShaders();
++        if (hasFoil && !hasPatterns && !separateShaderGlint) {
 +            submitNodeCollector.submitModel(this.model, Unit.INSTANCE, poseStack, RenderTypes.entitySolidGlint(base.atlasLocation()), lightCoords, overlayCoords, -1, this.sprites.get(base), outlineColor);
          } else {
              submitNodeCollector.submitModel(this.model, Unit.INSTANCE, poseStack, lightCoords, overlayCoords, -1, base, this.sprites, outlineColor);
          }
 -
-         if (hasPatterns) {
+-        if (hasPatterns) {
 -            BannerRenderer.submitPatterns(
 -                this.sprites,
 -                poseStack,
@@ -82,7 +85,13 @@
 -                false,
 -                Objects.requireNonNullElse(baseColor, DyeColor.WHITE),
 -                patterns
--            );
++        if (separateShaderGlint && !hasPatterns) {
++            submitNodeCollector.order(1).submitModel(
++                this.model, Unit.INSTANCE, poseStack, RenderTypes.patternedShieldGlint(),
++                lightCoords, overlayCoords, -1, this.sprites.get(base), 0
+             );
++        }
++        if (hasPatterns) {
 +            BannerRenderer.submitPatterns(this.sprites, poseStack, submitNodeCollector, lightCoords, overlayCoords, this.model, Unit.INSTANCE, false, Objects.requireNonNullElse(baseColor, DyeColor.WHITE), patterns);
              if (hasFoil) {
 -                submitNodeCollector.order(patterns.layers().size() + 2)
@@ -93,7 +102,7 @@
              }
          }
      }
-@@ -99,8 +78,10 @@
+@@ -99,8 +86,10 @@
          this.model.root().getExtentsForGui(poseStack, output);
      }
  
@@ -105,7 +114,7 @@
          public static final MapCodec<ShieldSpecialRenderer.Unbaked> MAP_CODEC = MapCodec.unit(INSTANCE);
  
          @Override
-@@ -108,8 +89,9 @@
+@@ -108,8 +97,9 @@
              return MAP_CODEC;
          }
  
