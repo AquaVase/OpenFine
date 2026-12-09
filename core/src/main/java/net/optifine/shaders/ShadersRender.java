@@ -530,6 +530,7 @@ public class ShadersRender {
         ShaderRenderState._disableBlend();
     }
 
+    /** Selects the foil program and releases the current hand depth override so the foil pipeline owns depth. */
     public static void renderEnchantedGlintBegin() {
         if (Shaders.isRenderingHand()) {
             ShaderBackends.get().draw().endHandDepth();
@@ -537,6 +538,7 @@ public class ShadersRender {
         Shaders.pushUseProgram(Shaders.ProgramArmorGlint);
     }
 
+    /** Restores the previous shader program and the base hand depth override after a foil draw. */
     public static void renderEnchantedGlintEnd() {
         Shaders.popProgram();
         if (Shaders.isRenderingHand()) {
