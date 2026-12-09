@@ -1,6 +1,6 @@
 # OpenFine
 
-OpenFine for Minecraft **26.4-pre-2**, using NeoForm **26.4-pre-2-1** and Java **25**.
+OpenFine for Minecraft **26.4**, using NeoForm **26.4-1** and Java **25**.
 The build uses Gradle Wrapper **9.3.0**. Version settings are maintained in `gradle.properties` and `build.gradle`.
 
 ## Development and build
@@ -28,4 +28,4 @@ Run the development client with:
 .\gradlew.bat runClient
 ```
 
-The executable installer is written to `build/preview_OptiFine_26.4-pre-2_HD_U_Unofficial.jar`. The development JAR in `build/libs` is intended for development; use the installer for installation.
+The executable installer is written to `build/preview_OptiFine_26.4_HD_U_Unofficial.jar`. The development JAR in `build/libs` is intended for development; use the installer for installation.

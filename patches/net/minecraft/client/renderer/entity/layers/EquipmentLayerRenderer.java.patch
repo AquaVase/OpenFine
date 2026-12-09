@@ -22,7 +22,7 @@
      private final Function<EquipmentLayerRenderer.TrimTextureKey, PalettedTextureManager.Handle> trimTextureLookup;
  
      public EquipmentLayerRenderer(EquipmentAssetManager equipmentAssets, PalettedTextureManager palettedTextures) {
-@@ -38,76 +47,50 @@
+@@ -38,76 +47,56 @@
          this.trimTextureLookup = Util.memoize(key -> key.getOrPrepareTexture(palettedTextures));
      }
  
@@ -66,6 +66,7 @@
          ArmorTrim trim = itemStack.get(DataComponents.TRIM);
          boolean hasTrim = trim != null && layerType != EquipmentClientInfo.LayerType.HUMANOID_BABY;
          boolean renderShaderGlint = hasFoil && !hasTrim;
++        boolean separateShaderGlint = renderShaderGlint && Config.isShaders();
          int nextOrder = order;
 -
 -        for (EquipmentClientInfo.Layer layer : layers) {
@@ -75,6 +76,9 @@
 -                Identifier layerTexture = layer.usePlayerTexture() && playerTextureOverride != null
 -                    ? playerTextureOverride
 -                    : this.layerTextureLookup.apply(new EquipmentLayerRenderer.LayerTextureKey(layerType, layer));
+-                RenderType renderType = renderShaderGlint ? RenderTypes.armorCutoutNoCullGlint(layerTexture) : RenderTypes.armorCutoutNoCull(layerTexture);
+-                submitNodeCollector.order(nextOrder++)
+-                    .submitModel(model, state, poseStack, renderType, lightCoords, OverlayTexture.NO_OVERLAY, color, null, outlineColor);
 +                Identifier layerTexture = layer.usePlayerTexture() && playerTextureOverride != null ? playerTextureOverride : this.layerTextureLookup.apply(new EquipmentLayerRenderer.LayerTextureKey(layerType, layer));
 +                if (Config.isCustomItems()) {
 +                    layerTexture = CustomItems.getCustomArmorTexture(itemStack, layerType, layer, layerTexture);
@@ -82,10 +86,13 @@
 +                if (model.locationTextureCustom != null) {
 +                    layerTexture = model.locationTextureCustom;
 +                }
-                 RenderType renderType = renderShaderGlint ? RenderTypes.armorCutoutNoCullGlint(layerTexture) : RenderTypes.armorCutoutNoCull(layerTexture);
--                submitNodeCollector.order(nextOrder++)
--                    .submitModel(model, state, poseStack, renderType, lightCoords, OverlayTexture.NO_OVERLAY, color, null, outlineColor);
++                RenderType renderType = renderShaderGlint && !separateShaderGlint
++                    ? RenderTypes.armorCutoutNoCullGlint(layerTexture)
++                    : RenderTypes.armorCutoutNoCull(layerTexture);
 +                submitNodeCollector.order(nextOrder++).submitModel(model, state, poseStack, renderType, lightCoords, OverlayTexture.NO_OVERLAY, color, null, outlineColor);
++                if (renderShaderGlint && separateShaderGlint) {
++                    submitNodeCollector.order(nextOrder++).submitModel(model, state, poseStack, RenderTypes.trimmedArmorGlint(), lightCoords, OverlayTexture.NO_OVERLAY, -1, null, 0);
++                }
                  renderShaderGlint = false;
              }
          }
@@ -115,7 +122,7 @@
          if (dyeable.isPresent()) {
              int colorWhenUndyed = dyeable.get().colorWhenUndyed().map(ARGB::opaque).orElse(0);
              return dyeColor != 0 ? dyeColor : colorWhenUndyed;
-@@ -116,14 +99,14 @@
+@@ -116,14 +105,14 @@
          }
      }
  
@@ -133,7 +140,7 @@
              for (EquipmentClientInfo.TrimOverride override : this.equipmentInfo.trimOverrides()) {
                  if (override.predicate().matches(this.trim)) {
                      textureId = override.textureId().orElse(textureId);
-@@ -131,7 +114,6 @@
+@@ -131,7 +120,6 @@
                      break;
                  }
              }
@@ -141,7 +148,7 @@
              Identifier baseTexture = textureId.withPath(path -> this.layerType.trimAssetPrefix() + "/" + path);
              return paletteId == null ? createTextureWithNoPalette(baseTexture) : palettedTextures.getOrPrepare(baseTexture, paletteId);
          }
-@@ -139,6 +121,7 @@
+@@ -139,6 +127,7 @@
          private static PalettedTextureManager.Handle createTextureWithNoPalette(Identifier texture) {
              final Identifier textureLocation = texture.withPath(path -> "textures/" + path + ".png");
              return new PalettedTextureManager.Handle() {
@@ -149,7 +156,7 @@
                  @Override
                  public Identifier textureLocation() {
                      return textureLocation;
-@@ -157,3 +140,4 @@
+@@ -157,3 +146,4 @@
          }
      }
  }

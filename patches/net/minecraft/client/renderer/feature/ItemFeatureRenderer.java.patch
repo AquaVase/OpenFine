@@ -1,6 +1,14 @@
 --- a/net/minecraft/client/renderer/feature/ItemFeatureRenderer.java
 +++ b/net/minecraft/client/renderer/feature/ItemFeatureRenderer.java
-@@ -12,18 +12,30 @@
+@@ -2,6 +2,7 @@
+ 
+ import com.mojang.blaze3d.vertex.PoseStack;
+ import com.mojang.blaze3d.vertex.QuadInstance;
++import com.mojang.blaze3d.vertex.VertexConsumer;
+ import com.mojang.math.MatrixUtil;
+ import java.util.List;
+ import net.minecraft.client.renderer.feature.submit.TranslucentSubmit;
+@@ -12,18 +13,30 @@
  import net.minecraft.world.item.ItemDisplayContext;
  import net.neoforged.api.distmarker.Dist;
  import net.neoforged.api.distmarker.OnlyIn;
@@ -31,7 +39,7 @@
      @Override
      protected void buildGroup(FeatureFrameContext context, List<ItemFeatureRenderer.Submit> submits) {
          for (ItemFeatureRenderer.Submit submit : submits) {
-@@ -40,18 +52,49 @@
+@@ -40,35 +53,120 @@
      }
  
      private void prepareMainSubmit(ItemFeatureRenderer.Submit submit) {
@@ -58,14 +66,22 @@
 +            this.quadInstance.setLightCoords(Lightmap.MAX_BRIGHTNESS);
 +        }
          ItemStackRenderState.FoilType foilType = submit.foilType();
-         PoseStack.Pose foilDecalPose = foilType == ItemStackRenderState.FoilType.SPECIAL ? computeFoilDecalPose(submit.displayContext(), submit.pose()) : null;
+-        PoseStack.Pose foilDecalPose = foilType == ItemStackRenderState.FoilType.SPECIAL ? computeFoilDecalPose(submit.displayContext(), submit.pose()) : null;
 -
 -        for (BakedQuad quad : submit.quads()) {
++        // Shaderpacks need the base item depth pass and glint pass as separate geometry.
++        boolean separateShaderGlint = net.optifine.Config.isShaders()
++            && foilType != ItemStackRenderState.FoilType.NONE;
++        PoseStack.Pose foilDecalPose = foilType == ItemStackRenderState.FoilType.SPECIAL
++            ? computeFoilDecalPose(submit.displayContext(), submit.pose())
++            : null;
 +        boolean emissiveActive = EmissiveTextures.isActive();
++        RenderType previousType = null;
++        VertexConsumer vertices = null;
 +        List<BakedQuad> quads = submit.quads();
 +        int listSize = quads.size();
-+        for (int ix = 0; ix < listSize; ix++) {
-+            BakedQuad quad = quads.get(ix);
++        for (int quadIndex = 0; quadIndex < listSize; quadIndex++) {
++            BakedQuad quad = quads.get(quadIndex);
 +            if (emissiveActive) {
 +                quad = EmissiveTextures.getEmissiveQuad(quad);
 +                if (quad == null) {
@@ -78,7 +94,10 @@
 -                case NONE -> material.itemRenderType();
 -                case STANDARD -> material.itemGlintRenderType();
 -                case SPECIAL -> material.itemGlintSpecialRenderType();
-+            RenderType renderType = switch(foilType) {
++            ItemStackRenderState.FoilType geometryFoilType = separateShaderGlint
++                ? ItemStackRenderState.FoilType.NONE
++                : foilType;
++            RenderType renderType = switch (geometryFoilType) {
 +                case NONE ->
 +                    material.itemRenderType();
 +                case STANDARD ->
@@ -86,9 +105,74 @@
 +                case SPECIAL ->
 +                    material.itemGlintSpecialRenderType();
              };
++            if (previousType != renderType || !renderType.canConsolidateConsecutiveGeometry()) {
++                vertices = this.getVertexBuilder(renderType);
++                previousType = renderType;
++            }
              this.quadInstance.setColor(getLayerColorSafe(submit.tintLayers(), material));
-             if (foilType == ItemStackRenderState.FoilType.SPECIAL) {
-@@ -80,7 +123,6 @@
+-            if (foilType == ItemStackRenderState.FoilType.SPECIAL) {
+-                this.getVertexBuilder(renderType).putBakedQuadWithGlint(submit.pose(), quad, this.quadInstance, foilDecalPose);
++            if (!separateShaderGlint && foilType == ItemStackRenderState.FoilType.SPECIAL) {
++                vertices.putBakedQuadWithGlint(
++                    submit.pose(),
++                    quad,
++                    this.quadInstance,
++                    foilDecalPose
++                );
+             } else {
+-                this.getVertexBuilder(renderType).putBakedQuad(submit.pose(), quad, this.quadInstance);
++                vertices.putBakedQuad(submit.pose(), quad, this.quadInstance);
+             }
+         }
++        if (separateShaderGlint && !EmissiveTextures.isRenderEmissive()) {
++            // Submit all glint quads together so large dropped-item groups stay batched.
++            VertexConsumer glintVertices = null;
++            for (int quadIndex = 0; quadIndex < listSize; quadIndex++) {
++                BakedQuad quad = quads.get(quadIndex);
++                if (emissiveActive) {
++                    quad = EmissiveTextures.getEmissiveQuad(quad);
++                    if (quad == null) {
++                        continue;
+     }
++                }
++                if (glintVertices == null) {
++                    glintVertices = this.getVertexBuilder(
++                        net.minecraft.client.renderer.rendertype.RenderTypes.shaderItemGlint()
++                    );
++                    if (foilDecalPose != null) {
++                        glintVertices = new com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator(
++                            glintVertices,
++                            foilDecalPose,
++                            SPECIAL_FOIL_TEXTURE_SCALE
++                        );
++                    }
++                }
++                this.quadInstance.setColor(
++                    getLayerColorSafe(submit.tintLayers(), quad.materialInfo())
++                );
++                glintVertices.putBakedQuad(submit.pose(), quad, this.quadInstance);
++            }
++        }
++    }
+ 
+     private void prepareOutlineSubmit(ItemFeatureRenderer.Submit submit) {
++        RenderType previousType = null;
++        VertexConsumer vertices = null;
+         for (BakedQuad quad : submit.quads()) {
+             BakedQuad.MaterialInfo material = quad.materialInfo();
+             RenderType renderType = material.itemRenderType().outline().orElse(null);
+             if (renderType != null) {
++                if (previousType != renderType || !renderType.canConsolidateConsecutiveGeometry()) {
++                    vertices = this.getVertexBuilder(renderType);
++                    previousType = renderType;
++                }
+                 this.quadInstance.setColor(submit.outlineColor());
+-                this.getVertexBuilder(renderType).putBakedQuad(submit.pose(), quad, this.quadInstance);
++                vertices.putBakedQuad(submit.pose(), quad, this.quadInstance);
+             }
+         }
+     }
+@@ -80,7 +178,6 @@
          } else if (type.firstPerson()) {
              MatrixUtil.mulComponentWise(foilDecalPose.pose(), 0.75F);
          }
@@ -96,7 +180,7 @@
          return foilDecalPose;
      }
  
-@@ -92,16 +134,17 @@
+@@ -92,16 +189,17 @@
          return material.isTinted() ? getLayerColorSafe(tintLayers, material.tintIndex()) : -1;
      }
  
@@ -124,7 +208,7 @@
          @Override
          public float distanceToCameraSq() {
              return TranslucentSubmit.computeDistanceToCameraSq(this.pose.pose());
-@@ -113,3 +156,4 @@
+@@ -113,3 +211,4 @@
          }
      }
  }
