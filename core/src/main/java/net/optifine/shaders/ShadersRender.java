@@ -531,11 +531,17 @@ public class ShadersRender {
     }
 
     public static void renderEnchantedGlintBegin() {
+        if (Shaders.isRenderingHand()) {
+            ShaderBackends.get().draw().endHandDepth();
+        }
         Shaders.pushUseProgram(Shaders.ProgramArmorGlint);
     }
 
     public static void renderEnchantedGlintEnd() {
         Shaders.popProgram();
+        if (Shaders.isRenderingHand()) {
+            ShaderBackends.get().draw().beginHandDepth();
+        }
     }
 
     public static boolean renderEndPortal(

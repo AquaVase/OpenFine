@@ -68,9 +68,11 @@
          EquipmentClientInfo equipmentInfo = this.equipmentAssets.get(equipmentAssetId);
          List<EquipmentClientInfo.Layer> layers = equipmentInfo.getLayers(layerType);
          if (!layers.isEmpty()) {
-@@ -74,36 +61,34 @@
+@@ -73,37 +60,41 @@
+             ArmorTrim trim = itemStack.get(DataComponents.TRIM);
              boolean hasTrim = trim != null && layerType != EquipmentClientInfo.LayerType.HUMANOID_BABY;
              boolean renderShaderGlint = hasFoil && !hasTrim;
++        boolean separateShaderGlint = renderShaderGlint && Config.isShaders();
              int nextOrder = order;
 -
 -            for (EquipmentClientInfo.Layer layer : layers) {
@@ -80,6 +82,9 @@
 -                    Identifier layerTexture = layer.usePlayerTexture() && playerTextureOverride != null
 -                        ? playerTextureOverride
 -                        : this.layerTextureLookup.apply(new EquipmentLayerRenderer.LayerTextureKey(layerType, layer));
+-                    RenderType renderType = renderShaderGlint ? RenderTypes.armorCutoutNoCullGlint(layerTexture) : RenderTypes.armorCutoutNoCull(layerTexture);
+-                    submitNodeCollector.order(nextOrder++)
+-                        .submitModel(model, state, poseStack, renderType, lightCoords, OverlayTexture.NO_OVERLAY, color, null, outlineColor);
 +                    Identifier layerTexture = layer.usePlayerTexture() && playerTextureOverride != null ? playerTextureOverride : this.layerTextureLookup.apply(new EquipmentLayerRenderer.LayerTextureKey(layerType, layer));
 +                    if (Config.isCustomItems()) {
 +                        layerTexture = CustomItems.getCustomArmorTexture(itemStack, layerType, layer, layerTexture);
@@ -87,10 +92,13 @@
 +                    if (model.locationTextureCustom != null) {
 +                        layerTexture = model.locationTextureCustom;
 +                    }
-                     RenderType renderType = renderShaderGlint ? RenderTypes.armorCutoutNoCullGlint(layerTexture) : RenderTypes.armorCutoutNoCull(layerTexture);
--                    submitNodeCollector.order(nextOrder++)
--                        .submitModel(model, state, poseStack, renderType, lightCoords, OverlayTexture.NO_OVERLAY, color, null, outlineColor);
++                RenderType renderType = renderShaderGlint && !separateShaderGlint
++                    ? RenderTypes.armorCutoutNoCullGlint(layerTexture)
++                    : RenderTypes.armorCutoutNoCull(layerTexture);
 +                    submitNodeCollector.order(nextOrder++).submitModel(model, state, poseStack, renderType, lightCoords, OverlayTexture.NO_OVERLAY, color, null, outlineColor);
++                if (renderShaderGlint && separateShaderGlint) {
++                    submitNodeCollector.order(nextOrder++).submitModel(model, state, poseStack, RenderTypes.trimmedArmorGlint(), lightCoords, OverlayTexture.NO_OVERLAY, -1, null, 0);
++                }
                      renderShaderGlint = false;
                  }
              }
@@ -119,7 +127,7 @@
          if (dyeable.isPresent()) {
              int colorWhenUndyed = dyeable.get().colorWhenUndyed().map(ARGB::opaque).orElse(0);
              return dyeColor != 0 ? dyeColor : colorWhenUndyed;
-@@ -113,15 +98,15 @@
+@@ -113,15 +104,15 @@
      }
  
      @OnlyIn(Dist.CLIENT)
@@ -139,7 +147,7 @@
              for (EquipmentClientInfo.TrimOverride override : this.equipmentInfo.trimOverrides()) {
                  if (override.predicate().matches(this.trim)) {
                      textureId = override.textureId().orElse(textureId);
-@@ -129,29 +114,29 @@
+@@ -129,29 +120,29 @@
                      break;
                  }
              }
