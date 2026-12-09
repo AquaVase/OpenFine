@@ -252,7 +252,8 @@ public final class OpenGlShaderBackend implements ShaderBackend {
         return this.draw;
     }
 
-    private final ShaderPrograms programs = new OpenGlShaderPrograms();
+    private final java.util.Map<Integer, ShaderUniformBackend> uniforms = new java.util.HashMap<>();
+    private final ShaderPrograms programs = new OpenGlShaderPrograms(this.uniforms::remove);
 
     @Override
     public ShaderPrograms programs() {
@@ -260,7 +261,6 @@ public final class OpenGlShaderBackend implements ShaderBackend {
     }
 
     private final ShaderStateDriver state = new OpenGlShaderStateDriver();
-    private final ShaderUniformBackend uniforms = new OpenGlShaderUniforms();
 
     @Override
     public ShaderStateDriver state() {
@@ -269,6 +269,6 @@ public final class OpenGlShaderBackend implements ShaderBackend {
 
     @Override
     public ShaderUniformBackend uniforms(int program) {
-        return this.uniforms;
+        return this.uniforms.computeIfAbsent(program, id -> new OpenGlShaderUniforms());
     }
 }

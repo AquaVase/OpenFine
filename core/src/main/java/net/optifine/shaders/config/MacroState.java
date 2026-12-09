@@ -160,7 +160,7 @@ public class MacroState {
 
         try {
             IExpressionResolver er = new MacroExpressionResolver(this.mapMacroValues);
-            ExpressionParser ep = new ExpressionParser(er);
+            ExpressionParser ep = new ExpressionParser(er, true);
             IExpression expr = ep.parse(str);
             if (expr.getExpressionType() == ExpressionType.BOOL) {
                 IExpressionBool exprBool = (IExpressionBool)expr;

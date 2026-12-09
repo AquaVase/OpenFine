@@ -130,7 +130,7 @@ public enum FunctionType {
 
     public float evalFloat(IExpression[] args) {
         Minecraft mc = Minecraft.getInstance();
-        Level world = mc.level;
+        Level world = mc == null ? null : mc.level;
         switch (this) {
             case PLUS:
                 return evalFloat(args, 0) + evalFloat(args, 1);
