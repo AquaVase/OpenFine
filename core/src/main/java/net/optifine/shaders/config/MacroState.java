@@ -72,9 +72,15 @@ public class MacroState {
         String macro = tok.hasMoreTokens() ? tok.nextToken() : "";
         String rest = tok.hasMoreTokens() ? tok.nextToken("").trim() : "";
         if (name.equals("define")) {
-            this.mapMacroValues.put(macro, rest);
+            // A macro in an inactive branch must not affect later conditions.
+            if (this.active) {
+                this.mapMacroValues.put(macro, rest);
+            }
         } else if (name.equals("undef")) {
-            this.mapMacroValues.remove(macro);
+            // Keep the previous definition while the current branch is inactive.
+            if (this.active) {
+                this.mapMacroValues.remove(macro);
+            }
         } else if (name.equals("ifdef")) {
             boolean act = this.mapMacroValues.containsKey(macro);
             this.dequeState.add(act);
