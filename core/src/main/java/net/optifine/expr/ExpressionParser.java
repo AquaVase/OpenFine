@@ -12,9 +12,15 @@ import net.optifine.Config;
 
 public class ExpressionParser {
     private IExpressionResolver expressionResolver;
+    private final boolean preprocessorConditions;
 
     public ExpressionParser(IExpressionResolver expressionResolver) {
+        this(expressionResolver, false);
+    }
+
+    public ExpressionParser(IExpressionResolver expressionResolver, boolean preprocessorConditions) {
         this.expressionResolver = expressionResolver;
+        this.preprocessorConditions = preprocessorConditions;
     }
 
     public IExpressionFloat parseFloat(String str) throws ParseException {
@@ -222,7 +228,7 @@ public class ExpressionParser {
         }
     }
 
-    private static IExpression makeFunction(FunctionType type, IExpression[] args) throws ParseException {
+    private IExpression makeFunction(FunctionType type, IExpression[] args) throws ParseException {
         ExpressionType[] funcParamTypes = type.getParameterTypes(args);
         if (args.length != funcParamTypes.length) {
             throw new ParseException(
@@ -234,6 +240,18 @@ public class ExpressionParser {
             IExpression arg = args[i];
             ExpressionType argType = arg.getExpressionType();
             ExpressionType funcParamType = funcParamTypes[i];
+            // Preprocessor conditions use zero/nonzero integers for logical values.
+            // Shader expressions keep their existing strict argument types.
+            if (this.preprocessorConditions && argType != funcParamType) {
+                if (arg instanceof IExpressionFloat number && funcParamType == ExpressionType.BOOL) {
+                    args[i] = (IExpressionBool)() -> number.eval() != 0.0F;
+                    continue;
+                }
+                if (arg instanceof IExpressionBool condition && funcParamType == ExpressionType.FLOAT) {
+                    args[i] = (IExpressionFloat)() -> condition.eval() ? 1.0F : 0.0F;
+                    continue;
+                }
+            }
             if (argType != funcParamType) {
                 throw new ParseException(
                     "Invalid argument type, function: \"" + type.getName() + "\", index: " + i + ", type: " + argType + ", should be: " + funcParamType

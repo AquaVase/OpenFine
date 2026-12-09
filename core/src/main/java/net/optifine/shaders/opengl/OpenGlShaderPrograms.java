@@ -31,6 +31,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 public final class OpenGlShaderPrograms implements ShaderPrograms {
+    private final java.util.function.IntConsumer onProgramDeleted;
+
+    public OpenGlShaderPrograms() {
+        this(id -> {});
+    }
+
+    public OpenGlShaderPrograms(java.util.function.IntConsumer onProgramDeleted) {
+        this.onProgramDeleted = onProgramDeleted;
+    }
     private OpenGlCompilationBatch shaderCompilation;
     private int previousVao;
     private int compilationVao;
@@ -102,6 +111,7 @@ public final class OpenGlShaderPrograms implements ShaderPrograms {
 
     @Override
     public void deleteProgram(int id) {
+        this.onProgramDeleted.accept(id);
         GL43.glDeleteProgram(id);
     }
 

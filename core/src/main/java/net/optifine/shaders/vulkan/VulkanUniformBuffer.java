@@ -118,6 +118,15 @@ public class VulkanUniformBuffer {
         public void setInt(int... values) {
             int[] offsets = this.offsets(values.length, 32);
             int type = this.uniform.baseType();
+            if (type == Spvc.SPVC_BASETYPE_FP32 && (this.uniform.name().equals("heldBlockLightValue")
+                    || this.uniform.name().equals("heldBlockLightValue2"))) {
+                // Some packs declare integer-valued built-ins as floats.
+                // Convert their values, rather than reinterpreting integer bits.
+                for (int i = 0; i < offsets.length; i++) {
+                    VulkanUniformBuffer.this.put(offsets[i], Float.floatToRawIntBits((float)values[i]));
+                }
+                return;
+            }
             if (type != Spvc.SPVC_BASETYPE_INT32 && type != Spvc.SPVC_BASETYPE_UINT32 && type != Spvc.SPVC_BASETYPE_BOOLEAN) {
                 throw new IllegalArgumentException("Not an integer uniform: " + this.uniform.name());
             }
